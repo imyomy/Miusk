@@ -33,12 +33,13 @@ export function SelectTracksButton({ selection }: { selection: TrackSelection })
         <Button
           aria-label={label}
           aria-pressed={active}
-          className="gap-1.5 px-2 aria-pressed:bg-selected aria-pressed:text-selected-foreground @max-xl:w-11"
+          className="gap-1.5 px-2 aria-pressed:bg-selected aria-pressed:text-selected-foreground @max-[22rem]:w-11"
           variant="ghost"
           onClick={() => selection.select(active ? null : [])}
         />
       }>
         <SelectIcon aria-hidden="true" className="size-5" />
+        <span className="hidden @min-[22rem]:inline @xl:hidden">多选</span>
         <span className="hidden @xl:inline">批量编辑</span>
       </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>

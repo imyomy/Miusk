@@ -63,14 +63,14 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
           </div>
 
           <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
-            <PlayButtons tracks={tracks} />
+            {!!tracks.length && <PlayButtons tracks={tracks} />}
             {!!tracks.length && <SelectTracksButton selection={selection} />}
             <FavoriteButton
               entityId={artist.id}
               entityType="ARTIST"
               label={artist.name}
               meta={{ artist }}
-              className="@max-md:w-10 @max-md:px-0 @max-md:[&>span]:hidden"
+              className={tracks.length ? "@max-md:w-10 @max-md:px-0 @max-md:[&>span]:hidden" : undefined}
               showLabel
               size="default"
               variant="secondary"
@@ -88,7 +88,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
               共 {albums.length} 张
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
             {albums.map((album) => (
               <AlbumCard album={album} key={album.id} />
             ))}

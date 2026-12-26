@@ -400,7 +400,7 @@ function PlayedAlbumCard({
         </Link>
         <Button
           aria-label={`播放专辑「${album.title}」`}
-          className="absolute end-2 bottom-2 translate-y-1 opacity-0 shadow-lg/20 transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+          className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
           loading={loadingPlay}
           onClick={handleQuickPlay}
           size="icon-sm"

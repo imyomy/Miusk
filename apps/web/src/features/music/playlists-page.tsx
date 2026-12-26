@@ -239,7 +239,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
             </Empty>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
             {playlists.map((playlist) => {
               const canManage =
                 playlist.ownerUserId === user.id || user.role === 'ADMIN'
@@ -264,7 +264,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
 
                     <Button
                       aria-label={`播放歌单「${playlist.name}」`}
-                      className="absolute end-2 bottom-2 translate-y-1 opacity-0 shadow-lg/20 transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+                      className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
                       disabled={playlist.songCount === 0}
                       loading={loadingPlayId === playlist.id}
                       onClick={(event) => handleQuickPlay(event, playlist)}
@@ -285,7 +285,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                       >
                         {playlist.name}
                       </Link>
-                      <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs tabular-nums">
                         <span>{playlist.songCount} 首</span>
                         {playlist.totalDurationMs > 0 && (
                           <>
@@ -414,7 +414,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                 <h2 className="font-medium text-base text-primary">
                   收藏的专辑（{favorites.albums.length}）
                 </h2>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
                   {favorites.albums.map((album) => (
                     <AlbumCard album={album} key={album.id} />
                   ))}
@@ -427,7 +427,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                 <h2 className="font-medium text-base text-primary">
                   收藏的艺术家（{favorites.artists.length}）
                 </h2>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
                   {favorites.artists.map((artist) => (
                     <ArtistCard artist={artist} key={artist.id} />
                   ))}

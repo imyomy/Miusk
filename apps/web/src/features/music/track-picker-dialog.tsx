@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError } from '@miusk/shared'
 import AddIcon from '~icons/material-symbols/add-rounded'
@@ -73,25 +73,32 @@ export function TrackPickerDialog({
     return () => window.clearTimeout(timer)
   }, [input, open])
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['track-picker', debouncedQuery],
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const result = await fetchTracks({
         data: {
           q: debouncedQuery || undefined,
           sort: debouncedQuery ? 'title' : 'recent',
           order: debouncedQuery ? 'asc' : 'desc',
           limit: 30,
+          offset: pageParam,
         },
       })
       if (!result.ok) {
         throw new Error(formatLibraryError(result.error))
       }
-      return result.data.items
+      return result.data
+    },
+    getNextPageParam: (page) => {
+      const next = page.offset + page.items.length
+      return page.items.length && next < page.total ? next : undefined
     },
     enabled: open,
   })
 
+  const results = query.data?.pages.flatMap((page) => page.items) ?? []
   const toggleTrack = (trackId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev)
@@ -102,7 +109,7 @@ export function TrackPickerDialog({
   }
 
   const handleConfirm = async () => {
-    if (selectedIds.size === 0) return
+    if (!selectedIds.size || pending) return
     setError(null)
     setPending(true)
     try {
@@ -128,13 +135,30 @@ export function TrackPickerDialog({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>添加曲目</DialogTitle>
-          <DialogDescription>
-            搜索并选择要加入「{playlistName}」的曲目。
-          </DialogDescription>
+    <Dialog onOpenChange={(next) => { if (!pending) onOpenChange(next) }} open={open}>
+      <DialogPopup className="h-[min(46rem,calc(100dvh-2rem))] max-w-xl">
+        <DialogHeader className="pe-6">
+          <DialogTitle className="pe-8">添加曲目</DialogTitle>
+          <DialogDescription className="truncate">{playlistName}</DialogDescription>
+          <InputGroup variant="pill">
+            <InputGroupInput
+              aria-label="搜索曲目"
+              autoFocus
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="搜索曲名或艺术家"
+              size="sm"
+              type="search"
+              value={input}
+            />
+            <InputGroupAddon align="inline-start">
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            {query.data && (
+              <InputGroupAddon align="inline-end" className="shrink-0 whitespace-nowrap text-xs tabular-nums">
+                {query.data.pages[0].total} 首
+              </InputGroupAddon>
+            )}
+          </InputGroup>
         </DialogHeader>
 
         <DialogPanel className="flex flex-col gap-3">
@@ -145,28 +169,13 @@ export function TrackPickerDialog({
             </Alert>
           )}
 
-          <InputGroup variant="pill">
-            <InputGroupInput
-              aria-label="搜索曲目"
-              autoFocus
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="搜索"
-              size="sm"
-              type="search"
-              value={input}
-            />
-            <InputGroupAddon align="inline-start">
-              <SearchIcon aria-hidden="true" />
-            </InputGroupAddon>
-          </InputGroup>
-
-          {query.isLoading ? (
+          {query.isLoading || input.trim() !== debouncedQuery ? (
             <div className="flex flex-col gap-2">
               <Skeleton className="h-14 w-full rounded-[16px]" />
               <Skeleton className="h-14 w-full rounded-[16px]" />
               <Skeleton className="h-14 w-full rounded-[16px]" />
             </div>
-          ) : query.isError ? (
+          ) : query.isError && !query.data ? (
             <Alert variant="error">
               <AlertCircleIcon aria-hidden="true" />
               <AlertDescription>
@@ -175,13 +184,13 @@ export function TrackPickerDialog({
                   : '加载曲目失败'}
               </AlertDescription>
             </Alert>
-          ) : (query.data?.length ?? 0) === 0 ? (
+          ) : !results.length ? (
             <div className="rounded-[20px] bg-background py-10 text-center text-muted-foreground text-sm">
               未找到匹配的曲目
             </div>
           ) : (
             <SegmentedList className="[--card:var(--background)]">
-              {(query.data ?? []).map((track) => {
+              {results.map((track) => {
                 const selected = selectedIds.has(track.id)
                 return (
                   <SegmentedListActionItem
@@ -194,9 +203,12 @@ export function TrackPickerDialog({
                       <ArtworkImage
                         artworkId={track.artworkId}
                         className="size-9 rounded-[10px]"
+                        thumbnail
                         kind="track"
                       />
                     }
+                    aria-pressed={selected}
+                    disabled={pending}
                     key={track.id}
                     onClick={() => toggleTrack(track.id)}
                     title={track.title}
@@ -234,15 +246,31 @@ export function TrackPickerDialog({
               })}
             </SegmentedList>
           )}
+          {(input.trim() === debouncedQuery && (query.hasNextPage || query.isFetchNextPageError)) && (
+            <Button
+              className="mx-auto shrink-0"
+              loading={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+              variant="secondary"
+            >
+              {query.isFetchNextPageError ? '加载失败，重试' : '加载更多'}
+            </Button>
+          )}
         </DialogPanel>
 
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="ghost" />}>
+        <DialogFooter className="flex-row justify-end gap-1 max-sm:px-3">
+          {selectedIds.size > 0 && (
+            <Button size="sm" className="me-auto" variant="ghost" disabled={pending} onClick={() => setSelectedIds(new Set())}>
+              清除
+            </Button>
+          )}
+          <DialogClose render={<Button size="sm" type="button" disabled={pending} variant="ghost" />}>
             取消
           </DialogClose>
           <Button
             disabled={selectedIds.size === 0}
             loading={pending}
+            size="sm"
             onClick={handleConfirm}
             type="button"
           >

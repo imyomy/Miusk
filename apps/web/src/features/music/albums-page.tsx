@@ -190,7 +190,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
           </Empty>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
           {displayedAlbums.map((album) => (
             <AlbumCard album={album} key={album.id} />
           ))}
