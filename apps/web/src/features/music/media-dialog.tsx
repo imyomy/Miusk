@@ -1,3 +1,4 @@
+import { LyricsEditor } from './lyrics-editor'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
@@ -12,16 +13,18 @@ import { toastManager } from '@/components/ui/toast'
 import { loadMediaFn, saveCoverFn } from '@/server/catalog.functions'
 import { ArtworkImage } from './artwork'
 
-export type MediaSelection = { track: TrackResponse; mode: 'cover' }
+export type MediaSelection = { track: TrackResponse; mode: 'cover' | 'lyrics' }
 
-type EditorProps = {
+export type EditorProps = {
   id: string
   media: TrackMedia
   pending: boolean
   submit: (save: () => ReturnType<typeof saveCoverFn>) => void
 }
 
-export function MediaDialog({ track, close }: MediaSelection & { close: () => void }) {
+export function MediaDialog({ track, close, mode }: MediaSelection & { close: () => void }) {
+  const Editor = mode === 'cover' ? CoverEditor : LyricsEditor
+  const label = mode === 'cover' ? '封面' : '歌词'
   const load = useServerFn(loadMediaFn)
   const router = useRouter()
   const client = useQueryClient()
@@ -43,7 +46,7 @@ export function MediaDialog({ track, close }: MediaSelection & { close: () => vo
       const result = await save()
       if (!result.ok) return setError(formatLibraryError(result.error))
       close()
-      toastManager.add({ type: 'success', title: '封面已更新' })
+      toastManager.add({ type: 'success', title: label + '已更新' })
       void client.invalidateQueries()
       void router.invalidate()
     } catch {
@@ -56,12 +59,12 @@ export function MediaDialog({ track, close }: MediaSelection & { close: () => vo
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !pending && close()}>
       <DialogPopup className="max-w-md" showCloseButton={!pending}>
         <DialogHeader>
-          <DialogTitle>管理封面</DialogTitle>
+          <DialogTitle>{mode === 'cover' ? '管理封面' : '编辑歌词'}</DialogTitle>
           <DialogDescription className="truncate">{track.title} · {track.displayArtist}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {query.data ? (
-            <CoverEditor id={track.id} media={query.data} pending={pending} submit={submit} />
+            <Editor id={track.id} media={query.data} pending={pending} submit={submit} />
           ) : query.error ? (
             <Button onClick={() => void query.refetch()}>重试</Button>
           ) : '加载中…'}

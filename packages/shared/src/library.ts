@@ -446,6 +446,7 @@ export interface MetadataPatch {
 }
 
 export interface TrackMedia {
+  lyrics: string
   revision: number
   artworkId?: string | null
   albumRevisions: Record<string, number>

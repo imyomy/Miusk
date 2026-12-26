@@ -270,3 +270,13 @@ export const saveCoverFn = createServerFn({ method: 'POST' })
       `/api/v1/tracks/${encodeURIComponent(id)}/cover`, { method: 'PUT', body },
     )),
   )
+
+export const saveLyricsFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => idSchema.extend({
+    revision: z.number().int(), content: z.string().min(1).max(1048576),
+  }).parse(input))
+  .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
+    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
+      `/api/v1/tracks/${encodeURIComponent(id)}/lyrics`, { method: 'PUT', body },
+    )),
+  )

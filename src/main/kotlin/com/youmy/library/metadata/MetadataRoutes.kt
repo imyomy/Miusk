@@ -21,6 +21,9 @@ internal fun Route.metadataRoutes(service: MetadataService, store: ArtworkStore)
         get("/tracks/{id}/media") {
             call.respond(service.media(call.parameters["id"]!!))
         }
+        put("/tracks/{id}/lyrics") {
+            call.respond(service.saveLyrics(call.parameters["id"]!!, decode(call.receive()), call.currentUser()))
+        }
         put("/tracks/{id}/cover") {
             call.respond(service.cover(call.parameters["id"]!!, decode(call.receive()), store, call.currentUser()))
         }

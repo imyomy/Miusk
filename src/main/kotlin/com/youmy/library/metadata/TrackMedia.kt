@@ -17,6 +17,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream
 internal data class TrackMedia(
     val revision: Long,
     val artworkId: String?,
+    val lyrics: String,
     val albumRevisions: Map<String, Long>,
 )
 
@@ -37,7 +38,9 @@ private fun ResultRow.albumRevisions(): Map<String, Long> {
 
 internal suspend fun MetadataService.media(id: String) = db.dbRead {
     val row = load(id)
-    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], row.albumRevisions())
+    val lyrics = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
+        .orderBy(LyricsTable.isPrimary, SortOrder.DESC).firstOrNull()?.get(LyricsTable.content).orEmpty()
+    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, row.albumRevisions())
 }
 
 internal fun checkRevision(matches: Boolean) {
@@ -99,6 +102,42 @@ internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: A
         }
         row[TracksTable.albumId]?.let { refreshAlbumOrder(it) }
         audit(actor, "COVER_UPDATED", "$id cover=$cover tracks=${targets.size}")
+    }
+    return media(id)
+}
+
+@Serializable
+internal data class LyricsEdit(val revision: Long, val content: String)
+
+private val timedLyrics = Regex("""(?m)^[ \t]*[\[<]\d{1,3}:\d{2}(?:[.:]\d+)?[\]>]""")
+
+internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, actor: UserPrincipal): TrackMedia {
+    val text = edit.content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+    if (text.isBlank() || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
+    val synced = timedLyrics.containsMatchIn(text)
+    db.dbWrite {
+        checkRevision(load(id)[TracksTable.metadataRevision] == edit.revision)
+        LyricsTable.deleteWhere {
+            (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
+        }
+        LyricsTable.update({ LyricsTable.trackId eq id }) { it[isPrimary] = false }
+        val now = System.currentTimeMillis()
+        LyricsTable.insert {
+            it[LyricsTable.id] = java.util.UUID.randomUUID().toString()
+            it[trackId] = id
+            it[content] = text
+            it[format] = if (synced) "LRC" else "PLAIN"
+            it[isSynced] = synced
+            it[sourceType] = LyricsSourceType.MANUAL.name
+            it[isPrimary] = true
+            it[updatedAt] = now
+        }
+        TracksTable.update({ TracksTable.id eq id }) {
+            it[hasLyrics] = true
+            it[metadataRevision] = edit.revision + 1
+            it[updatedAt] = now
+        }
+        audit(actor, "LYRICS_UPDATED", id)
     }
     return media(id)
 }

@@ -46,4 +46,23 @@ class TrackMediaTest {
         assertEquals(HttpStatusCode.OK, save(path, CoverEdit(state.revision, state.albumRevisions, remove = true)).status)
         assertNull(get<AlbumDetailResponse>("albums/${track.albumId}").album.artworkId)
     }
+
+    @Test
+    fun primaryLyricsSurviveRescan() = withLibrary {
+        Files.writeString(music.resolve("one.lrc"), "[00:01.00]Original")
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val path = "$id/lyrics"
+        val text = "[offset:500]\n[00:01.00]<00:01.00>New"
+        assertEquals(HttpStatusCode.BadRequest, save(path, LyricsEdit(0, " ")).status)
+        assertEquals(HttpStatusCode.OK, save(path, LyricsEdit(0, "Draft")).status)
+        assertEquals(HttpStatusCode.Conflict, save(path, LyricsEdit(0, text)).status)
+        assertEquals(HttpStatusCode.OK, save(path, LyricsEdit(1, text)).status)
+        scan(TriggerScanRequest(ScanType.FULL))
+        val variants = get<LyricsListResponse>("tracks/$path").lyrics
+        assertEquals(2, variants.size)
+        assertEquals(text, variants.single { it.isPrimary }.content)
+        assertTrue(variants.first().isSynced)
+        assertEquals(text, get<TrackMedia>("tracks/$id/media").lyrics)
+    }
 }
