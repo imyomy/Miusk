@@ -260,7 +260,20 @@ function mergeCoTimedEntries(entries: RawSyncedEntry[]): LrcLine[] {
       j++
     }
 
-    const group = entries.slice(i, j)
+    const group = entries.slice(i, j).filter((entry) => entry.text)
+    if (!group.length) {
+      // A timestamp-only row clears the previous line, unless it already
+      // has an explicit ending. Resolve before offset clamping.
+      const previous = merged.at(-1)
+      if (previous && previous.endTimeMs === undefined) {
+        const lastWord = previous.words?.at(-1)
+        if (!lastWord || lastWord.startTimeMs < entries[i].rawTimeMs) {
+          previous.endTimeMs = entries[i].rawTimeMs
+        }
+      }
+      i = j
+      continue
+    }
     const primary =
       group.find((item) => (item.words?.length ?? 0) > 1) ??
       group.find((item) => (item.words?.length ?? 0) > 0) ??
@@ -360,6 +373,12 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
     }
 
     if (leadingTimestamps.length > 0) {
+      if (!body && isSyncedHint) {
+        for (const rawTimeMs of leadingTimestamps) {
+          syncedEntries.push({ rawTimeMs, text: '', order: entryOrder++ })
+        }
+        continue
+      }
       const angleTags = collectValidTimestamps(body, ANGLE_TIMESTAMP_RE)
       if (angleTags.length > 0) {
         const parsedWords = parseWordSegments(body, leadingTimestamps[0], angleTags)
@@ -477,7 +496,8 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
 
   const plainText = textOnlyLines.join('\n')
 
-  if (!isSyncedHint || syncedEntries.length === 0) {
+  const mergedLines = mergeCoTimedEntries(syncedEntries)
+  if (!mergedLines.length) {
     return {
       isSynced: false,
       isWordSynced: false,
@@ -487,16 +507,12 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
     }
   }
 
-  const mergedLines = mergeCoTimedEntries(syncedEntries)
   const adjustedLines = mergedLines.map((line) =>
     buildLineWithOffset(line, offsetMs),
   )
 
-  // Stable sort by timeMs after applying offset.
-  adjustedLines.sort((a, b) => a.timeMs - b.timeMs)
-
   const isWordSynced = adjustedLines.some(
-    (line) => (line.words?.length ?? 0) > 1,
+    (line) => Boolean(line.words?.length),
   )
 
   return {

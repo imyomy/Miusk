@@ -24,26 +24,6 @@ export function linePosition(lines: LyricLine[], ms: number) {
 
 const FALLBACK_LAST_LINE_DURATION_MS = 5000
 
-function resolveFallbackLineEnd(
-  lines: readonly LrcLine[],
-  index: number,
-  timeMs: number,
-  safeTrackDuration: number,
-): number {
-  for (let j = index + 1; j < lines.length; j++) {
-    const candidate = Math.max(0, Math.round(lines[j].timeMs))
-    if (candidate > timeMs) {
-      return candidate
-    }
-  }
-
-  if (safeTrackDuration > timeMs) {
-    return safeTrackDuration
-  }
-
-  return timeMs + FALLBACK_LAST_LINE_DURATION_MS
-}
-
 function normalizeWords(
   rawWords: readonly LrcWord[],
   explicitLineEndMs: number | undefined,
@@ -118,14 +98,26 @@ export function buildLyricsTimeline(
       ? Math.round(trackDurationMs)
       : 0
 
-  const result = lines.map((line, index): LyricLine => {
+  if (lines.some((line, i) => i > 0 && line.timeMs < lines[i - 1].timeMs)) {
+    lines = [...lines].sort((a, b) => a.timeMs - b.timeMs)
+  }
+
+  // Offset clamping can put thousands of lines at zero. Resolve the
+  // next distinct timestamp once per group, not once per line.
+  let nextStart = Infinity
+  let fallback = 0
+  const result = new Array<LyricLine>(lines.length)
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index]
     const start = Math.max(0, Math.round(line.timeMs))
-    const fallback = resolveFallbackLineEnd(
-      lines,
-      index,
-      start,
-      safeTrackDuration,
-    )
+    if (start !== nextStart) {
+      fallback = Number.isFinite(nextStart) && nextStart > start
+        ? nextStart
+        : safeTrackDuration > start
+          ? safeTrackDuration
+          : start + FALLBACK_LAST_LINE_DURATION_MS
+      nextStart = start
+    }
     const end =
       line.endTimeMs !== undefined && Number.isFinite(line.endTimeMs)
         ? Math.max(start + 1, Math.round(line.endTimeMs))
@@ -135,7 +127,7 @@ export function buildLyricsTimeline(
       ? normalizeWords(line.words!, line.endTimeMs, fallback)
       : [{ timeMs: start, endTimeMs: end, word: line.text }]
     const timeMs = words[0].timeMs
-    return {
+    result[index] = {
       timeMs,
       endTimeMs: Math.max(timeMs + 1, words[words.length - 1].endTimeMs),
       isWordSynced,
@@ -143,6 +135,6 @@ export function buildLyricsTimeline(
       translation: line.translation ?? '',
       romanization: line.romanization ?? '',
     }
-  })
+  }
   return result.sort((a, b) => a.timeMs - b.timeMs)
 }

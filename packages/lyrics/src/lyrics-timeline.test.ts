@@ -275,3 +275,10 @@ test('tracks the active and completed lines through gaps and backward seeks', ()
   expect(linePosition(lines, 3000)).toEqual({ index: -1, pastCount: 2 })
   expect(linePosition(lines, 2000)).toEqual({ index: 1, pastCount: 1 })
 })
+
+test('resolves fallback ends chronologically without mutating input', () => {
+  const input = [3000, 1000, 2000].map(timeMs => ({ timeMs, text: 'line' }))
+  expect(buildLyricsTimeline(input, 5000).map(line => line.endTimeMs))
+    .toEqual([2000, 3000, 5000])
+  expect(input[0].timeMs).toBe(3000)
+})
