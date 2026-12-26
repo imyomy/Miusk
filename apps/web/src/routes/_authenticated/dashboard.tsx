@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import {
+  type TrackResponse,
   formatScanPhase,
   formatScanStatus,
   hasPermission,
@@ -132,8 +133,13 @@ function DashboardPage() {
   } = Route.useLoaderData()
   const router = useRouter()
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer()
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<{ id: string; tracks: TrackResponse[] } | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
+
+  const inspect = (id: string, tracks: TrackResponse[]) => {
+    setDetail({ id, tracks })
+    setDetailOpen(true)
+  }
 
   const handleRefresh = useCallback(() => {
     void router.invalidate()
@@ -152,30 +158,30 @@ function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* 曲库规模指标卡片铺满内容区 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         <Link
-          className="flex h-full flex-col gap-3 rounded-[20px] bg-card p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-full min-w-0 flex-col gap-1.5 rounded-[20px] bg-card p-3.5 sm:gap-3 sm:p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
           to="/tracks"
         >
           <span className="font-medium text-muted-foreground text-xs">
             曲目
           </span>
-          <div className="font-semibold text-3xl leading-9 tracking-tight tabular-nums">
+          <div className="font-semibold text-2xl leading-tight tracking-tight tabular-nums sm:text-3xl">
             {stats.trackCount.toLocaleString('zh-CN')}
           </div>
           <span className="mt-auto text-muted-foreground text-xs tabular-nums">
-            总时长 {formatTotalDuration(stats.totalDurationMs)}
+            <span className="hidden sm:inline">总时长 </span>{formatTotalDuration(stats.totalDurationMs)}
           </span>
         </Link>
 
         <Link
-          className="flex h-full flex-col gap-3 rounded-[20px] bg-card p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-full min-w-0 flex-col gap-1.5 rounded-[20px] bg-card p-3.5 sm:gap-3 sm:p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
           to="/albums"
         >
           <span className="font-medium text-muted-foreground text-xs">
             专辑
           </span>
-          <div className="font-semibold text-3xl leading-9 tracking-tight tabular-nums">
+          <div className="font-semibold text-2xl leading-tight tracking-tight tabular-nums sm:text-3xl">
             {stats.albumCount.toLocaleString('zh-CN')}
           </div>
           <span className="mt-auto text-muted-foreground text-xs tabular-nums">
@@ -184,13 +190,13 @@ function DashboardPage() {
         </Link>
 
         <Link
-          className="flex h-full flex-col gap-3 rounded-[20px] bg-card p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-full min-w-0 flex-col gap-1.5 rounded-[20px] bg-card p-3.5 sm:gap-3 sm:p-5 outline-none transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)] focus-visible:ring-2 focus-visible:ring-ring"
           to="/artists"
         >
           <span className="font-medium text-muted-foreground text-xs">
             艺术家
           </span>
-          <div className="font-semibold text-3xl leading-9 tracking-tight tabular-nums">
+          <div className="font-semibold text-2xl leading-tight tracking-tight tabular-nums sm:text-3xl">
             {stats.artistCount.toLocaleString('zh-CN')}
           </div>
           <span className="mt-auto text-muted-foreground text-xs tabular-nums">
@@ -198,11 +204,11 @@ function DashboardPage() {
           </span>
         </Link>
 
-        <div className="flex h-full flex-col gap-3 rounded-[20px] bg-card p-5">
+        <div className="flex h-full min-w-0 flex-col gap-1.5 rounded-[20px] bg-card p-3.5 sm:gap-3 sm:p-5">
           <span className="font-medium text-muted-foreground text-xs">
             占用空间
           </span>
-          <div className="font-semibold text-3xl leading-9 tracking-tight tabular-nums">
+          <div className="font-semibold text-2xl leading-tight tracking-tight tabular-nums sm:text-3xl">
             {formatFileSize(stats.totalFileSizeBytes)}
           </div>
           {canManageLibraries ? (
@@ -239,10 +245,7 @@ function DashboardPage() {
         frequentAlbums={frequentPlayedAlbums}
         frequentTracks={frequentPlayedTracks}
         hasLibraryTracks={stats.trackCount > 0}
-        onSelectTrack={(trackId) => {
-          setDetailTrackId(trackId)
-          setDetailOpen(true)
-        }}
+        onSelectTrack={inspect}
         recentAlbums={recentPlayedAlbums}
         recentTracks={recentPlayedTracks}
       />
@@ -325,10 +328,7 @@ function DashboardPage() {
                         </button>
                         <button
                           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          onClick={() => {
-                            setDetailTrackId(track.id)
-                            setDetailOpen(true)
-                          }}
+                          onClick={() => inspect(track.id, recentTracks)}
                           type="button"
                         >
                           <span
@@ -477,7 +477,8 @@ function DashboardPage() {
       <TrackDetailDrawer
         onOpenChange={setDetailOpen}
         open={detailOpen}
-        trackId={detailTrackId}
+        trackId={detail?.id ?? null}
+        tracks={detail?.tracks}
         user={user}
       />
     </div>

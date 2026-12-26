@@ -46,7 +46,7 @@ interface ListeningOverviewProps {
   frequentTracks: PlayedTrackResponse[]
   frequentAlbums: PlayedAlbumResponse[]
   hasLibraryTracks: boolean
-  onSelectTrack: (trackId: string) => void
+  onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }
 
 export function ListeningOverview({
@@ -126,7 +126,7 @@ interface ListeningColumnProps {
   onKindChange: (kind: ListeningKind) => void
   tracks: PlayedTrackResponse[]
   albums: PlayedAlbumResponse[]
-  onSelectTrack: (trackId: string) => void
+  onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }
 
 function ListeningColumn({
@@ -177,7 +177,7 @@ function PlayedTrackList({
 }: {
   items: PlayedTrackResponse[]
   mode: ListeningMode
-  onSelectTrack: (trackId: string) => void
+  onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }) {
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer()
 
@@ -251,7 +251,7 @@ function PlayedTrackList({
                 </button>
                 <button
                   className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onSelectTrack(track.id)}
+                  onClick={() => onSelectTrack(track.id, queue)}
                   type="button"
                 >
                   <span
