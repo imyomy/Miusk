@@ -30,6 +30,7 @@ import {
   writeStoredMuted,
 } from './player-storage'
 import { loadCatalogQueue, type CatalogQueue } from '../music/catalog-queue'
+import { usePlaybackTabs } from './use-playback-tabs'
 import { createPlaybackWriter } from './playback-writer'
 
 const VOLUME_STORAGE_KEY = 'miusk.player.volume'
@@ -38,7 +39,7 @@ function getTrackStreamUrl(trackId: string): string {
   return `/api/tracks/${encodeURIComponent(trackId)}/stream`
 }
 
-interface PlayerContextValue {
+export interface PlayerContextValue {
   queue: TrackResponse[]
   currentIndex: number
   currentTrack: TrackResponse | null
@@ -286,8 +287,8 @@ export function PlayerProvider({
         )
         // Do not lock the Play button while passive metadata loads on deferred mobile browsers.
         setIsLoading(false)
+        audio.preload = writer.currentOwner() ? 'none' : 'metadata'
         audio.src = nextSrc
-        audio.load()
       } else {
         pendingRestoreRef.current = null
         pendingSeekRef.current = null
@@ -298,6 +299,7 @@ export function PlayerProvider({
           currentTrack.durationMs > 0 ? currentTrack.durationMs / 1000 : 0,
         )
         setIsLoading(true)
+        audio.preload = 'metadata'
         audio.src = nextSrc
         audio.load()
       }
@@ -311,7 +313,7 @@ export function PlayerProvider({
         setIsLoading(false)
       })
     }
-  }, [currentTrack?.id, hydrated])
+  }, [currentTrack?.id, hydrated, writer])
 
   useEffect(() => {
     if (hydrated && currentIndex >= 0) persistCursorNow()
@@ -620,8 +622,12 @@ export function PlayerProvider({
   }, [])
 
   const toggleMute = useCallback(() => {
-    setMuted((prev) => !prev)
-  }, [])
+    if (volume === 0) {
+      setVolume(0.85)
+    } else {
+      setMuted((prev) => !prev)
+    }
+  }, [volume, setVolume])
 
   const setPlayMode = useCallback((mode: PlayMode) => {
     setPlayModeState(mode)
@@ -920,8 +926,28 @@ export function PlayerProvider({
     ],
   )
 
+  const followTab = useCallback<Parameters<typeof usePlaybackTabs>[2]>((state) => {
+    catalogRequest.current = null
+    shouldAutoplayRef.current = false
+    pendingSeekRef.current = null
+    const track = state?.queue[state.currentIndex]
+    pendingRestoreRef.current = state && track ? {
+      trackId: track.id,
+      time: state.currentTime,
+      scrobbled: loadPersistedPlayback(userId)?.scrobbled ?? false,
+    } : null
+    setQueue(state?.queue ?? [])
+    setCurrentIndex(state?.currentIndex ?? -1)
+    setIsPlaying(false)
+    setIsLoading(false)
+    setVolumeState(state?.volume ?? readStoredVolume())
+    setMuted(state?.muted ?? readStoredMuted())
+    setPlayModeState(state?.playMode ?? readStoredPlayMode())
+  }, [userId])
+  const sharedPlayer = usePlaybackTabs(writer, value, followTab)
+
   return (
-    <PlayerContext.Provider value={value}>
+    <PlayerContext.Provider value={sharedPlayer}>
       {children}
       <audio
         aria-hidden="true"

@@ -16,12 +16,16 @@ export function createPlaybackWriter(userId: string, storage?: StorageLike) {
   let savedQueue: TrackResponse[] | undefined
   let savedWindow: PersistedQueueWindow | null = null
 
-  function ownsPlayback() {
+  function currentOwner() {
     try {
-      return !!owner && (storage ?? window.localStorage).getItem(key) === owner
+      return (storage ?? window.localStorage).getItem(key)
     } catch {
-      return false
+      return null
     }
+  }
+
+  function ownsPlayback() {
+    return !!owner && currentOwner() === owner
   }
 
   function claim() {
@@ -70,5 +74,5 @@ export function createPlaybackWriter(userId: string, storage?: StorageLike) {
     owner = undefined
   }
 
-  return { claim, save, clear }
+  return { key, claim, save, clear, ownsPlayback, currentOwner }
 }

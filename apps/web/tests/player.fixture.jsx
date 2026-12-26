@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { Lyrics, buildLyricsTimeline, parseLyrics } from '@miusk/lyrics'
@@ -53,9 +53,23 @@ flushSync(() => player.next())
 check(player.currentTrack.id === 'b' && plays === before + 2, 'failed to advance')
 
 render(true)
+let mirror
+function Mirror() {
+  mirror = usePlayer()
+  useEffect(() => {
+    if (mirror.currentTrack?.id !== 'a') return
+    check(player.currentIndex === 0 && mirror.currentIndex === 0 && plays === before + 3,
+      'remote click failed or played twice')
+    document.body.dataset.result = 'passed'
+  }, [mirror.currentTrack])
+  return <button id="remote-next" onClick={mirror.next}>Next</button>
+}
+const other = createRoot(document.body.appendChild(document.createElement('section')))
+flushSync(() => other.render(<PlayerProvider userId="test"><Mirror /></PlayerProvider>))
 audio.current.currentTime = 12
 setTimeout(() => {
   check(document.querySelector('[aria-current]')?.textContent === 'second',
     'late audio did not bind')
-  document.body.dataset.result = 'passed'
+  check(mirror.currentTrack?.id === 'b' && mirror.queue.length === 2, 'late tab missed queue')
+  document.querySelector('#remote-next').click()
 }, 500)
