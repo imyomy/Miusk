@@ -242,6 +242,7 @@ export function TracksPage({
         </div>
       ) : (
         <TrackTable
+          key={JSON.stringify(search)}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
           showYear

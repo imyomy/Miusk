@@ -74,6 +74,12 @@ export function TrackTable({
   const selectedIds = new Set(selected)
   const chosen = unique.filter((t) => selectedIds.has(t.id))
   const canEdit = hasPermission(user, 'METADATA_EDIT')
+  const toggleSelection = (id: string) => {
+    setSelected((ids) => {
+      if (!ids) return null
+      return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]
+    })
+  }
   const activeQueue = queueTracks ?? tracks
 
   const handlePlayToggle = (
@@ -99,15 +105,16 @@ export function TrackTable({
           <TableHead className="w-14">{mode === 'trackNumber' ? '#' : ''}</TableHead>
           <TableHead>
             <div className="flex items-center gap-2">
-              曲目
+              <span className="hidden @md:inline">曲目</span>
               {canEdit && !selected && (
                 <Button
                   type="button"
-                  size="xs"
-                  variant="ghost"
+                  size="sm"
+                  variant="secondary"
                   onClick={() => setSelected([])}
                 >
-                  多选
+                  <EditNoteIcon aria-hidden="true" />
+                  批量编辑标签
                 </Button>
               )}
             </div>
@@ -115,8 +122,8 @@ export function TrackTable({
           {showArtist && <TableHead className="hidden w-1/4 @xl:table-cell">艺术家</TableHead>}
           <TableHead className="hidden w-56 @3xl:table-cell">规格</TableHead>
           {showYear && <TableHead className="hidden w-16 @5xl:table-cell">年份</TableHead>}
-          <TableHead className="w-16 text-end">时长</TableHead>
-          <TableHead className="w-22 text-end">操作</TableHead>
+          <TableHead className="hidden w-16 text-end @lg:table-cell">时长</TableHead>
+          {!selected && <TableHead className="w-22 text-end">操作</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -126,20 +133,19 @@ export function TrackTable({
           const specSummary = formatAudioSpecSummary(track)
 
           return (
-            <TableRow className="group" key={`${track.id}-${index}`}>
+            <TableRow
+              aria-selected={selected ? selectedIds.has(track.id) : undefined}
+              data-state={selectedIds.has(track.id) ? 'selected' : undefined}
+              className="group"
+              key={`${track.id}-${index}`}
+            >
               <TableCell className="w-12 pe-0">
                 {selected && canEdit ? (
                   <TableRowControls>
                     <Checkbox
                       aria-label={`选择《${track.title}》`}
                       checked={selectedIds.has(track.id)}
-                      onCheckedChange={(checked) =>
-                        setSelected(
-                          checked
-                            ? [...selected, track.id]
-                            : selected.filter((id) => id !== track.id),
-                        )
-                      }
+                      onCheckedChange={() => toggleSelection(track.id)}
                     />
                   </TableRowControls>
                 ) : mode === 'trackNumber' ? (
@@ -203,11 +209,11 @@ export function TrackTable({
                 )}
               </TableCell>
 
-              {/* 曲目标题（点击整行打开音频技术信息与标签抽屉） */}
+              {/* 曲目标题 */}
               <TableCell className="min-w-0">
                 <TableRowAction
                   className="flex w-full flex-col items-start gap-0.5 text-start"
-                  onClick={() => onInspectTrack(track.id)}
+                  onClick={() => selected ? toggleSelection(track.id) : onInspectTrack(track.id)}
                 >
                   <span
                     className={cn(
@@ -258,12 +264,12 @@ export function TrackTable({
               )}
 
               {/* 时长 */}
-              <TableCell className="whitespace-nowrap text-end text-muted-foreground text-xs tabular-nums">
+              <TableCell className="hidden whitespace-nowrap text-end text-muted-foreground text-xs tabular-nums @lg:table-cell">
                 {formatTrackDuration(track.durationMs)}
               </TableCell>
 
               {/* 操作 */}
-              <TableCell className="text-end">
+              {!selected && <TableCell className="text-end">
                 <TableRowControls>
                   <div className="inline-flex items-center gap-0.5">
                     <FavoriteButton
@@ -358,7 +364,7 @@ export function TrackTable({
                     </Menu>
                   </div>
                 </TableRowControls>
-              </TableCell>
+              </TableCell>}
             </TableRow>
           )
         })}
@@ -407,8 +413,8 @@ export function TrackTable({
           selection={chosen}
           onClose={() => {
             setBatchOpen(false)
-            setSelected(null)
           }}
+          onSaved={() => setSelected(null)}
         />
       )}
       {editing && <TrackTagDialog track={editing} onClose={() => setEditing(null)} />}

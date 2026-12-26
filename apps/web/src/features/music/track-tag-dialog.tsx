@@ -32,10 +32,11 @@ import type { Draft } from './track-tags'
 interface Props {
   selection?: TrackResponse[]
   track: TrackResponse
+  onSaved?: () => void
   onClose: () => void
 }
 
-export function TrackTagDialog({ track, selection = [track], onClose }: Props) {
+export function TrackTagDialog({ track, selection = [track], onSaved, onClose }: Props) {
   const ids = selection.map((item) => item.id)
   const fetchTags = useServerFn(loadTagBatchFn)
   const [pending, setPending] = useState(false)
@@ -83,6 +84,7 @@ export function TrackTagDialog({ track, selection = [track], onClose }: Props) {
             selection={selection}
             items={query.data}
             track={track}
+            onSaved={onSaved}
             onClose={onClose}
             pending={pending}
             setPending={setPending}
@@ -137,7 +139,7 @@ interface FormProps extends Props {
   reload: () => void
 }
 
-function TagForm({ items, selection = [], pending, setPending, onClose, reload }: FormProps) {
+function TagForm({ items, selection = [], pending, setPending, onSaved, onClose, reload }: FormProps) {
   const save = useServerFn(saveTagBatchFn)
   const batch = selection.length > 1
   const { meta, mixed } = useMemo(() => selectionMetadata(Object.values(items)), [items])
@@ -226,6 +228,7 @@ function TagForm({ items, selection = [], pending, setPending, onClose, reload }
         return
       }
       onClose()
+      onSaved?.()
       toastManager.add({
         title: batch ? `已更新 ${Object.keys(patches).length} 首曲目` : '标签已保存',
         type: 'success',
