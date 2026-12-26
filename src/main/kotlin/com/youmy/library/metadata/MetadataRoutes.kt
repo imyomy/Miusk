@@ -1,6 +1,7 @@
 package com.youmy.library.metadata
 
 import com.youmy.auth.Permission
+import com.youmy.library.ArtworkStore
 import com.youmy.auth.currentUser
 import com.youmy.auth.requirePermissions
 import io.ktor.server.request.receive
@@ -15,8 +16,14 @@ private inline fun <reified T> decode(body: JsonObject): T = try {
     invalid("Malformed metadata request")
 }
 
-internal fun Route.metadataRoutes(service: MetadataService) {
+internal fun Route.metadataRoutes(service: MetadataService, store: ArtworkStore) {
     requirePermissions(Permission.METADATA_EDIT) {
+        get("/tracks/{id}/media") {
+            call.respond(service.media(call.parameters["id"]!!))
+        }
+        put("/tracks/{id}/cover") {
+            call.respond(service.cover(call.parameters["id"]!!, decode(call.receive()), store, call.currentUser()))
+        }
         post("/tracks/metadata/batch") {
             call.respond(service.getBatch(decode<TrackBatch>(call.receive()).ids))
         }

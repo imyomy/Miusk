@@ -1,0 +1,49 @@
+package com.youmy
+
+import com.youmy.library.*
+import com.youmy.library.metadata.*
+import io.ktor.client.call.body
+import io.ktor.client.request.*
+import io.ktor.http.*
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.util.Base64
+import javax.imageio.ImageIO
+import kotlin.test.*
+
+class TrackMediaTest {
+    private suspend inline fun <reified T> LibraryFixture.save(path: String, value: T) =
+        client.put("/api/v1/tracks/$path") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(value)
+        }
+
+    @Test
+    fun albumCovers() = withLibrary {
+        Files.copy(music.resolve("one.wav"), music.resolve("two.wav"))
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.first()
+        val path = "${track.id}/cover"
+        fun png(size: Int) = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(size, size, BufferedImage.TYPE_INT_RGB), "png", it)
+        }.let { Base64.getEncoder().encodeToString(it.toByteArray()) }
+        val initial = get<TrackMedia>("tracks/${track.id}/media")
+        assertEquals(2, initial.albumRevisions.size)
+        assertEquals(HttpStatusCode.BadRequest, save(path, CoverEdit(0, image = "bad")).status)
+        val first = save(path, CoverEdit(0, image = png(1))).body<TrackMedia>()
+        val update = CoverEdit(first.revision, first.albumRevisions, png(2))
+        val result = save(path, update).body<TrackMedia>()
+        assertNotNull(result.artworkId)
+        assertNotEquals(first.artworkId, result.artworkId)
+        assertEquals(HttpStatusCode.Conflict, save(path, update).status)
+        scan(TriggerScanRequest(ScanType.FULL))
+        val album = get<AlbumDetailResponse>("albums/${track.albumId}")
+        assertEquals(result.artworkId, album.album.artworkId)
+        assertTrue(album.tracks.all { it.artworkId == result.artworkId })
+        val state = get<TrackMedia>("tracks/${track.id}/media")
+        assertEquals(HttpStatusCode.OK, save(path, CoverEdit(state.revision, state.albumRevisions, remove = true)).status)
+        assertNull(get<AlbumDetailResponse>("albums/${track.albumId}").album.artworkId)
+    }
+}

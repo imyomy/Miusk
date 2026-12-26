@@ -35,6 +35,7 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ArtworkImage } from './artwork'
+import { MediaDialog, type MediaSelection } from './media-dialog'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 import type { TrackSelection } from './track-actions'
@@ -72,6 +73,7 @@ export function TrackTable({
     usePlayer()
 
   const { user } = useRouteContext({ from: '/_authenticated' })
+  const [media, setMedia] = useState<MediaSelection>()
   const [editing, setEditing] = useState<TrackResponse | null>(null)
   const { ids: selected, select: setSelected } = selection
   const [batchOpen, setBatchOpen] = useState(false)
@@ -350,6 +352,10 @@ export function TrackTable({
                                 <EditIcon aria-hidden="true" />
                                 编辑标签
                               </MenuItem>
+                              <MenuItem onClick={() => setMedia({ track, mode: 'cover' })}>
+                                <AlbumIcon aria-hidden="true" />
+                                管理封面
+                              </MenuItem>
                               <MenuItem onClick={() => setSelected([track.id])}>
                                 <EditNoteIcon aria-hidden="true" />
                                 <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
@@ -409,6 +415,7 @@ export function TrackTable({
           onSaved={() => setSelected(null)}
         />
       )}
+      {media && <MediaDialog {...media} close={() => setMedia(undefined)} />}
       {editing && <TrackTagDialog track={editing} onClose={() => setEditing(null)} />}
     </>
   )

@@ -1,0 +1,104 @@
+package com.youmy.library.metadata
+
+import com.youmy.auth.UserPrincipal
+import com.youmy.common.ConflictException
+import com.youmy.library.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.*
+import java.util.Base64
+import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
+
+@Serializable
+internal data class TrackMedia(
+    val revision: Long,
+    val artworkId: String?,
+    val albumRevisions: Map<String, Long>,
+)
+
+@Serializable
+internal data class CoverEdit(
+    val revision: Long,
+    val albumRevisions: Map<String, Long>? = null,
+    val image: String? = null,
+    val remove: Boolean = false,
+)
+
+private fun ResultRow.albumRevisions(): Map<String, Long> {
+    val album = this[TracksTable.albumId] ?: return emptyMap()
+    return TracksTable.select(TracksTable.id, TracksTable.metadataRevision)
+        .where { TracksTable.albumId eq album }
+        .associate { it[TracksTable.id] to it[TracksTable.metadataRevision] }
+}
+
+internal suspend fun MetadataService.media(id: String) = db.dbRead {
+    val row = load(id)
+    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], row.albumRevisions())
+}
+
+internal fun checkRevision(matches: Boolean) {
+    if (!matches) throw ConflictException("Metadata changed", "METADATA_VERSION_CONFLICT")
+}
+
+private suspend fun ArtworkStore.upload(encoded: String): String = withContext(Dispatchers.IO) {
+    if (encoded.length > 11_184_812) invalid("Cover too large")
+    val bytes = try {
+        Base64.getDecoder().decode(encoded)
+    } catch (_: IllegalArgumentException) {
+        invalid("Invalid image")
+    }
+    val mime = ArtworkStore.detectMimeFromBytes(bytes)
+    if (bytes.size > 8 * 1024 * 1024 || mime !in setOf("image/jpeg", "image/png")) invalid("Invalid cover")
+    val dimensions = try {
+        MemoryCacheImageInputStream(bytes.inputStream()).use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: invalid("Invalid image")
+            try {
+                reader.input = input
+                val w = reader.getWidth(0)
+                val h = reader.getHeight(0)
+                if (w !in 1..8192 || h !in 1..8192 || w.toLong() * h > 16_777_216) invalid("Cover too large")
+                reader.read(0).flush()
+                w to h
+            } finally {
+                reader.dispose()
+            }
+        }
+    } catch (_: java.io.IOException) {
+        invalid("Invalid image")
+    }
+    store(bytes, mime!!, dimensions.first, dimensions.second, ArtworkSourceType.MANUAL) ?: invalid("Invalid cover")
+}
+
+internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: ArtworkStore, actor: UserPrincipal): TrackMedia {
+    if (edit.remove != (edit.image == null)) invalid("Choose upload or removal")
+    val cover = edit.image?.let { store.upload(it) }
+    db.dbWrite {
+        val row = load(id)
+        checkRevision(row[TracksTable.metadataRevision] == edit.revision)
+        val targets = edit.albumRevisions?.also {
+            checkRevision(id in it && it == row.albumRevisions())
+        } ?: mapOf(id to edit.revision)
+        val readonly = MusicLibrariesTable.select(MusicLibrariesTable.id)
+            .where { MusicLibrariesTable.isReadonly eq true }.map { it[MusicLibrariesTable.id] }.toSet()
+        for ((target, revision) in targets) {
+            val item = load(target)
+            val patch = if (cover == null) MetadataPatch(revision, clear = setOf("artworkId"))
+                else MetadataPatch(revision, buildJsonObject { put("artworkId", cover) })
+            val state = MetadataState(item)
+            val current = state.response(buildJsonObject { put("artworkId", item[TracksTable.artworkId]) })
+            val next = current.edit(patch, state).second
+            TracksTable.update({ TracksTable.id eq target }) {
+                it[artworkId] = cover
+                it[updatedAt] = System.currentTimeMillis()
+                next.save(it, if (item[TracksTable.libraryId] in readonly) WritebackStatus.READ_ONLY else WritebackStatus.SYNCED)
+            }
+        }
+        row[TracksTable.albumId]?.let { refreshAlbumOrder(it) }
+        audit(actor, "COVER_UPDATED", "$id cover=$cover tracks=${targets.size}")
+    }
+    return media(id)
+}

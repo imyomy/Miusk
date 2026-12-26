@@ -444,3 +444,9 @@ export interface MetadataPatch {
   unlock?: MetadataField[]
   restore?: MetadataField[]
 }
+
+export interface TrackMedia {
+  revision: number
+  artworkId?: string | null
+  albumRevisions: Record<string, number>
+}

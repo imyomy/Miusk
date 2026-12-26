@@ -275,7 +275,7 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
               保存后将按专辑名和专辑艺术家重新归组。
             </p>
           )}
-          {(covers.length > 0 || !!meta.fileValues.artworkId) && field('artworkId')}
+          {(covers.length > 0 || !!meta.fileValues.artworkId || meta.lockedFields.includes('artworkId')) && field('artworkId')}
           {field('genres')}
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {!batch && field('trackNumber')}

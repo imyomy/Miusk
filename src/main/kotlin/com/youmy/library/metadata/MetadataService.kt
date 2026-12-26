@@ -42,7 +42,7 @@ internal fun mergeScannedMetadata(
     }
 }
 
-class MetadataService(private val db: DatabaseManager) {
+class MetadataService(internal val db: DatabaseManager) {
     suspend fun policy() = db.dbRead { readPolicy() }
 
     suspend fun setPolicy(policy: ScrapingPolicy, actor: UserPrincipal) = db.dbWrite {
@@ -57,7 +57,7 @@ class MetadataService(private val db: DatabaseManager) {
         policy
     }
 
-    private fun load(id: String): ResultRow = TracksTable.selectAll().where { TracksTable.id eq id }.singleOrNull()
+    internal fun load(id: String): ResultRow = TracksTable.selectAll().where { TracksTable.id eq id }.singleOrNull()
         ?: throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
 
     private fun snapshot(row: ResultRow): TrackMetadata {
@@ -133,7 +133,7 @@ class MetadataService(private val db: DatabaseManager) {
         return snapshot(load(id))
     }
 
-    private fun audit(actor: UserPrincipal, event: String, detail: String) {
+    internal fun audit(actor: UserPrincipal, event: String, detail: String) {
         AuthAuditLogsTable.insert {
             it[id] = UUID.randomUUID().toString()
             it[eventType] = event

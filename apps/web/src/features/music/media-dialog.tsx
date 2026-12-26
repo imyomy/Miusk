@@ -1,0 +1,137 @@
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
+import { formatLibraryError, type TrackMedia, type TrackResponse } from '@miusk/shared'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
+} from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
+import { toastManager } from '@/components/ui/toast'
+import { loadMediaFn, saveCoverFn } from '@/server/catalog.functions'
+import { ArtworkImage } from './artwork'
+
+export type MediaSelection = { track: TrackResponse; mode: 'cover' }
+
+type EditorProps = {
+  id: string
+  media: TrackMedia
+  pending: boolean
+  submit: (save: () => ReturnType<typeof saveCoverFn>) => void
+}
+
+export function MediaDialog({ track, close }: MediaSelection & { close: () => void }) {
+  const load = useServerFn(loadMediaFn)
+  const router = useRouter()
+  const client = useQueryClient()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const query = useQuery({
+    queryKey: ['track-media', track.id],
+    queryFn: async () => {
+      const result = await load({ data: { id: track.id } })
+      if (!result.ok) throw new Error(formatLibraryError(result.error))
+      return result.data
+    },
+    retry: false, gcTime: 0, staleTime: Infinity,
+  })
+  const submit: EditorProps['submit'] = async (save) => {
+    if (pending) return
+    setPending(true)
+    try {
+      const result = await save()
+      if (!result.ok) return setError(formatLibraryError(result.error))
+      close()
+      toastManager.add({ type: 'success', title: '封面已更新' })
+      void client.invalidateQueries()
+      void router.invalidate()
+    } catch {
+      setError('保存失败，请重试')
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !pending && close()}>
+      <DialogPopup className="max-w-md" showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>管理封面</DialogTitle>
+          <DialogDescription className="truncate">{track.title} · {track.displayArtist}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          {query.data ? (
+            <CoverEditor id={track.id} media={query.data} pending={pending} submit={submit} />
+          ) : query.error ? (
+            <Button onClick={() => void query.refetch()}>重试</Button>
+          ) : '加载中…'}
+          {(error || query.error) && (
+            <p role="alert" className="mt-3 text-sm text-destructive">{error || query.error?.message}</p>
+          )}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function CoverEditor({ id, media, pending, submit }: EditorProps) {
+  const save = useServerFn(saveCoverFn)
+  const picker = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>()
+  const [album, setAlbum] = useState(false)
+  const [error, setError] = useState('')
+  const count = Object.keys(media.albumRevisions).length
+  function select(file: File) {
+    setPreview(undefined)
+    if (!file.size || file.size > 8388608 || !['image/jpeg', 'image/png'].includes(file.type)) {
+      return setError('请选择 8 MB 以内的 JPG 或 PNG 图片')
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setError('')
+      setPreview(String(reader.result))
+    }
+    reader.onerror = () => setError('无法读取图片')
+    reader.readAsDataURL(file)
+  }
+  return (
+    <fieldset disabled={pending} className="grid min-w-0 gap-4">
+      {preview ? (
+        <img className="mx-auto size-48 rounded-xl object-contain" alt="新封面" src={preview}
+          onError={() => { setPreview(undefined); setError('图片损坏，请重新选择') }} />
+      ) : (
+        <ArtworkImage artworkId={preview === null ? null : media.artworkId} className="mx-auto size-48" />
+      )}
+      <input hidden type="file" accept="image/jpeg,image/png" ref={picker} onChange={(e) => {
+        const file = e.target.files?.[0]
+        if (file) select(file)
+        e.target.value = ''
+      }} />
+      <div className="flex justify-center gap-2">
+        <Button variant="secondary" onClick={() => picker.current?.click()}>
+          {media.artworkId || preview ? '替换封面' : '上传封面'}
+        </Button>
+        {(media.artworkId || preview || album) && (
+          <Button variant="ghost" onClick={() => { setPreview(null); setError('') }}>移除封面</Button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {count > 1 && (
+        <label className="flex items-center justify-between text-sm">
+          应用到整张专辑（{count} 首）
+          <Switch checked={album} onCheckedChange={setAlbum} />
+        </label>
+      )}
+      <p className="text-xs text-muted-foreground">仅更新曲库并锁定封面，可在编辑标签中恢复文件封面。</p>
+      <DialogFooter>
+        <Button disabled={pending || preview === undefined || (!album && !media.artworkId && !preview)}
+          onClick={() => submit(() => save({ data: {
+            id, revision: media.revision, albumRevisions: album ? media.albumRevisions : undefined,
+            remove: preview === null, image: preview?.split(',')[1],
+          } }))}>
+          {pending ? '保存中…' : preview === null ? (album ? '移除整张专辑封面' : '确认移除') : '保存'}
+        </Button>
+      </DialogFooter>
+    </fieldset>
+  )
+}

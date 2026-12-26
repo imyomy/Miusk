@@ -11,6 +11,7 @@ import type {
   SearchResponse,
   TrackDetailResponse,
   TrackMetadata,
+  TrackMedia,
   TrackPageResponse,
 } from '@miusk/shared'
 import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
@@ -247,4 +248,25 @@ export const saveTagBatchFn = createServerFn({ method: 'POST' })
         body: data,
       }),
     ),
+  )
+
+export const loadMediaFn = createServerFn({ method: 'GET' })
+  .validator((input: unknown) => idSchema.parse(input))
+  .handler(async ({ data }): Promise<ApiResult<TrackMedia>> =>
+    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
+      `/api/v1/tracks/${encodeURIComponent(data.id)}/media`,
+    )),
+  )
+
+export const saveCoverFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => idSchema.extend({
+    revision: z.number().int(),
+    albumRevisions: z.record(z.string(), z.number()).optional(),
+    image: z.string().max(11184812).optional(),
+    remove: z.boolean(),
+  }).parse(input))
+  .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
+    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
+      `/api/v1/tracks/${encodeURIComponent(id)}/cover`, { method: 'PUT', body },
+    )),
   )

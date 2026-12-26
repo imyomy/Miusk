@@ -40,7 +40,7 @@ class LibraryService(
     private val settingsRepository: LibrarySettingsRepository,
     private val catalogRepository: LibraryCatalogRepository,
     private val scanJobRepository: ScanJobRepository,
-    private val artworkStore: ArtworkStore,
+    val artworkStore: ArtworkStore,
     private val searchIndex: LibrarySearchIndex,
     private val scannerEngine: LibraryScannerEngine,
     private val scanEventBus: ScanEventBus,
