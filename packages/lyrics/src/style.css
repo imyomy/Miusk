@@ -91,3 +91,14 @@
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
+
+.miusk-lc-break {
+  padding-block: 1em;
+  font-size: 0.55em;
+  letter-spacing: 0.45em;
+  opacity: var(--miusk-lc-inactive-opacity, 0.4);
+}
+
+.miusk-lc-break[data-active] {
+  opacity: 1;
+}

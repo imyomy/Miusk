@@ -40,6 +40,18 @@ function TrackLyrics({ content, durationMs, audioRef }: {
 
 `showTranslation`、`showRomanization` 和 `blurPlayedLines` 默认开启。用 `alignPosition` 设置当前行在视口内的位置，默认值为 `0.3`。
 
+### 前奏和间奏
+
+当首句开始前或两句之间有至少 5 秒的空档时，组件用三个圆点依次显示进度。提示跟随音频暂停、变速和跳转，不可点击，也不会写入解析结果。普通 LRC 可用独立时间戳结束上一句，例如：
+
+```lrc
+[00:08]第一句
+[00:12]
+[00:20]第二句
+```
+
+这里的前奏和间奏各为 8 秒。已有句尾时间戳时优先使用它。只有两句开始时间时，上一句持续到下一句开始，不推测间奏。
+
 ### 定位当前行
 
 在上例中从 React 导入 `useRef`，从 `@miusk/lyrics` 导入类型 `LyricsHandle`。在组件顶层创建 `const lyricsRef = useRef<LyricsHandle>(null)`，给 `<Lyrics>` 传入 `ref={lyricsRef}`。调用 `lyricsRef.current?.scrollToCurrent()` 可立即恢复跟随，播放进度保持不变。

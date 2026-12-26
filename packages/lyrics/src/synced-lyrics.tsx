@@ -6,10 +6,11 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
-import { linePosition, type LyricLine } from './lyrics-timeline'
+import { buildDisplayLines, linePosition, type LyricLine } from './lyrics-timeline'
 import {
   type AudioSource,
   type ClockSnapshot,
@@ -181,7 +182,7 @@ function followCurrentLine(
 
 export const Lyrics = memo(function Lyrics({
   ref,
-  lines,
+  lines: sourceLines,
   className,
   style,
   fontSize,
@@ -195,6 +196,7 @@ export const Lyrics = memo(function Lyrics({
   onSeek,
   audio,
 }: LyricsProps) {
+  const lines = useMemo(() => buildDisplayLines(sourceLines), [sourceLines])
   const anchor = Number.isFinite(alignPosition)
     ? Math.min(1, Math.max(0, alignPosition))
     : 0.3
@@ -438,7 +440,13 @@ export const Lyrics = memo(function Lyrics({
       data-blur={blurEnabled || undefined}
       style={rootStyle}
     >
-      {lines.map((line, i) => (
+      {lines.map((line, i) => line.instrumental ? (
+        <div key={i} className="miusk-lc-break" aria-hidden="true" data-active={index === i || undefined}>
+          {index === i ? (
+            <TimedWords line={line} getSnapshot={getSnapshot} subscribe={subscribeWordSync} />
+          ) : '●●●'}
+        </div>
+      ) : (
         <button
           key={i}
           type="button"
@@ -498,23 +506,24 @@ function TimedWords({
   useLayoutEffect(() => {
     const container = text.current
     if (!container) return
+    if (typeof container.animate !== 'function') return
     const elements = container.children
     const items: Array<WordAnimationItem & { animation: Animation }> =
       line.words.map((word, i) => {
-      const delay = word.timeMs - line.timeMs
-      const duration = Math.max(1, word.endTimeMs - word.timeMs)
-      return {
-        animation: elements[i].animate(
-          [{ backgroundSize: '0% 100%' }, { backgroundSize: '100% 100%' }],
-          {
-            delay,
-            duration,
-            fill: 'both',
-          },
-        ),
-        endOffset: delay + duration,
-      }
-    })
+        const delay = word.timeMs - line.timeMs
+        const duration = Math.max(1, word.endTimeMs - word.timeMs)
+        return {
+          animation: elements[i].animate(
+            [{ backgroundSize: '0% 100%' }, { backgroundSize: '100% 100%' }],
+            {
+              delay,
+              duration,
+              fill: 'both',
+            },
+          ),
+          endOffset: delay + duration,
+        }
+      })
     syncWordAnimations(items, line.timeMs, getSnapshot(), true)
     const unsubscribe = subscribe((snapshot, force) => {
       syncWordAnimations(items, line.timeMs, snapshot, force)

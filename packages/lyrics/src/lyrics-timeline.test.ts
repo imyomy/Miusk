@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buildLyricsTimeline, linePosition } from './lyrics-timeline'
+import { buildDisplayLines, buildLyricsTimeline, linePosition } from './lyrics-timeline'
 
 describe('buildLyricsTimeline', () => {
   test('returns empty array for empty input', () => {
@@ -281,4 +281,21 @@ test('resolves fallback ends chronologically without mutating input', () => {
   expect(buildLyricsTimeline(input, 5000).map(line => line.endTimeMs))
     .toEqual([2000, 3000, 5000])
   expect(input[0].timeMs).toBe(3000)
+})
+
+test('shows only bounded instrumental breaks, with three evenly timed cues', () => {
+  const lines = buildLyricsTimeline([
+    { timeMs: 5000, text: 'one', endTimeMs: 8000 },
+    { timeMs: 6000, text: 'two', endTimeMs: 7000 },
+    { timeMs: 12999, text: 'three', endTimeMs: 14000 },
+    { timeMs: 20000, text: 'four' },
+  ])
+  const rows = buildDisplayLines(lines)
+  expect(rows.filter(row => row.instrumental).map(row => [row.timeMs, row.endTimeMs]))
+    .toEqual([[0, 5000], [14000, 20000]])
+  expect(rows[4].words.map(word => word.endTimeMs)).toEqual([16000, 18000, 20000])
+  expect(linePosition(rows, 14000).index).toBe(4)
+  expect(linePosition(rows, 20000).index).toBe(5)
+  expect(linePosition(rows, 1000).index).toBe(0)
+  expect(lines).toHaveLength(4)
 })

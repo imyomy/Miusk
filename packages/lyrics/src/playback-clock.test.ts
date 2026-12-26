@@ -270,6 +270,7 @@ describe('subscribeAudioClock', () => {
 
     setHidden(true)
     expect(scheduler.pendingCount).toBe(0)
+    expect(syncs.at(-1)?.snapshot.running).toBe(false)
     const syncCountWhileHidden = syncs.length
     setHidden(false)
     expect(syncs.length).toBe(syncCountWhileHidden + 1)

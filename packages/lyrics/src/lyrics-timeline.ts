@@ -138,3 +138,32 @@ export function buildLyricsTimeline(
   }
   return result.sort((a, b) => a.timeMs - b.timeMs)
 }
+
+// Display-only rows keep the public timeline and seek targets free of placeholders.
+export type DisplayLine = LyricLine & { instrumental?: true }
+
+export function buildDisplayLines(lines: LyricLine[]): DisplayLine[] {
+  const rows: DisplayLine[] = []
+  let end = 0
+  for (const line of lines) {
+    const gap = line.timeMs - end
+    if (gap >= 5000) {
+      rows.push({
+        instrumental: true,
+        timeMs: end,
+        endTimeMs: line.timeMs,
+        isWordSynced: true,
+        translation: '',
+        romanization: '',
+        words: [0, 1, 2].map(i => ({
+          word: '●',
+          timeMs: end + Math.round(gap * i / 3),
+          endTimeMs: end + Math.round(gap * (i + 1) / 3),
+        })),
+      })
+    }
+    rows.push(line)
+    end = Math.max(end, line.endTimeMs)
+  }
+  return rows
+}

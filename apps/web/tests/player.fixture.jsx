@@ -16,7 +16,7 @@ function Probe() {
 }
 
 const audio = createRef()
-const lines = buildLyricsTimeline(parseLyrics('[00:00]first\n[00:10]second').lines, 20000)
+const lines = buildLyricsTimeline(parseLyrics('[00:00]first\n[00:04]\n[00:10]second').lines, 20000)
 const root = createRoot(document.body)
 function render(mounted) {
   flushSync(() => root.render(
@@ -70,6 +70,21 @@ audio.current.currentTime = 12
 setTimeout(() => {
   check(document.querySelector('[aria-current]')?.textContent === 'second',
     'late audio did not bind')
+  const seekLyrics = seconds => flushSync(() => {
+    audio.current.currentTime = seconds
+    audio.current.dispatchEvent(new Event('seeked'))
+  })
+  seekLyrics(7)
+  const gap = document.querySelector('.miusk-lc-break[data-active]')
+  check(gap && !document.querySelector('[aria-current]'), 'missing instrumental break')
+  const dots = gap.getAnimations({ subtree: true })
+  check(dots.length === 3 && dots[1].currentTime === 3000 && dots[1].playState === 'paused',
+    'instrumental progress did not follow paused seek')
+  seekLyrics(5)
+  check(dots[1].currentTime === 1000, 'instrumental rewind drifted')
+  seekLyrics(10)
+  check(!gap.hasAttribute('data-active') && !gap.getAnimations({ subtree: true }).length,
+    'instrumental animations survived the next line')
   check(mirror.currentTrack?.id === 'b' && mirror.queue.length === 2, 'late tab missed queue')
   document.querySelector('#remote-next').click()
 }, 500)
