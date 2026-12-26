@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { UserProfileResponse } from '@miusk/shared'
 import CloseIcon from '~icons/material-symbols/close-rounded'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
 import LyricsIcon from '~icons/material-symbols/lyrics-outline-rounded'
-import PauseIcon from '~icons/material-symbols/pause-rounded'
-import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
 import RepeatIcon from '~icons/material-symbols/repeat-rounded'
 import RepeatOneIcon from '~icons/material-symbols/repeat-one-rounded'
 import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
-import SkipNextIcon from '~icons/material-symbols/skip-next-rounded'
-import SkipPreviousIcon from '~icons/material-symbols/skip-previous-rounded'
 import VolumeOffIcon from '~icons/material-symbols/volume-off-rounded'
 import VolumeUpIcon from '~icons/material-symbols/volume-up-rounded'
 import { Button } from '@/components/ui/button'
@@ -35,6 +31,8 @@ import { FavoriteButton } from '@/features/music/favorite-button'
 import { TrackDetailDrawer } from '@/features/music/track-detail-drawer'
 import { formatTrackDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { PlaybackControls, PlaybackProgress } from './playback-controls'
+import { PaginationBar } from '../music/pagination-bar'
 import { LyricsDrawer } from './lyrics-drawer'
 import { getPlayModeLabel } from './playback-mode'
 import { usePlayer } from './player-context'
@@ -50,17 +48,9 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     queue,
     currentIndex,
     currentTrack,
-    isPlaying,
-    isLoading,
-    currentTime,
-    duration,
     volume,
     muted,
     playMode,
-    togglePlay,
-    next,
-    prev,
-    seek,
     setVolume,
     toggleMute,
     cyclePlayMode,
@@ -70,6 +60,12 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     closePlayer,
   } = usePlayer()
 
+  const revealCurrent = useCallback((node: HTMLButtonElement | null) => {
+    node?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  const pageSize = 50
+  const [queuePage, setQueuePage] = useState(1)
+  const start = (Math.min(queuePage, Math.ceil(queue.length / pageSize)) - 1) * pageSize
   const [activeDrawer, setActiveDrawer] = useState<ActivePlayerDrawer>(null)
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
 
@@ -86,10 +82,6 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
   const lyricsOpen = activeDrawer === 'lyrics'
   const detailOpen = activeDrawer === 'detail'
 
-  const effectiveDuration =
-    duration > 0 ? duration : currentTrack.durationMs / 1000
-  const safeMax = effectiveDuration > 0 ? effectiveDuration : 1
-  const clampedTime = Math.min(currentTime, safeMax)
   const displayVolume = muted ? 0 : volume
   const playModeLabel = getPlayModeLabel(playMode)
   const PlayModeIcon =
@@ -109,31 +101,14 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
       <div className="@container/player pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-20 mx-auto w-full max-w-5xl px-3 sm:px-6 md:sticky md:bottom-4">
         <div
           aria-label="全局试听播放器"
-          className="pointer-events-auto grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-[24px] bg-popover px-4 pt-3.5 pb-1.5 text-popover-foreground shadow-lg/12 ring-1 ring-border/60 @min-[52rem]/player:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @min-[52rem]/player:px-5 @min-[52rem]/player:pb-2.5 dark:shadow-xl/40"
+          className="pointer-events-auto grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-[24px] bg-popover px-4 pt-3.5 pb-1.5 text-popover-foreground shadow-lg/12 ring-1 ring-border/60 @min-[40rem]/player:grid-cols-[minmax(0,1fr)_auto_auto] @min-[40rem]/player:pb-2 @min-[52rem]/player:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @min-[52rem]/player:px-5 @min-[52rem]/player:pb-2.5 dark:shadow-xl/40"
           role="region"
         >
-          <div className="col-span-full row-start-2 flex h-8 items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
-            <span className="shrink-0">
-              {formatTrackDuration(clampedTime * 1000)}
-            </span>
-            <Slider
-              aria-label="播放进度"
-              className="min-w-0 [&_[data-slot=slider-control]]:min-w-0! [&_[data-slot=slider-control]]:py-3 [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:bg-primary"
-              max={safeMax}
-              min={0}
-              onValueChange={(value) => {
-                const nextVal = Array.isArray(value) ? value[0] : value
-                if (typeof nextVal === 'number') seek(nextVal)
-              }}
-              step={0.5}
-              value={clampedTime}
-            />
-            <span className="shrink-0">
-              {formatTrackDuration(effectiveDuration * 1000)}
-            </span>
+          <div className="col-span-full row-start-2">
+            <PlaybackProgress />
           </div>
 
-          <div className="row-start-1 flex min-w-0 items-center gap-3">
+          <div className="row-start-1 flex min-w-0 items-center gap-2 @min-[26rem]/player:gap-3">
             <button
               aria-label="查看当前曲目详情"
               className="shrink-0 cursor-pointer rounded-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -142,7 +117,7 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
             >
               <ArtworkImage
                 artworkId={currentTrack.artworkId}
-                className="size-12 rounded-xl"
+                className="size-10 rounded-xl @min-[22rem]/player:size-12"
                 thumbnail
                 kind="track"
               />
@@ -173,59 +148,11 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
             />
           </div>
 
-          {/* 中：播控按钮 */}
-          <div className="row-start-1 flex items-center justify-center gap-1 max-[360px]:gap-0">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label="上一首"
-                    onClick={prev}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <SkipPreviousIcon aria-hidden="true" className="size-5" />
-              </TooltipTrigger>
-              <TooltipPopup>上一首</TooltipPopup>
-            </Tooltip>
-
-            <Button
-              aria-label={isPlaying ? '暂停' : '播放'}
-              loading={isLoading}
-              onClick={togglePlay}
-              size="icon-lg"
-              type="button"
-            >
-              {isPlaying ? (
-                <PauseIcon aria-hidden="true" className="size-6" />
-              ) : (
-                <PlayIcon aria-hidden="true" className="size-6" />
-              )}
-            </Button>
-
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label="下一首"
-                    disabled={queue.length === 0}
-                    onClick={next}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <SkipNextIcon aria-hidden="true" className="size-5" />
-              </TooltipTrigger>
-              <TooltipPopup>下一首</TooltipPopup>
-            </Tooltip>
+          <div className="row-start-1">
+            <PlaybackControls />
           </div>
 
-          <div className="col-span-full row-start-3 flex items-center justify-between text-muted-foreground @min-[52rem]/player:col-span-1 @min-[52rem]/player:col-start-3 @min-[52rem]/player:row-start-1 @min-[52rem]/player:justify-end @min-[52rem]/player:gap-1 max-md:[&_svg]:size-5!">
+          <div className="col-span-full row-start-3 flex items-center justify-center gap-1 text-muted-foreground @min-[40rem]/player:col-span-1 @min-[40rem]/player:col-start-3 @min-[40rem]/player:row-start-1 @min-[40rem]/player:justify-end @max-[20rem]/player:gap-0 max-md:[&_svg]:size-5!">
             <FavoriteButton
               className="@min-[52rem]/player:hidden"
               entityId={currentTrack.id}
@@ -273,8 +200,11 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
                 render={
                   <Button
                     aria-label={`播放队列（${queue.length}）`}
-                    className="w-auto gap-1 px-2 @min-[52rem]/player:w-8 @min-[52rem]/player:px-0"
-                    onClick={() => setActiveDrawer('queue')}
+                    className="w-auto gap-1 px-2"
+                    onClick={() => {
+                      setQueuePage(Math.floor(currentIndex / pageSize) + 1)
+                      setActiveDrawer('queue')
+                    }}
                     size="icon-sm"
                     type="button"
                     variant={queueOpen ? 'secondary' : 'ghost'}
@@ -282,7 +212,7 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
                 }
               >
                 <QueueMusicIcon aria-hidden="true" />
-                <span className="tabular-nums text-xs @min-[52rem]/player:hidden">
+                <span className="tabular-nums text-xs">
                   {queue.length}
                 </span>
               </TooltipTrigger>
@@ -314,7 +244,7 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
               </Tooltip>
               <Slider
                 aria-label="音量"
-                className="w-20! [&_[data-slot=slider-control]]:min-w-0!"
+                className="w-16! @min-[48rem]/player:w-20! [&_[data-slot=slider-control]]:min-w-0!"
                 max={1}
                 min={0}
                 onValueChange={(value) => {
@@ -360,12 +290,19 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
           <DrawerHeader>
             <DrawerTitle>播放队列</DrawerTitle>
             <DrawerDescription className="tabular-nums">
-              共 {queue.length} 首曲目
+              当前第 {currentIndex + 1} 首{queue.length <= pageSize && `，共 ${queue.length} 首`}
             </DrawerDescription>
+            <PaginationBar
+              limit={pageSize}
+              onPageChange={setQueuePage}
+              page={queuePage}
+              total={queue.length}
+            />
           </DrawerHeader>
-          <DrawerPanel>
+          <DrawerPanel key={start}>
             <SegmentedList>
-              {queue.map((item, index) => {
+              {queue.slice(start, start + pageSize).map((item, offset) => {
+                const index = start + offset
                 const isActive = index === currentIndex
                 return (
                   <SegmentedListItem
@@ -376,11 +313,14 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
                     title={
                       <button
                         className="flex w-full min-w-0 cursor-pointer items-center gap-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                        aria-current={isActive ? 'true' : undefined}
+                        ref={isActive ? revealCurrent : undefined}
                         onClick={() => jumpToIndex(index)}
                         type="button"
                       >
                         <ArtworkImage
                           artworkId={item.artworkId}
+                          thumbnail
                           className="size-9 rounded-[10px]"
                           kind="track"
                         />

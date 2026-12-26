@@ -42,6 +42,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { buildLyricsVariantLabels, formatLyricsMeta } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getTrackLyricsFn } from '@/server/catalog.functions'
+import { ArtworkImage } from '@/features/music/artwork'
+import { PlaybackControls, PlaybackProgress } from './playback-controls'
 import { usePlayer } from './player-context'
 
 interface LyricsDrawerProps {
@@ -155,7 +157,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
   const header = (
     <>
       <div className={cn('flex items-center gap-2', !expanded && 'pe-9')}>
-        <div className="min-w-0 flex-1">
+        <div className={cn('min-w-0 flex-1', expanded && 'lg:sr-only')}>
           <Title className="truncate font-heading font-semibold leading-tight">
             {expanded ? (currentTrack?.title ?? '歌词') : '歌词'}
           </Title>
@@ -169,7 +171,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
         </div>
         <Button
           aria-label={expanded ? '退出全屏' : '全屏歌词'}
-          className={cn(!expanded && '-mt-2 self-start')}
+          className={cn('ms-auto', !expanded && '-mt-2 self-start')}
           size="icon"
           variant="ghost"
           onClick={() => setExpanded((value) => !value)}
@@ -317,13 +319,36 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
       >
         <Dialog.Portal>
           <Dialog.Popup className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
-            <header className="flex flex-col gap-2 pt-6 pb-3">{header}</header>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">
-              {panel}
+            <div className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-col gap-x-[7vw] lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+              <header className="flex min-w-0 flex-col gap-2 pt-5 pb-2 lg:col-start-2 lg:flex-row-reverse lg:items-center">
+                {header}
+              </header>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-1 lg:col-start-2 lg:row-start-2">
+                {panel}
+              </div>
+              <footer className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-5">
+                {footer}
+              </footer>
+              <div className="flex min-w-0 flex-col gap-1 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] lg:col-start-1 lg:row-span-full lg:justify-center lg:gap-3 lg:pb-0">
+                {currentTrack && (
+                  <div className="hidden min-w-0 flex-col lg:flex">
+                    <ArtworkImage
+                      artworkId={currentTrack.artworkId}
+                      className="mb-7 aspect-square w-full max-w-[min(52dvh,30rem)] self-center rounded-[7%] shadow-xl"
+                      kind="track"
+                    />
+                    <div className="truncate text-center text-2xl font-semibold" title={currentTrack.title}>
+                      {currentTrack.title}
+                    </div>
+                    <div className="mt-1 truncate text-center text-muted-foreground">
+                      {currentTrack.displayArtist}
+                    </div>
+                  </div>
+                )}
+                <PlaybackProgress />
+                <PlaybackControls />
+              </div>
             </div>
-            <footer className="flex items-center justify-between gap-2 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
-              {footer}
-            </footer>
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
