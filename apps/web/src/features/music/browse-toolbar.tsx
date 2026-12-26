@@ -203,8 +203,8 @@ export function BrowseToolbar<T extends string>({
 
   return (
     <div className="@container flex flex-col gap-2">
-      <div className="flex flex-col gap-2 @xl:flex-row @xl:items-center @xl:gap-4">
-        <InputGroup className="@xl:max-w-md" variant="pill">
+      <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:gap-4">
+        <InputGroup className="@3xl:max-w-md" variant="pill">
           <InputGroupAddon>
             <SearchIcon aria-hidden="true" />
           </InputGroupAddon>
@@ -228,7 +228,7 @@ export function BrowseToolbar<T extends string>({
             {filters && <FilterDrawer filters={filters} />}
           </InputGroupAddon>
         </InputGroup>
-        <div className="flex shrink-0 items-center gap-1 @xl:flex-1">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 @xl:flex-1">
           <Button
             aria-pressed={favorites}
             className="@max-xl:px-2.5 aria-pressed:bg-primary/10 aria-pressed:text-primary"

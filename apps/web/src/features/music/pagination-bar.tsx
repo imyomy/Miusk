@@ -22,13 +22,14 @@ export function PaginationBar({
   return (
     <nav
       aria-label="分页导航"
-      className="flex items-center justify-between gap-4 pt-2"
+      className="flex items-center justify-between gap-2 pt-2"
     >
       <span className="text-muted-foreground text-xs tabular-nums">
         共 {total.toLocaleString('zh-CN')} 条 · 第 {safePage} / {totalPages} 页
       </span>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1">
         <Button
+          aria-label="上一页"
           disabled={safePage <= 1}
           onClick={() => onPageChange(safePage - 1)}
           size="sm"
@@ -36,16 +37,17 @@ export function PaginationBar({
           variant="secondary"
         >
           <ChevronLeftIcon aria-hidden="true" />
-          上一页
+          <span className="hidden sm:inline">上一页</span>
         </Button>
         <Button
+          aria-label="下一页"
           disabled={safePage >= totalPages}
           onClick={() => onPageChange(safePage + 1)}
           size="sm"
           type="button"
           variant="secondary"
         >
-          下一页
+          <span className="hidden sm:inline">下一页</span>
           <ChevronRightIcon aria-hidden="true" />
         </Button>
       </div>

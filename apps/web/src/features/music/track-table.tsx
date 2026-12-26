@@ -45,6 +45,7 @@ interface TrackTableProps {
   showArtist?: boolean
   showYear?: boolean
   showAlbumLink?: boolean
+  onPlay?: (index: number) => void
   onInspectTrack: (trackId: string) => void
   onAddToPlaylist: (track: TrackResponse) => void
   onRemoveTrack?: (track: TrackResponse, index: number) => void
@@ -58,12 +59,13 @@ export function TrackTable({
   showArtist = true,
   showYear = false,
   showAlbumLink = true,
+  onPlay,
   onInspectTrack,
   onAddToPlaylist,
   onRemoveTrack,
   removeLabel = '移出歌单',
 }: TrackTableProps) {
-  const { currentTrack, isPlaying, playTrack, togglePlay, enqueueNext, appendToQueue } =
+  const { currentIndex, queue, currentTrack, isPlaying, playTrack, togglePlay, enqueueNext, appendToQueue } =
     usePlayer()
 
   const { user } = useRouteContext({ from: '/_authenticated' })
@@ -82,16 +84,11 @@ export function TrackTable({
   }
   const activeQueue = queueTracks ?? tracks
 
-  const handlePlayToggle = (
-    event: React.MouseEvent<HTMLButtonElement>,
-    track: TrackResponse,
-  ) => {
-    event.stopPropagation()
-    if (currentTrack?.id === track.id) {
-      togglePlay()
-    } else {
-      playTrack(track, activeQueue)
-    }
+  const duplicates = new Set<string>()
+  const seen = new Set<string>()
+  for (const track of tracks) {
+    if (seen.has(track.id)) duplicates.add(track.id)
+    seen.add(track.id)
   }
 
   const table = (
@@ -100,7 +97,7 @@ export function TrackTable({
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
-      <TableHeader>
+      <TableHeader className={selected ? 'hidden @lg:table-header-group' : undefined}>
         <TableRow>
           <TableHead className="w-14">{mode === 'trackNumber' ? '#' : ''}</TableHead>
           <TableHead>
@@ -128,7 +125,14 @@ export function TrackTable({
       </TableHeader>
       <TableBody>
         {tracks.map((track, index) => {
-          const isCurrent = currentTrack?.id === track.id
+          const isCurrent = currentTrack?.id === track.id && (
+            !duplicates.has(track.id) || (queue.length === tracks.length && currentIndex === index)
+          )
+          const play = () => {
+            if (isCurrent) togglePlay()
+            else if (onPlay) onPlay(index)
+            else playTrack(track, activeQueue, activeQueue === tracks ? index : undefined)
+          }
           const isCurrentPlaying = isCurrent && isPlaying
           const specSummary = formatAudioSpecSummary(track)
 
@@ -157,7 +161,7 @@ export function TrackTable({
                       'relative z-1 flex size-8 cursor-pointer items-center justify-center rounded-full text-xs tabular-nums outline-none transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring',
                       isCurrent ? 'font-semibold text-primary' : 'text-muted-foreground',
                     )}
-                    onClick={(event) => handlePlayToggle(event, track)}
+                    onClick={play}
                     type="button"
                   >
                     <span className="group-hover:hidden group-focus-within:hidden">
@@ -181,7 +185,7 @@ export function TrackTable({
                       isCurrentPlaying ? `暂停「${track.title}」` : `播放「${track.title}」`
                     }
                     className="relative z-1 block size-9 shrink-0 cursor-pointer overflow-hidden rounded-[9px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={(event) => handlePlayToggle(event, track)}
+                    onClick={play}
                     type="button"
                   >
                     <ArtworkImage
@@ -293,12 +297,7 @@ export function TrackTable({
                         <MoreHorizIcon aria-hidden="true" />
                       </MenuTrigger>
                       <MenuPopup align="end">
-                        <MenuItem
-                          onClick={() => {
-                            if (isCurrent) togglePlay()
-                            else playTrack(track, activeQueue)
-                          }}
-                        >
+                        <MenuItem onClick={play}>
                           {isCurrentPlaying ? (
                             <PauseIcon aria-hidden="true" />
                           ) : (

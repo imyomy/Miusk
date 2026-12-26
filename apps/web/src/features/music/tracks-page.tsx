@@ -6,6 +6,11 @@ import type {
   TrackResponse,
   UserProfileResponse,
 } from '@miusk/shared'
+import { useServerFn } from '@tanstack/react-start'
+import { formatLibraryError } from '@miusk/shared'
+import { queryTracksFn } from '@/server/catalog.functions'
+import { shuffleTracks } from './track-row-utils'
+import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import { TrackIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -67,7 +72,9 @@ export function TracksPage({
   user,
 }: TracksPageProps) {
   const navigate = useNavigate({ from: '/tracks' })
-  const { playQueue } = usePlayer()
+  const { playQueue, playCatalog } = usePlayer()
+  const queryTracks = useServerFn(queryTracksFn)
+  const [loading, setLoading] = useState(false)
   const { favorites, isLoading: favoritesLoading } = useFavorites()
 
   const scope: BrowseScope = search.scope ?? 'all'
@@ -134,6 +141,30 @@ export function TracksPage({
 
   const displayedTotal = scope === 'favorites' ? displayedTracks.length : total
 
+  const playResults = async (shuffle: boolean, index = 0) => {
+    if (scope === 'favorites' || total === tracks.length) {
+      playQueue(shuffle ? shuffleTracks(displayedTracks) : displayedTracks, index)
+      return
+    }
+    setLoading(true)
+    try {
+      await playCatalog({
+        total,
+        start: shuffle ? Math.floor(Math.random() * total) : index,
+        shuffle,
+        page: async (offset, limit) => {
+          const result = await queryTracks({
+            data: { q: search.q, libraryId: search.libraryId, genreId: search.genreId, sort, order, limit, offset },
+          })
+          if (!result.ok) throw new Error(formatLibraryError(result.error))
+          return result.data.items
+        },
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const openTrackDetail = (trackId: string) => {
     setDetailTrackId(trackId)
     setDetailOpen(true)
@@ -189,14 +220,28 @@ export function TracksPage({
           })
         }}
       >
-        <Button
-          aria-label="播放当前列表"
-          disabled={displayedTracks.length === 0}
-          onClick={() => playQueue(displayedTracks, 0)}
-        >
-          <PlayIcon aria-hidden="true" />
-          播放
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            aria-label="顺序播放全部"
+            className="@max-sm:px-2.5"
+            disabled={!displayedTracks.length || loading}
+            onClick={() => void playResults(false)}
+          >
+            <PlayIcon aria-hidden="true" />
+            <span>播放<span className="hidden @2xl:inline">全部</span></span>
+          </Button>
+          <Button
+            aria-label="随机播放全部"
+            title="随机播放全部"
+            variant="secondary"
+            className="@max-md:size-10 @max-md:px-0"
+            disabled={!displayedTracks.length || loading}
+            onClick={() => void playResults(true)}
+          >
+            <ShuffleIcon aria-hidden="true" />
+            <span className="hidden @md:inline">随机播放</span>
+          </Button>
+        </div>
       </BrowseToolbar>
 
       {scope === 'favorites' && favoritesLoading ? (
@@ -245,6 +290,7 @@ export function TracksPage({
           key={JSON.stringify(search)}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
+          onPlay={(index) => void playResults(false, scope === 'favorites' ? index : (page - 1) * TRACKS_PAGE_SIZE + index)}
           showYear
           tracks={displayedTracks}
         />

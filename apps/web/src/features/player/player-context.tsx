@@ -29,6 +29,7 @@ import {
   readStoredMuted,
   writeStoredMuted,
 } from './player-storage'
+import { loadCatalogQueue, type CatalogQueue } from '../music/catalog-queue'
 import { createPlaybackWriter } from './playback-writer'
 
 const VOLUME_STORAGE_KEY = 'miusk.player.volume'
@@ -53,6 +54,7 @@ interface PlayerContextValue {
     nextQueue?: TrackResponse[],
     startIndex?: number,
   ) => void
+  playCatalog: (request: CatalogQueue) => Promise<void>
   playQueue: (tracks: TrackResponse[], startIndex?: number) => void
   enqueueNext: (track: TrackResponse) => void
   appendToQueue: (track: TrackResponse) => void
@@ -354,9 +356,14 @@ export function PlayerProvider({
     })
   }, [persistCursorNow])
 
+  const catalogRequest = useRef<CatalogQueue | null>(null)
+  useEffect(() => () => { catalogRequest.current = null }, [])
+
   const playQueue = useCallback(
     (tracks: TrackResponse[], startIndex = 0) => {
       if (tracks.length === 0) return
+      catalogRequest.current = null
+      setPlayModeState(DEFAULT_PLAY_MODE)
       const safeIndex = Math.min(Math.max(startIndex, 0), tracks.length - 1)
       writer.claim()
       const target = tracks[safeIndex]
@@ -395,6 +402,31 @@ export function PlayerProvider({
     [persistCursorNow, replayCurrentTrack, writer],
   )
 
+  const playCatalog = useCallback(async (request: CatalogQueue) => {
+    catalogRequest.current = request
+    const active = () => catalogRequest.current === request
+    let started = false
+    try {
+      const result = await loadCatalogQueue(request, active, (track) => {
+        playQueue([track])
+        catalogRequest.current = request
+        started = true
+      })
+      if (result && active()) {
+        setQueue(result.tracks)
+        setCurrentIndex(result.index)
+      }
+    } catch (error) {
+      if (active()) toastManager.add({
+        title: started ? '仅播放当前曲目，完整队列加载失败' : '无法加载曲目',
+        description: error instanceof Error ? error.message : undefined,
+        type: 'error',
+      })
+    } finally {
+      if (active()) catalogRequest.current = null
+    }
+  }, [playQueue])
+
   const playTrack = useCallback(
     (track: TrackResponse, nextQueue?: TrackResponse[], startIndex?: number) => {
       if (nextQueue && nextQueue.length > 0) {
@@ -411,6 +443,7 @@ export function PlayerProvider({
   )
 
   const enqueueNext = useCallback((track: TrackResponse) => {
+    catalogRequest.current = null
     writer.claim()
     setQueue((prev) => {
       if (prev.length === 0) {
@@ -434,6 +467,7 @@ export function PlayerProvider({
   }, [currentIndex, writer])
 
   const appendToQueue = useCallback((track: TrackResponse) => {
+    catalogRequest.current = null
     writer.claim()
     setQueue((prev) => {
       if (prev.length === 0) {
@@ -613,6 +647,7 @@ export function PlayerProvider({
   )
 
   const clearQueue = useCallback(() => {
+    catalogRequest.current = null
     writer.clear()
     shouldAutoplayRef.current = false
     pendingRestoreRef.current = null
@@ -623,6 +658,7 @@ export function PlayerProvider({
   }, [writer])
 
   const removeFromQueue = useCallback((index: number) => {
+    catalogRequest.current = null
     if (index < 0 || index >= queue.length) return
     if (queue.length === 1) {
       clearQueue()
@@ -835,6 +871,7 @@ export function PlayerProvider({
       playMode,
       playTrack,
       playQueue,
+      playCatalog,
       enqueueNext,
       appendToQueue,
       togglePlay,
@@ -864,6 +901,7 @@ export function PlayerProvider({
       playMode,
       playTrack,
       playQueue,
+      playCatalog,
       enqueueNext,
       appendToQueue,
       togglePlay,
