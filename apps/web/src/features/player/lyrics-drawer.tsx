@@ -47,16 +47,19 @@ import { PlaybackControls, PlaybackProgress } from './playback-controls'
 import { usePlayer } from './player-context'
 
 interface LyricsDrawerProps {
+  fullscreen: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
+export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerProps) {
   const { currentTrack, duration, seek, getAudioElement } = usePlayer()
   const fetchLyrics = useServerFn(getTrackLyricsFn)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const [expanded, setExpanded] = useState(false)
+  const [expandedDrawer, setExpanded] = useState(false)
+  const expanded = fullscreen || expandedDrawer
+  const exitFullscreen = () => fullscreen ? onOpenChange(false) : setExpanded(false)
   const [translations, setTranslations] = useState(true)
   const lyricsRef = useRef<LyricsHandle>(null)
 
@@ -174,7 +177,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
           className={cn('ms-auto', !expanded && '-mt-2 self-start')}
           size="icon"
           variant="ghost"
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => expanded ? exitFullscreen() : setExpanded(true)}
         >
           {expanded ? (
             <ExitFullscreenIcon className="size-6" />
@@ -233,7 +236,14 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
       ) : !activeVariant || !parsed || !parsed.plainText.trim() ? (
         <Empty>
           <EmptyHeader>
-            <EmptyMedia variant="icon">
+            {expanded && currentTrack && (
+              <ArtworkImage
+                artworkId={currentTrack.artworkId}
+                className="mb-4 size-[min(72vw,42dvh)] rounded-[7%] shadow-lg lg:hidden"
+                kind="track"
+              />
+            )}
+            <EmptyMedia variant="icon" className={expanded ? 'hidden lg:flex' : undefined}>
               <LyricsIcon aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>暂无歌词</EmptyTitle>
@@ -314,7 +324,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
       <Dialog.Root
         open={open}
         onOpenChange={(visible) => {
-          if (!visible) setExpanded(false)
+          if (!visible) exitFullscreen()
         }}
       >
         <Dialog.Portal>
@@ -334,7 +344,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
                   <div className="hidden min-w-0 flex-col lg:flex">
                     <ArtworkImage
                       artworkId={currentTrack.artworkId}
-                      className="mb-7 aspect-square w-full max-w-[min(52dvh,30rem)] self-center rounded-[7%] shadow-xl"
+                      className="mb-7 aspect-square w-full max-w-[min(52dvh,30rem,max(0px,100dvh-15rem))] self-center rounded-[7%] shadow-xl"
                       kind="track"
                     />
                     <div className="truncate text-center text-2xl font-semibold" title={currentTrack.title}>
@@ -345,7 +355,7 @@ export function LyricsDrawer({ open, onOpenChange }: LyricsDrawerProps) {
                     </div>
                   </div>
                 )}
-                <PlaybackProgress />
+                <PlaybackProgress key={currentTrack?.id} />
                 <PlaybackControls />
               </div>
             </div>

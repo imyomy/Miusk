@@ -138,6 +138,5 @@ export function usePlaybackTabs(
     setPlayMode: send('setPlayMode'), cyclePlayMode: click('cyclePlayMode'),
     appendToQueue: send('appendToQueue'), enqueueNext: send('enqueueNext'),
     removeFromQueue: send('removeFromQueue'), clearQueue: click('clearQueue'),
-    closePlayer: click('clearQueue'),
   }
 }

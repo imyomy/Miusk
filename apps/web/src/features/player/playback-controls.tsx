@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import SkipNextIcon from '~icons/material-symbols/skip-next-rounded'
@@ -10,11 +11,12 @@ import { usePlayer } from './player-context'
 
 export function PlaybackProgress() {
   const { currentTrack, duration, currentTime, seek } = usePlayer()
+  const [preview, setPreview] = useState<number | null>(null)
   if (!currentTrack) return null
   const effectiveDuration =
     duration > 0 ? duration : currentTrack.durationMs / 1000
   const safeMax = effectiveDuration > 0 ? effectiveDuration : 1
-  const clampedTime = Math.min(currentTime, safeMax)
+  const clampedTime = Math.min(preview ?? currentTime, safeMax)
   return (
     <div className="flex h-8 items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
       <span className="shrink-0">
@@ -27,7 +29,11 @@ export function PlaybackProgress() {
         min={0}
         onValueChange={(value) => {
           const nextVal = Array.isArray(value) ? value[0] : value
-          if (typeof nextVal === 'number') seek(nextVal)
+          setPreview(nextVal)
+        }}
+        onValueCommitted={(value) => {
+          setPreview(null)
+          seek(Array.isArray(value) ? value[0] : value)
         }}
         step={0.5}
         value={clampedTime}

@@ -71,7 +71,6 @@ export interface PlayerContextValue {
   jumpToIndex: (index: number) => void
   removeFromQueue: (index: number) => void
   clearQueue: () => void
-  closePlayer: () => void
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null)
@@ -687,8 +686,6 @@ export function PlayerProvider({
     setQueue(updated)
   }, [queue, currentIndex, isPlaying, writer, clearQueue, replayCurrentTrack])
 
-  const closePlayer = clearQueue
-
   const syncPositionState = useCallback(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
       return
@@ -892,7 +889,6 @@ export function PlayerProvider({
       jumpToIndex,
       removeFromQueue,
       clearQueue,
-      closePlayer,
     }),
     [
       queue,
@@ -922,7 +918,6 @@ export function PlayerProvider({
       jumpToIndex,
       removeFromQueue,
       clearQueue,
-      closePlayer,
     ],
   )
 
