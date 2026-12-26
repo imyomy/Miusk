@@ -40,6 +40,8 @@ function TrackLyrics({ content, durationMs, audioRef }: {
 
 `showTranslation`、`showRomanization` 和 `blurPlayedLines` 默认开启。用 `alignPosition` 设置当前行在视口内的位置，默认值为 `0.3`。
 
+原文、译文和罗马音各自根据首个强方向字符确定排版方向。阿拉伯语、希伯来语等从右向左书写的原文，逐字高亮也从右侧开始。歌词区域尺寸变化时会重新定位当前行，手动浏览期间保持用户的滚动位置。
+
 ### 前奏和间奏
 
 当首句开始前或两句之间有至少 5 秒的空档时，组件用三个圆点依次显示进度。提示跟随音频暂停、变速和跳转，不可点击，也不会写入解析结果。普通 LRC 可用独立时间戳结束上一句，例如：

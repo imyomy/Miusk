@@ -16,7 +16,13 @@ function Probe() {
 }
 
 const audio = createRef()
-const lines = buildLyricsTimeline(parseLyrics('[00:00]first\n[00:04]\n[00:10]second').lines, 20000)
+const lines = buildLyricsTimeline(parseLyrics([
+  '[00:00]first',
+  '[00:04]',
+  '[00:10]second',
+  '[00:14]<00:14>مرحبا <00:16>بكم<00:18>',
+  '[00:14]Welcome',
+].join('\n')).lines, 20000)
 const root = createRoot(document.body)
 function render(mounted) {
   flushSync(() => root.render(
@@ -70,6 +76,10 @@ audio.current.currentTime = 12
 setTimeout(() => {
   check(document.querySelector('[aria-current]')?.textContent === 'second',
     'late audio did not bind')
+  const viewport = document.querySelector('.miusk-lc')
+  const activeRow = viewport.querySelector('[aria-current]')
+  check(Math.abs(activeRow.offsetTop - viewport.scrollTop - viewport.clientHeight * 0.3) <= 1,
+    'late audio did not align the current row')
   const seekLyrics = seconds => flushSync(() => {
     audio.current.currentTime = seconds
     audio.current.dispatchEvent(new Event('seeked'))
@@ -85,6 +95,20 @@ setTimeout(() => {
   seekLyrics(10)
   check(!gap.hasAttribute('data-active') && !gap.getAnimations({ subtree: true }).length,
     'instrumental animations survived the next line')
+  seekLyrics(15)
+  const current = document.querySelector('.miusk-lc-row[aria-current]')
+  const word = current.querySelector('.miusk-lc-word')
+  check(getComputedStyle(word).direction === 'rtl' &&
+    getComputedStyle(word).backgroundPositionX === '100%' &&
+    getComputedStyle(current.querySelector('.miusk-lc-translation')).direction === 'ltr',
+    'wrong lyric or translation direction')
+  current.click()
+  check(audio.current.currentTime === 14, 'wrong seek target after instrumental break')
   check(mirror.currentTrack?.id === 'b' && mirror.queue.length === 2, 'late tab missed queue')
+  // Give BroadcastChannel a chance to deliver the reply before headless
+  // Chromium advances straight to the end of its virtual time budget.
+  const waitForMirror = setInterval(() => {
+    if (document.body.dataset.result) clearInterval(waitForMirror)
+  }, 10)
   document.querySelector('#remote-next').click()
 }, 500)

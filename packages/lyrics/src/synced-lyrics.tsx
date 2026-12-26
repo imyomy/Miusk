@@ -10,14 +10,14 @@ import {
   useRef,
   useState,
 } from 'react'
+import { LyricRow } from './lyric-row'
 import { buildDisplayLines, linePosition, type LyricLine } from './lyrics-timeline'
 import {
   type AudioSource,
   type ClockSnapshot,
-  type WordAnimationItem,
   resolveAudioElement,
   subscribeAudioClock,
-  syncWordAnimations,
+  readAudioTimeMs,
 } from './playback-clock'
 
 export interface LyricsCssVariables {
@@ -214,7 +214,7 @@ export const Lyrics = memo(function Lyrics({
     () => resolveAudioElement(audio),
   )
   const [{ index, pastCount }, setPosition] = useState(() =>
-    linePosition(lines, (resolveAudioElement(audio)?.currentTime ?? 0) * 1000),
+    linePosition(lines, resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0),
   )
 
   const targetIndex =
@@ -235,7 +235,6 @@ export const Lyrics = memo(function Lyrics({
   const getSnapshotRef = useRef<() => ClockSnapshot>(() => IDLE_SNAPSHOT)
   const resumeTimer = useRef(0)
   const initial = useRef(true)
-  const skipScrollRef = useRef(false)
 
   linesRef.current = lines
 
@@ -306,31 +305,40 @@ export const Lyrics = memo(function Lyrics({
       viewport.current?.removeAttribute('data-browsing')
       initial.current = true
     }
-    const next = linePosition(lines, getSnapshotRef.current().timeMs)
+    const next = linePosition(lines, resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0)
     const prev = positionRef.current
     if (next.index !== prev.index || next.pastCount !== prev.pastCount) {
       positionRef.current = next
-      skipScrollRef.current = true
       setPosition(next)
     }
-  }, [lines])
+  }, [lines, resolvedAudio])
 
   useLayoutEffect(() => {
     anchorRef.current = anchor
     targetIndexRef.current = targetIndex
-    if (skipScrollRef.current) {
-      skipScrollRef.current = false
-      return
-    }
+    // A layout update may already have selected a different line for the next render.
+    if (positionRef.current.index !== index || positionRef.current.pastCount !== pastCount) return
     const el = viewport.current
     if (!el || el.hasAttribute('data-browsing')) return
     followCurrentLine(el, targetIndex, anchor, !initial.current)
-    initial.current = false
-  }, [targetIndex, showTranslation, showRomanization, anchor, lines])
+    initial.current = !resolvedAudio
+  }, [index, pastCount, targetIndex, showTranslation, showRomanization, anchor, lines, resolvedAudio])
 
   useEffect(() => {
     const el = viewport.current
     if (!el) return
+    let width = el.clientWidth
+    let height = el.clientHeight
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (width === el.clientWidth && height === el.clientHeight) return
+      width = el.clientWidth
+      height = el.clientHeight
+      if (!el.hasAttribute('data-browsing')) {
+        followCurrentLine(el, targetIndexRef.current, anchorRef.current, false)
+      }
+    })
+    resize?.observe(el)
+
     let touching = false
     const resumeLater = () => {
       if (!el.hasAttribute('data-browsing') || touching) return
@@ -361,6 +369,7 @@ export const Lyrics = memo(function Lyrics({
     el.addEventListener('wheel', wheel, options)
     el.addEventListener('scroll', resumeLater, options)
     return () => {
+      resize?.disconnect()
       controller.abort()
       window.clearTimeout(resumeTimer.current)
     }
@@ -433,6 +442,18 @@ export const Lyrics = memo(function Lyrics({
     }
   }, [lines, blurEnabled])
 
+  const seekLine = useCallback((i: number) => {
+    window.clearTimeout(resumeTimer.current)
+    const el = viewport.current
+    el?.removeAttribute('data-browsing')
+    const seconds = lines[i].timeMs / 1000
+    if (onSeek) onSeek(seconds)
+    else if (resolvedAudio) resolvedAudio.currentTime = seconds
+    if (el && i === targetIndexRef.current) {
+      followCurrentLine(el, i, anchorRef.current, true)
+    }
+  }, [lines, onSeek, resolvedAudio])
+
   return (
     <div
       ref={viewport}
@@ -440,106 +461,20 @@ export const Lyrics = memo(function Lyrics({
       data-blur={blurEnabled || undefined}
       style={rootStyle}
     >
-      {lines.map((line, i) => line.instrumental ? (
-        <div key={i} className="miusk-lc-break" aria-hidden="true" data-active={index === i || undefined}>
-          {index === i ? (
-            <TimedWords line={line} getSnapshot={getSnapshot} subscribe={subscribeWordSync} />
-          ) : '●●●'}
-        </div>
-      ) : (
-        <button
+      {lines.map((line, i) => (
+        <LyricRow
           key={i}
-          type="button"
-          onClick={() => {
-            window.clearTimeout(resumeTimer.current)
-            viewport.current?.removeAttribute('data-browsing')
-            const seconds = line.timeMs / 1000
-            if (onSeek) {
-              onSeek(seconds)
-            } else if (resolvedAudio) {
-              resolvedAudio.currentTime = seconds
-            }
-            if (i === targetIndex && viewport.current)
-              followCurrentLine(viewport.current, i, anchor, true)
-          }}
-          aria-current={index === i || undefined}
-          data-past={i < pastCount || undefined}
-          className="miusk-lc-row"
-        >
-          {showRomanization && line.romanization && (
-            <span className="miusk-lc-romanization">
-              {line.romanization}
-            </span>
-          )}
-          <span className="miusk-lc-text">
-            {index === i && (line.isWordSynced ?? line.words.length > 1) ? (
-              <TimedWords
-                line={line}
-                getSnapshot={getSnapshot}
-                subscribe={subscribeWordSync}
-              />
-            ) : (
-              line.words.map((word) => word.word).join('')
-            )}
-          </span>
-          {showTranslation && line.translation && (
-            <span className="miusk-lc-translation">{line.translation}</span>
-          )}
-        </button>
+          line={line}
+          index={i}
+          active={index === i}
+          past={i < pastCount}
+          showRomanization={showRomanization}
+          showTranslation={showTranslation}
+          onSeek={seekLine}
+          getSnapshot={getSnapshot}
+          subscribe={subscribeWordSync}
+        />
       ))}
     </div>
   )
 })
-
-function TimedWords({
-  line,
-  getSnapshot,
-  subscribe,
-}: {
-  line: LyricLine
-  getSnapshot: () => ClockSnapshot
-  subscribe: (
-    listener: (snapshot: ClockSnapshot, force: boolean) => void,
-  ) => () => void
-}) {
-  const text = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const container = text.current
-    if (!container) return
-    if (typeof container.animate !== 'function') return
-    const elements = container.children
-    const items: Array<WordAnimationItem & { animation: Animation }> =
-      line.words.map((word, i) => {
-        const delay = word.timeMs - line.timeMs
-        const duration = Math.max(1, word.endTimeMs - word.timeMs)
-        return {
-          animation: elements[i].animate(
-            [{ backgroundSize: '0% 100%' }, { backgroundSize: '100% 100%' }],
-            {
-              delay,
-              duration,
-              fill: 'both',
-            },
-          ),
-          endOffset: delay + duration,
-        }
-      })
-    syncWordAnimations(items, line.timeMs, getSnapshot(), true)
-    const unsubscribe = subscribe((snapshot, force) => {
-      syncWordAnimations(items, line.timeMs, snapshot, force)
-    })
-    return () => {
-      unsubscribe()
-      for (const item of items) item.animation.cancel()
-    }
-  }, [line, getSnapshot, subscribe])
-  return (
-    <span ref={text}>
-      {line.words.map((word, i) => (
-        <span className="miusk-lc-word" key={i}>
-          {word.word}
-        </span>
-      ))}
-    </span>
-  )
-}

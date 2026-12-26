@@ -102,3 +102,7 @@
 .miusk-lc-break[data-active] {
   opacity: 1;
 }
+
+.miusk-lc-text:dir(rtl) .miusk-lc-word {
+  background-position: right center;
+}
