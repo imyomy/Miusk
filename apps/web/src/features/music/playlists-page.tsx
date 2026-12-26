@@ -54,7 +54,7 @@ import {
 } from '@/server/collection.functions'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
-import { AlbumCard, ArtistCard } from './catalog-cards'
+import { AlbumCard, ArtistGrid } from './catalog-cards'
 import { PlaylistFormDialog } from './playlist-form-dialog'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
@@ -427,11 +427,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                 <h2 className="font-medium text-base text-primary">
                   收藏的艺术家（{favorites.artists.length}）
                 </h2>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
-                  {favorites.artists.map((artist) => (
-                    <ArtistCard artist={artist} key={artist.id} />
-                  ))}
-                </div>
+                <ArtistGrid artists={favorites.artists} />
               </section>
             )}
           </div>

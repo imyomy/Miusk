@@ -7,7 +7,7 @@ import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import { Button } from '@/components/ui/button'
 import { toastManager } from '@/components/ui/toast'
 import { usePlayer } from '@/features/player/player-context'
-import { formatClientError } from '@/lib/format'
+import { formatClientError, getUserInitials } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getAlbumDetailFn } from '@/server/catalog.functions'
 import { ArtworkImage } from './artwork'
@@ -122,56 +122,47 @@ export function AlbumCard({ album, className }: AlbumCardProps) {
   )
 }
 
-interface ArtistCardProps {
-  artist: ArtistResponse
-  className?: string
-}
-
-export function ArtistCard({ artist, className }: ArtistCardProps) {
+export function ArtistGrid({ artists }: { artists: ArtistResponse[] }) {
   return (
-    <div
-      className={cn(
-        'group relative flex flex-col items-center gap-3 rounded-[20px] bg-card p-3.5 text-center transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]',
-        className,
-      )}
-    >
-      <FavoriteButton
-        className="absolute top-2.5 end-2.5 bg-popover/90 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 transition-opacity duration-200 aria-pressed:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
-        entityId={artist.id}
-        entityType="ARTIST"
-        label={artist.name}
-        meta={{ artist }}
-        size="icon-xs"
-        variant="ghost"
-      />
-
-      <Link
-        aria-label={`查看艺术家「${artist.name}」`}
-        className="block aspect-square w-full max-w-36 overflow-hidden rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-        params={{ artistId: artist.id }}
-        to="/artists/$artistId"
-      >
-        <ArtworkImage
-          artworkId={artist.artworkId}
-          className="size-full"
-          kind="artist"
-          shape="circle"
-        />
-      </Link>
-
-      <div className="flex w-full min-w-0 flex-col gap-0.5">
-        <Link
-          className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
-          params={{ artistId: artist.id }}
-          title={artist.name}
-          to="/artists/$artistId"
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-2">
+      {artists.map((artist) => (
+        <div
+          key={artist.id}
+          className="flex min-w-0 items-center rounded-[18px] bg-card pe-2 transition-colors hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]"
         >
-          {artist.name}
-        </Link>
-        <span className="truncate text-muted-foreground text-xs tabular-nums">
-          {artist.albumCount} 张专辑 · {artist.trackCount} 首曲目
-        </span>
-      </div>
+          <Link
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-[18px] p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            params={{ artistId: artist.id }}
+            title={artist.name}
+            to="/artists/$artistId"
+          >
+            <ArtworkImage
+              artworkId={artist.artworkId}
+              className="size-11 font-medium text-sm"
+              fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
+              kind="artist"
+              shape="circle"
+              thumbnail
+            />
+            <span className="flex min-w-0 flex-col gap-1">
+              <span className="truncate font-medium text-sm">{artist.name}</span>
+              <span className="truncate text-muted-foreground text-xs tabular-nums">
+                {artist.albumCount > 0 && `${artist.albumCount} 张专辑`}
+                {artist.albumCount > 0 && artist.trackCount > 0 && ' · '}
+                {(artist.trackCount > 0 || !artist.albumCount) && `${artist.trackCount} 首曲目`}
+              </span>
+            </span>
+          </Link>
+          <FavoriteButton
+            entityId={artist.id}
+            entityType="ARTIST"
+            label={artist.name}
+            meta={{ artist }}
+            size="icon-sm"
+            variant="ghost"
+          />
+        </div>
+      ))}
     </div>
   )
 }

@@ -11,7 +11,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import type { BrowseScope, SortOrder } from './albums-page'
-import { ArtistCard } from './catalog-cards'
+import { ArtistGrid } from './catalog-cards'
 import { BrowseToolbar } from './browse-toolbar'
 import { PaginationBar } from './pagination-bar'
 import { FavoritesError } from './favorites-error'
@@ -165,11 +165,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
           </Empty>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
-          {displayedArtists.map((artist) => (
-            <ArtistCard artist={artist} key={artist.id} />
-          ))}
-        </div>
+        <ArtistGrid artists={displayedArtists} />
       )}
 
       {scope === 'all' && !isSearching && (

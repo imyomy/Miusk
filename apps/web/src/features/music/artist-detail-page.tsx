@@ -4,6 +4,7 @@ import type {
   TrackResponse,
   UserProfileResponse,
 } from '@miusk/shared'
+import { getUserInitials } from '@/lib/format'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { AlbumCard } from './catalog-cards'
@@ -42,7 +43,8 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
       <section className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[24px] bg-card p-4 lg:flex lg:items-end lg:gap-6 lg:p-6">
         <ArtworkImage
           artworkId={artist.artworkId}
-          className="size-20 sm:size-28 lg:size-44"
+          fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
+          className="size-20 font-medium text-2xl sm:size-28 lg:size-44 lg:text-5xl"
           kind="artist"
           shape="circle"
         />

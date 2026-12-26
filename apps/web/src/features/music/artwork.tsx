@@ -16,6 +16,7 @@ interface ArtworkImageProps {
   kind?: ArtworkFallbackKind
   shape?: 'square' | 'circle'
   className?: string
+  fallbackText?: string
   iconClassName?: string
 }
 
@@ -26,6 +27,7 @@ export function ArtworkImage({
   kind = 'album',
   shape = 'square',
   className,
+  fallbackText,
   iconClassName,
 }: ArtworkImageProps) {
   const [failed, setFailed] = useState(false)
@@ -54,7 +56,9 @@ export function ArtworkImage({
           className,
         )}
       >
-        <FallbackIcon className={cn('size-1/2 max-h-12 max-w-12', iconClassName)} />
+        {fallbackText ?? (
+          <FallbackIcon className={cn('size-1/2 max-h-12 max-w-12', iconClassName)} />
+        )}
       </span>
     )
   }
