@@ -27,7 +27,9 @@ async function click(selector) {
 async function run() {
   await open('cover')
   await click('[role=switch]')
-  await click('fieldset button:nth-child(2)')
+  await click('fieldset [data-slot=dialog-footer] button')
+  if (!window.saved?.useCurrent || window.saved.albumRevisions.b !== 2) throw new Error('reuse album cover')
+  await click('[data-slot=button-group] button:nth-child(2)')
   await click('fieldset [data-slot=dialog-footer] button')
   if (!window.saved?.remove || window.saved.albumRevisions.b !== 2) throw new Error('album removal')
 

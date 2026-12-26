@@ -28,6 +28,7 @@ internal data class CoverEdit(
     val albumRevisions: Map<String, Long>? = null,
     val image: String? = null,
     val remove: Boolean = false,
+    val useCurrent: Boolean = false,
 )
 
 private fun ResultRow.albumRevisions(): Map<String, Long> {
@@ -83,11 +84,13 @@ private suspend fun ArtworkStore.upload(encoded: String): String = withContext(D
 }
 
 internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: ArtworkStore, actor: UserPrincipal): TrackMedia {
-    if (edit.remove != (edit.image == null)) invalid("Choose upload or removal")
-    val cover = edit.image?.let { store.upload(it) }
+    if (listOf(edit.remove, edit.image != null, edit.useCurrent).count { it } != 1) invalid("Choose one cover action")
+    if (edit.useCurrent && edit.albumRevisions == null) invalid("Album required")
+    val uploaded = edit.image?.let { store.upload(it) }
     db.dbWrite {
         val row = load(id)
         checkRevision(row[TracksTable.metadataRevision] == edit.revision)
+        val cover = if (edit.useCurrent) row[TracksTable.artworkId] ?: invalid("No current artwork") else uploaded
         val targets = edit.albumRevisions?.also {
             checkRevision(id in it && it == row.albumRevisions())
         } ?: mapOf(id to edit.revision)

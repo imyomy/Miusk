@@ -265,6 +265,7 @@ export const saveCoverFn = createServerFn({ method: 'POST' })
     albumRevisions: z.record(z.string(), z.number()).optional(),
     image: z.string().max(11184812).optional(),
     remove: z.boolean(),
+    useCurrent: z.boolean(),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
     runAuthed(() => authenticatedKtorFetch<TrackMedia>(

@@ -8,6 +8,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError, type TrackMedia, type TrackResponse } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
 } from '@/components/ui/dialog'
@@ -97,12 +98,16 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
   const [album, setAlbum] = useState(false)
   const [error, setError] = useState('')
   const count = Object.keys(media.albumRevisions).length
+  const [reading, setReading] = useState(false)
+  const useCurrent = album && !!media.artworkId && preview === undefined && !error
   function select(file: File) {
     setPreview(undefined)
     if (!file.size || file.size > 8388608 || !['image/jpeg', 'image/png'].includes(file.type)) {
       return setError('请选择 8 MB 以内的 JPG 或 PNG 图片')
     }
+    setReading(true)
     const reader = new FileReader()
+    reader.onloadend = () => setReading(false)
     reader.onload = () => {
       setError('')
       setPreview(String(reader.result))
@@ -111,7 +116,7 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
     reader.readAsDataURL(file)
   }
   return (
-    <fieldset disabled={pending} className="grid min-w-0 gap-4">
+    <fieldset disabled={pending || reading} className="grid min-w-0 gap-4">
       {preview ? (
         <img className="mx-auto size-48 rounded-xl object-contain" alt="新封面" src={preview}
           onError={() => { setPreview(undefined); setError('图片损坏，请重新选择') }} />
@@ -123,14 +128,14 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
         if (file) select(file)
         e.target.value = ''
       }} />
-      <div className="flex justify-center gap-2">
+      <ButtonGroup className="mx-auto">
         <Button variant="secondary" onClick={() => picker.current?.click()}>
           {media.artworkId || preview ? '替换封面' : '上传封面'}
         </Button>
         {(media.artworkId || preview || album) && (
           <Button variant="ghost" onClick={() => { setPreview(null); setError('') }}>移除封面</Button>
         )}
-      </div>
+      </ButtonGroup>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {count > 1 && (
         <label className="flex items-center justify-between text-sm">
@@ -140,12 +145,12 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
       )}
       <p className="text-xs text-muted-foreground">仅更新曲库并锁定封面，可在编辑标签中恢复文件封面。</p>
       <DialogFooter>
-        <Button disabled={pending || preview === undefined || (!album && !media.artworkId && !preview)}
+        <Button disabled={pending || reading || (!useCurrent && preview === undefined) || (!album && !media.artworkId && !preview)}
           onClick={() => submit(() => save({ data: {
             id, revision: media.revision, albumRevisions: album ? media.albumRevisions : undefined,
-            remove: preview === null, image: preview?.split(',')[1],
+            useCurrent, remove: preview === null, image: preview?.split(',')[1],
           } }))}>
-          {pending ? '保存中…' : preview === null ? (album ? '移除整张专辑封面' : '确认移除') : '保存'}
+          {pending ? '保存中…' : useCurrent ? '应用当前封面到整张专辑' : preview === null ? (album ? '移除整张专辑封面' : '确认移除') : '保存'}
         </Button>
       </DialogFooter>
     </fieldset>
