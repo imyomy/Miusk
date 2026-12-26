@@ -37,8 +37,10 @@ import { cn } from '@/lib/utils'
 import { ArtworkImage } from './artwork'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
+import type { TrackSelection } from './track-actions'
 
 interface TrackTableProps {
+  selection: TrackSelection
   tracks: TrackResponse[]
   queueTracks?: TrackResponse[]
   mode?: 'cover' | 'trackNumber'
@@ -53,6 +55,7 @@ interface TrackTableProps {
 }
 
 export function TrackTable({
+  selection,
   tracks,
   queueTracks,
   mode = 'cover',
@@ -70,11 +73,11 @@ export function TrackTable({
 
   const { user } = useRouteContext({ from: '/_authenticated' })
   const [editing, setEditing] = useState<TrackResponse | null>(null)
-  const [selected, setSelected] = useState<string[] | null>(null)
+  const { ids: selected, select: setSelected } = selection
   const [batchOpen, setBatchOpen] = useState(false)
   const byId = new Map<string, TrackResponse>()
   const duplicates = new Set<string>()
-  for (const track of tracks) {
+  for (const track of queueTracks ?? tracks) {
     if (byId.has(track.id)) duplicates.add(track.id)
     byId.set(track.id, track)
   }
@@ -83,11 +86,12 @@ export function TrackTable({
   const chosen = unique.filter((t) => selectedIds.has(t.id))
   const canEdit = hasPermission(user, 'METADATA_EDIT')
   const toggleSelection = (id: string) => {
-    setSelected((ids) => {
-      if (!ids) return null
-      return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]
-    })
+    if (selected) {
+      setSelected(selectedIds.has(id) ? selected.filter((value) => value !== id) : [...selected, id])
+    }
   }
+  const allSelected = chosen.length === unique.length
+  const toggleAll = () => setSelected(allSelected ? [] : unique.map((track) => track.id))
   const activeQueue = queueTracks ?? tracks
 
   const table = (
@@ -96,31 +100,48 @@ export function TrackTable({
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
-      <TableHeader className={selected ? 'collapse @lg:visible' : undefined}>
+      <TableHeader className={selected ? 'sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-10 bg-background' : undefined}>
         <TableRow>
-          <TableHead className="w-14">{mode === 'trackNumber' ? '#' : ''}</TableHead>
+          <TableHead className="w-14!">
+            {selected ? (
+              <div className="flex w-9 justify-center">
+                <Checkbox
+                  aria-label={allSelected ? '取消全选' : '全选本页'}
+                  checked={allSelected}
+                  indeterminate={!allSelected && chosen.length > 0}
+                  onCheckedChange={toggleAll}
+                />
+              </div>
+            ) : mode === 'trackNumber' ? '#' : null}
+          </TableHead>
           <TableHead>
-            <div className="flex items-center gap-2">
-              <span className="hidden @md:inline">曲目</span>
-              {canEdit && !selected && (
-                <Button
-                  type="button"
-                  aria-label="批量编辑标签"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setSelected([])}
-                >
-                  <EditNoteIcon aria-hidden="true" />
-                  <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
+            {selected ? (
+              <div className="flex items-center gap-1">
+                <span className="text-foreground tabular-nums" role="status">
+                  {chosen.length > 500 ? '最多 500 首' : `已选 ${chosen.length} 首`}
+                </span>
+                <Button variant="ghost" size="xs" onClick={() => setSelected(null)}>
+                  取消
                 </Button>
-              )}
-            </div>
+              </div>
+            ) : '曲目'}
           </TableHead>
           {showArtist && <TableHead className="hidden w-1/4 @xl:table-cell">艺术家</TableHead>}
           <TableHead className="hidden w-56 @3xl:table-cell">规格</TableHead>
           {showYear && <TableHead className="hidden w-16 @5xl:table-cell">年份</TableHead>}
           <TableHead className="hidden w-16 text-end @lg:table-cell">时长</TableHead>
-          {!selected && <TableHead className="w-22 text-end">操作</TableHead>}
+          <TableHead className="w-22 text-end">
+            {selected ? (
+              <Button
+                className="px-2"
+                size="xs"
+                disabled={!chosen.length || chosen.length > 500}
+                onClick={() => setBatchOpen(true)}
+              >
+                编辑标签
+              </Button>
+            ) : '操作'}
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -145,7 +166,7 @@ export function TrackTable({
             >
               <TableCell className="w-14! pe-0">
                 {selected && canEdit ? (
-                  <TableRowControls>
+                  <TableRowControls className="pointer-events-none h-9 w-9 justify-center [&>[role=checkbox]]:pointer-events-auto">
                     <Checkbox
                       aria-label={`选择《${track.title}》`}
                       checked={selectedIds.has(track.id)}
@@ -273,97 +294,103 @@ export function TrackTable({
               </TableCell>
 
               {/* 操作 */}
-              {!selected && <TableCell className="text-end">
-                <TableRowControls>
-                  <div className="inline-flex items-center gap-0.5">
-                    <FavoriteButton
-                      entityId={track.id}
-                      entityType="TRACK"
-                      label={track.title}
-                      meta={{ track }}
-                      size="icon-xs"
-                    />
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            aria-label={`「${track.title}」更多操作`}
-                            size="icon-xs"
-                            type="button"
-                            variant="ghost"
-                          />
-                        }
-                      >
-                        <MoreHorizIcon aria-hidden="true" />
-                      </MenuTrigger>
-                      <MenuPopup align="end">
-                        <MenuItem onClick={play}>
-                          {isCurrentPlaying ? (
-                            <PauseIcon aria-hidden="true" />
-                          ) : (
-                            <PlayIcon aria-hidden="true" />
-                          )}
-                          {isCurrentPlaying ? '暂停' : '立即播放'}
-                        </MenuItem>
-                        <MenuItem onClick={() => enqueueNext(track)}>
-                          <QueueMusicIcon aria-hidden="true" />
-                          下一首播放
-                        </MenuItem>
-                        <MenuItem onClick={() => appendToQueue(track)}>
-                          <PlaylistAddIcon aria-hidden="true" />
-                          加入队列
-                        </MenuItem>
-                        <MenuSeparator />
-                        <MenuItem onClick={() => onInspectTrack(track.id)}>
-                          <InfoOutlineIcon aria-hidden="true" />
-                          音频信息与标签
-                        </MenuItem>
-                        {canEdit && (
-                          <>
-                            <MenuItem onClick={() => setEditing(track)}>
-                              <EditIcon aria-hidden="true" />
-                              编辑标签
-                            </MenuItem>
-                            <MenuItem onClick={() => setSelected([track.id])}>
-                              <EditNoteIcon aria-hidden="true" />
-                              <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
-                            </MenuItem>
-                          </>
-                        )}
-                        <MenuItem onClick={() => onAddToPlaylist(track)}>
-                          <PlaylistAddIcon aria-hidden="true" />
-                          添加到歌单
-                        </MenuItem>
-                        {showAlbumLink && track.albumId && (
-                          <MenuItem
-                            render={
-                              <Link
-                                params={{ albumId: track.albumId }}
-                                to="/albums/$albumId"
-                              />
-                            }
-                          >
-                            <AlbumIcon className="size-4" />
-                            查看专辑
+              <TableCell className="text-end">
+                {selected ? (
+                  <span className="text-xs text-muted-foreground tabular-nums @lg:hidden">
+                    {formatTrackDuration(track.durationMs)}
+                  </span>
+                ) : (
+                  <TableRowControls>
+                    <div className="inline-flex items-center gap-0.5">
+                      <FavoriteButton
+                        entityId={track.id}
+                        entityType="TRACK"
+                        label={track.title}
+                        meta={{ track }}
+                        size="icon-xs"
+                      />
+                      <Menu>
+                        <MenuTrigger
+                          render={
+                            <Button
+                              aria-label={`「${track.title}」更多操作`}
+                              size="icon-xs"
+                              type="button"
+                              variant="ghost"
+                            />
+                          }
+                        >
+                          <MoreHorizIcon aria-hidden="true" />
+                        </MenuTrigger>
+                        <MenuPopup align="end">
+                          <MenuItem onClick={play}>
+                            {isCurrentPlaying ? (
+                              <PauseIcon aria-hidden="true" />
+                            ) : (
+                              <PlayIcon aria-hidden="true" />
+                            )}
+                            {isCurrentPlaying ? '暂停' : '立即播放'}
                           </MenuItem>
-                        )}
-                        {onRemoveTrack && (
-                          <>
-                            <MenuSeparator />
+                          <MenuItem onClick={() => enqueueNext(track)}>
+                            <QueueMusicIcon aria-hidden="true" />
+                            下一首播放
+                          </MenuItem>
+                          <MenuItem onClick={() => appendToQueue(track)}>
+                            <PlaylistAddIcon aria-hidden="true" />
+                            加入队列
+                          </MenuItem>
+                          <MenuSeparator />
+                          <MenuItem onClick={() => onInspectTrack(track.id)}>
+                            <InfoOutlineIcon aria-hidden="true" />
+                            音频信息与标签
+                          </MenuItem>
+                          {canEdit && (
+                            <>
+                              <MenuItem onClick={() => setEditing(track)}>
+                                <EditIcon aria-hidden="true" />
+                                编辑标签
+                              </MenuItem>
+                              <MenuItem onClick={() => setSelected([track.id])}>
+                                <EditNoteIcon aria-hidden="true" />
+                                <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
+                              </MenuItem>
+                            </>
+                          )}
+                          <MenuItem onClick={() => onAddToPlaylist(track)}>
+                            <PlaylistAddIcon aria-hidden="true" />
+                            添加到歌单
+                          </MenuItem>
+                          {showAlbumLink && track.albumId && (
                             <MenuItem
-                              onClick={() => onRemoveTrack(track, index)}
-                              variant="destructive"
+                              render={
+                                <Link
+                                  params={{ albumId: track.albumId }}
+                                  to="/albums/$albumId"
+                                />
+                              }
                             >
-                              <DeleteOutlineIcon aria-hidden="true" />
-                              {removeLabel}
+                              <AlbumIcon className="size-4" />
+                              查看专辑
                             </MenuItem>
-                          </>
-                        )}
-                      </MenuPopup>
-                    </Menu>
-                  </div>
-                </TableRowControls>
-              </TableCell>}
+                          )}
+                          {onRemoveTrack && (
+                            <>
+                              <MenuSeparator />
+                              <MenuItem
+                                onClick={() => onRemoveTrack(track, index)}
+                                variant="destructive"
+                              >
+                                <DeleteOutlineIcon aria-hidden="true" />
+                                {removeLabel}
+                              </MenuItem>
+                            </>
+                          )}
+                        </MenuPopup>
+                      </Menu>
+                    </div>
+                  </TableRowControls>
+                )}
+              </TableCell>
             </TableRow>
           )
         })}
@@ -373,38 +400,6 @@ export function TrackTable({
 
   return (
     <>
-      {canEdit && selected && (
-        <div className="sticky top-[calc(4.25rem+env(safe-area-inset-top,0px))] z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-popover p-2 shadow-sm">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              setSelected(chosen.length === unique.length ? [] : unique.map((t) => t.id))
-            }
-          >
-            {chosen.length === unique.length ? '取消全选' : '全选本页'}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="ms-auto"
-            onClick={() => setSelected(null)}
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!chosen.length || chosen.length > 500}
-            onClick={() => setBatchOpen(true)}
-          >
-            编辑标签 · {chosen.length}
-          </Button>
-          {chosen.length > 500 && <span className="text-xs">一次最多可编辑 500 首</span>}
-        </div>
-      )}
       {table}
       {batchOpen && chosen[0] && (
         <TrackTagDialog

@@ -203,8 +203,10 @@ export function BrowseToolbar<T extends string>({
 
   return (
     <div className="@container flex flex-col gap-2">
-      <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:gap-4">
-        <InputGroup className="@3xl:max-w-md" variant="pill">
+      <div className={children
+        ? 'flex flex-col gap-2 @4xl:flex-row @4xl:items-center @4xl:gap-4'
+        : 'flex flex-col gap-2 @xl:flex-row @xl:items-center @xl:gap-4'}>
+        <InputGroup className={children ? '@4xl:max-w-md' : '@xl:max-w-md'} variant="pill">
           <InputGroupAddon>
             <SearchIcon aria-hidden="true" />
           </InputGroupAddon>
@@ -228,22 +230,25 @@ export function BrowseToolbar<T extends string>({
             {filters && <FilterDrawer filters={filters} />}
           </InputGroupAddon>
         </InputGroup>
-        <div className="flex shrink-0 flex-wrap items-center gap-1 @3xl:grow @3xl:flex-nowrap">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 @4xl:grow @4xl:flex-nowrap">
           <Button
+            aria-label="收藏"
             aria-pressed={favorites}
-            className="@max-xl:px-2.5 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+            className={children
+              ? '@max-xl:w-10 aria-pressed:bg-primary/10 aria-pressed:text-primary'
+              : '@max-xl:px-2.5 aria-pressed:bg-primary/10 aria-pressed:text-primary'}
             onClick={onToggleFavorites}
             variant="ghost"
           >
             <Heart aria-hidden="true" />
-            收藏
+            <span className={children ? 'hidden @xl:inline' : undefined}>收藏</span>
           </Button>
           {sortItems.length > 0 && (
             <Menu>
               <MenuTrigger
                 render={
                   <Button
-                    className="@max-xl:px-2.5"
+                    className="@max-xl:px-2"
                     aria-label={`排序：${sortLabel}，${order === 'asc' ? '升序' : '降序'}`}
                     variant="ghost"
                   />

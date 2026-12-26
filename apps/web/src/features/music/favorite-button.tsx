@@ -40,7 +40,7 @@ export function FavoriteButton({
 
   const button = (
     <Button
-      aria-label={showLabel ? undefined : ariaLabel}
+      aria-label={ariaLabel}
       aria-pressed={starred}
       className={cn(
         starred && 'text-destructive-foreground hover:text-destructive-foreground',

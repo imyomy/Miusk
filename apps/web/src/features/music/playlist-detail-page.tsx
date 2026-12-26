@@ -11,9 +11,7 @@ import AddIcon from '~icons/material-symbols/add-rounded'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
 import EditOutlineIcon from '~icons/material-symbols/edit-outline-rounded'
 import LockOutlineIcon from '~icons/material-symbols/lock-outline'
-import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PublicIcon from '~icons/material-symbols/public'
-import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
 import { TrackIcon } from '@/components/icons'
 import {
   AlertDialog,
@@ -35,7 +33,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { toastManager } from '@/components/ui/toast'
-import { usePlayer } from '@/features/player/player-context'
 import { useUndoableAction } from '@/hooks/use-undoable-action'
 import { formatClientError, formatTotalDuration } from '@/lib/format'
 import {
@@ -47,7 +44,7 @@ import { ArtworkImage } from './artwork'
 import { PlaylistFormDialog } from './playlist-form-dialog'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { TrackPickerDialog } from './track-picker-dialog'
-import { shuffleTracks } from './track-row-utils'
+import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
 
 interface PlaylistDetailPageProps {
@@ -59,7 +56,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   const { playlist, tracks } = detail
   const navigate = useNavigate()
   const router = useRouter()
-  const { playQueue } = usePlayer()
+  const selection = useTrackSelection(playlist.id)
   const doUpdate = useServerFn(updatePlaylistFn)
   const doDelete = useServerFn(deletePlaylistFn)
   const { hiddenIds, schedule, cancelAll } = useUndoableAction()
@@ -200,19 +197,48 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   return (
     <div className="flex flex-col gap-6">
       {/* 歌单头图 */}
-      <section className="flex flex-col gap-5 rounded-[24px] bg-card p-5 sm:flex-row sm:items-end sm:gap-6 sm:p-6">
+      <section className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[24px] bg-card p-4 lg:flex lg:items-end lg:gap-6 lg:p-6">
         <ArtworkImage
           artworkId={playlist.coverArtId}
-          className="size-36 rounded-[18px] shadow-md/10 sm:size-44"
+          className="size-16 min-[360px]:size-20 rounded-[18px] shadow-md/10 sm:size-28 lg:size-44"
           kind="playlist"
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-heading font-semibold text-2xl leading-tight tracking-tight sm:text-3xl">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+            <div className="flex items-center gap-1">
+              <h2 className="font-heading font-semibold text-xl leading-tight tracking-tight sm:text-2xl lg:text-3xl">
                 {playlist.name}
               </h2>
+              {canManage && (
+                <div className="ms-auto flex shrink-0 items-center gap-1">
+                  <Button
+                    aria-label="编辑歌单"
+                    title="编辑歌单"
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => setEditOpen(true)}
+                  >
+                    <EditOutlineIcon aria-hidden="true" />
+                  </Button>
+                  <Button
+                    aria-label="删除歌单"
+                    title="删除歌单"
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    <DeleteOutlineIcon aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+            {playlist.comment && (
+              <p className="max-w-3xl text-muted-foreground text-sm leading-relaxed">
+                {playlist.comment}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm tabular-nums">
               <Badge size="sm" variant="secondary">
                 {playlist.isPublic ? (
                   <PublicIcon aria-hidden="true" className="size-3" />
@@ -221,13 +247,6 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
                 )}
                 {playlist.isPublic ? '公开' : '私密'}
               </Badge>
-            </div>
-            {playlist.comment && (
-              <p className="max-w-3xl text-muted-foreground text-sm leading-relaxed">
-                {playlist.comment}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm tabular-nums">
               <span>{playlist.ownerUsername}</span>
               <span aria-hidden="true">·</span>
               <span>{visibleTracks.length} 首曲目</span>
@@ -240,51 +259,20 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              disabled={visibleTracks.length === 0}
-              onClick={() => playQueue(visibleTracks, 0)}
-              type="button"
-            >
-              <PlayIcon aria-hidden="true" />
-              播放全部
-            </Button>
-            <Button
-              disabled={visibleTracks.length === 0}
-              onClick={() => playQueue(shuffleTracks(visibleTracks), 0)}
-              type="button"
-              variant="secondary"
-            >
-              <ShuffleIcon aria-hidden="true" />
-              随机播放
-            </Button>
+          <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
+            <PlayButtons tracks={visibleTracks} />
+            {!!visibleTracks.length && <SelectTracksButton selection={selection} />}
             {canManage && (
-              <>
-                <Button
-                  onClick={() => setPickerOpen(true)}
-                  type="button"
-                  variant="secondary"
-                >
-                  <AddIcon aria-hidden="true" />
-                  添加曲目
-                </Button>
-                <Button
-                  onClick={() => setEditOpen(true)}
-                  type="button"
-                  variant="secondary"
-                >
-                  <EditOutlineIcon aria-hidden="true" />
-                  编辑
-                </Button>
-                <Button
-                  onClick={() => setDeleteOpen(true)}
-                  type="button"
-                  variant="destructive-outline"
-                >
-                  <DeleteOutlineIcon aria-hidden="true" />
-                  删除
-                </Button>
-              </>
+              <Button
+                aria-label="添加曲目"
+                className="@max-[19rem]:w-10 @max-[19rem]:px-0"
+                onClick={() => setPickerOpen(true)}
+                type="button"
+                variant="secondary"
+              >
+                <AddIcon aria-hidden="true" />
+                <span className="hidden @[19rem]:inline">添加曲目</span>
+              </Button>
             )}
           </div>
         </div>
@@ -321,6 +309,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
         </div>
       ) : (
         <TrackTable
+          selection={selection}
           onAddToPlaylist={(track) => {
             setAddTargetTrack(track)
             setAddToPlaylistOpen(true)

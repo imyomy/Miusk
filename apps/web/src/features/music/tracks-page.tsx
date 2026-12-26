@@ -10,8 +10,6 @@ import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError } from '@miusk/shared'
 import { queryTracksFn } from '@/server/catalog.functions'
 import { shuffleTracks } from './track-row-utils'
-import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
-import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import { TrackIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +25,7 @@ import type { BrowseScope, SortOrder } from './albums-page'
 import { BrowseToolbar } from './browse-toolbar'
 import { PaginationBar } from './pagination-bar'
 import { TrackDetailDrawer } from './track-detail-drawer'
+import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
 import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
@@ -73,6 +72,7 @@ export function TracksPage({
   user,
 }: TracksPageProps) {
   const navigate = useNavigate({ from: '/tracks' })
+  const selection = useTrackSelection(JSON.stringify(search))
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
@@ -229,29 +229,16 @@ export function TracksPage({
           })
         }}
       >
-        <div className="flex items-center gap-1">
-          <Button
-            aria-label="顺序播放全部"
-            className="@max-sm:px-2.5"
-            disabled={!displayedTracks.length || !!loading || (scope === 'favorites' && isError)}
-            loading={loading === 'ordered'}
-            onClick={() => void playResults(false)}
-          >
-            <PlayIcon aria-hidden="true" />
-            <span>播放<span className="hidden @2xl:inline">全部</span></span>
-          </Button>
-          <Button
-            aria-label="随机播放全部"
-            title="随机播放全部"
-            variant="secondary"
-            className="@max-md:size-10 @max-md:px-0"
-            disabled={!displayedTracks.length || !!loading || (scope === 'favorites' && isError)}
-            loading={loading === 'shuffle'}
-            onClick={() => void playResults(true)}
-          >
-            <ShuffleIcon aria-hidden="true" />
-            <span className="hidden @md:inline">随机播放</span>
-          </Button>
+        <div className="flex items-center gap-1 @xl:gap-3">
+          {!!displayedTracks.length && (
+            <SelectTracksButton selection={selection} />
+          )}
+          <PlayButtons
+            tracks={displayedTracks}
+            loading={loading}
+            disabled={scope === 'favorites' && isError}
+            onPlay={(shuffle) => void playResults(shuffle)}
+          />
         </div>
       </BrowseToolbar>
 
@@ -300,6 +287,7 @@ export function TracksPage({
         </div>
       ) : (
         <TrackTable
+          selection={selection}
           key={JSON.stringify(search)}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}

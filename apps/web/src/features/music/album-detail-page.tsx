@@ -5,9 +5,7 @@ import type {
   TrackResponse,
   UserProfileResponse,
 } from '@miusk/shared'
-import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PlaylistAddIcon from '~icons/material-symbols/playlist-add-rounded'
-import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,13 +15,12 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { TrackIcon } from '@/components/icons'
-import { usePlayer } from '@/features/player/player-context'
 import { formatTotalDuration } from '@/lib/format'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
-import { shuffleTracks } from './track-row-utils'
+import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
 
 interface AlbumDetailPageProps {
@@ -33,7 +30,7 @@ interface AlbumDetailPageProps {
 
 export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
   const { album, artists, genres, tracks } = detail
-  const { playQueue } = usePlayer()
+  const selection = useTrackSelection(album.id)
 
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -74,16 +71,16 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
   return (
     <div className="flex flex-col gap-6">
       {/* 专辑头图与操作区 */}
-      <section className="flex flex-col gap-5 rounded-[24px] bg-card p-5 sm:flex-row sm:items-end sm:gap-6 sm:p-6">
+      <section className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[24px] bg-card p-4 lg:flex lg:items-end lg:gap-6 lg:p-6">
         <ArtworkImage
           artworkId={album.artworkId}
-          className="size-40 rounded-[18px] shadow-md/10 sm:size-48"
+          className="size-20 rounded-[18px] shadow-md/10 sm:size-28 lg:size-48"
           kind="album"
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="font-heading font-semibold text-2xl leading-tight tracking-tight sm:text-3xl">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+            <h2 className="font-heading font-semibold text-xl leading-tight tracking-tight sm:text-2xl lg:text-3xl">
               {album.title}
             </h2>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm">
@@ -153,41 +150,29 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              disabled={tracks.length === 0}
-              onClick={() => playQueue(tracks, 0)}
-              type="button"
-            >
-              <PlayIcon aria-hidden="true" />
-              播放全部
-            </Button>
-            <Button
-              disabled={tracks.length === 0}
-              onClick={() => playQueue(shuffleTracks(tracks), 0)}
-              type="button"
-              variant="secondary"
-            >
-              <ShuffleIcon aria-hidden="true" />
-              随机播放
-            </Button>
+          <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
+            <PlayButtons tracks={tracks} />
+            {!!tracks.length && <SelectTracksButton selection={selection} />}
             <FavoriteButton
               entityId={album.id}
               entityType="ALBUM"
               label={album.title}
               meta={{ album }}
+              className="@max-md:w-10 @max-md:px-0 @max-md:[&>span]:hidden"
               showLabel
               size="default"
               variant="secondary"
             />
             <Button
               disabled={tracks.length === 0}
+              aria-label="添加到歌单"
+              className="@max-md:w-10 @max-md:px-0"
               onClick={openAddAlbumToPlaylist}
               type="button"
               variant="secondary"
             >
               <PlaylistAddIcon aria-hidden="true" />
-              添加到歌单
+              <span className="hidden @md:inline">添加到歌单</span>
             </Button>
           </div>
         </div>
@@ -215,6 +200,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
                   第 {discNumber} 碟{subtitle ? ` · ${subtitle}` : ''}
                 </h3>
                 <TrackTable
+                  selection={selection}
                   mode="trackNumber"
                   onAddToPlaylist={openAddTrackToPlaylist}
                   onInspectTrack={openTrackDetail}
@@ -229,6 +215,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
         </div>
       ) : (
         <TrackTable
+          selection={selection}
           mode="trackNumber"
           onAddToPlaylist={openAddTrackToPlaylist}
           onInspectTrack={openTrackDetail}

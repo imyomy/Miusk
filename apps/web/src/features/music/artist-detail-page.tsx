@@ -4,16 +4,12 @@ import type {
   TrackResponse,
   UserProfileResponse,
 } from '@miusk/shared'
-import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
-import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
-import { Button } from '@/components/ui/button'
-import { usePlayer } from '@/features/player/player-context'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { AlbumCard } from './catalog-cards'
 import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
-import { shuffleTracks } from './track-row-utils'
+import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
 
 interface ArtistDetailPageProps {
@@ -23,7 +19,7 @@ interface ArtistDetailPageProps {
 
 export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
   const { artist, albums, tracks } = detail
-  const { playQueue } = usePlayer()
+  const selection = useTrackSelection(artist.id)
 
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -43,17 +39,17 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
   return (
     <div className="flex flex-col gap-8">
       {/* 艺术家头部 */}
-      <section className="flex flex-col gap-5 rounded-[24px] bg-card p-5 sm:flex-row sm:items-end sm:gap-6 sm:p-6">
+      <section className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[24px] bg-card p-4 lg:flex lg:items-end lg:gap-6 lg:p-6">
         <ArtworkImage
           artworkId={artist.artworkId}
-          className="size-36 sm:size-44"
+          className="size-20 sm:size-28 lg:size-44"
           kind="artist"
           shape="circle"
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="font-heading font-semibold text-2xl leading-tight tracking-tight sm:text-3xl">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
+            <h2 className="font-heading font-semibold text-xl leading-tight tracking-tight sm:text-2xl lg:text-3xl">
               {artist.name}
             </h2>
             <span className="text-muted-foreground text-sm tabular-nums">
@@ -66,29 +62,15 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              disabled={tracks.length === 0}
-              onClick={() => playQueue(tracks, 0)}
-              type="button"
-            >
-              <PlayIcon aria-hidden="true" />
-              播放全部曲目
-            </Button>
-            <Button
-              disabled={tracks.length === 0}
-              onClick={() => playQueue(shuffleTracks(tracks), 0)}
-              type="button"
-              variant="secondary"
-            >
-              <ShuffleIcon aria-hidden="true" />
-              随机播放
-            </Button>
+          <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
+            <PlayButtons tracks={tracks} />
+            {!!tracks.length && <SelectTracksButton selection={selection} />}
             <FavoriteButton
               entityId={artist.id}
               entityType="ARTIST"
               label={artist.name}
               meta={{ artist }}
+              className="@max-md:w-10 @max-md:px-0 @max-md:[&>span]:hidden"
               showLabel
               size="default"
               variant="secondary"
@@ -124,6 +106,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             </span>
           </div>
           <TrackTable
+            selection={selection}
             onAddToPlaylist={openAddToPlaylist}
             onInspectTrack={openTrackDetail}
             showArtist={false}
