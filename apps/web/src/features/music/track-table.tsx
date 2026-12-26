@@ -1,6 +1,7 @@
 import { Checkbox } from '@/components/ui/checkbox'
 import { useState } from 'react'
 import { hasPermission } from '@miusk/shared'
+import SaveIcon from '~icons/material-symbols/save-outline-rounded'
 import LyricsIcon from '~icons/material-symbols/lyrics-outline-rounded'
 import EditIcon from '~icons/material-symbols/edit-rounded'
 import EditNoteIcon from '~icons/material-symbols/edit-note-rounded'
@@ -360,6 +361,10 @@ export function TrackTable({
                               <MenuItem onClick={() => setMedia({ track, mode: 'lyrics' })}>
                                 <LyricsIcon aria-hidden="true" />
                                 编辑歌词
+                              </MenuItem>
+                              <MenuItem onClick={() => setMedia({ track, mode: 'writeback' })}>
+                                <SaveIcon aria-hidden="true" />
+                                写回文件
                               </MenuItem>
                               <MenuItem onClick={() => setSelected([track.id])}>
                                 <EditNoteIcon aria-hidden="true" />

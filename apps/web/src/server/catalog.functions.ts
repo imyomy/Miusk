@@ -12,6 +12,7 @@ import type {
   TrackDetailResponse,
   TrackMetadata,
   TrackMedia,
+  WritebackResult,
   TrackPageResponse,
 } from '@miusk/shared'
 import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
@@ -278,5 +279,17 @@ export const saveLyricsFn = createServerFn({ method: 'POST' })
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
     runAuthed(() => authenticatedKtorFetch<TrackMedia>(
       `/api/v1/tracks/${encodeURIComponent(id)}/lyrics`, { method: 'PUT', body },
+    )),
+  )
+
+export const writeTagsFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => idSchema.extend({
+    revision: z.number().int(),
+    fields: z.array(z.string()).min(1).max(20),
+  }).parse(input))
+  .handler(async ({ data: { id, ...body } }): Promise<ApiResult<WritebackResult>> =>
+    runAuthed(() => authenticatedKtorFetch<WritebackResult>(
+      `/api/v1/tracks/${encodeURIComponent(id)}/writeback`,
+      { method: 'POST', body, timeoutMs: 300_000 },
     )),
   )

@@ -1,3 +1,6 @@
+import ErrorIcon from '~icons/material-symbols/error-outline-rounded'
+import { Alert, AlertTitle } from '@/components/ui/alert'
+import { WritebackEditor } from './writeback-editor'
 import { LyricsEditor } from './lyrics-editor'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,21 +13,21 @@ import {
 } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { toastManager } from '@/components/ui/toast'
-import { loadMediaFn, saveCoverFn } from '@/server/catalog.functions'
+import { loadMediaFn, saveCoverFn, type writeTagsFn } from '@/server/catalog.functions'
 import { ArtworkImage } from './artwork'
 
-export type MediaSelection = { track: TrackResponse; mode: 'cover' | 'lyrics' }
+export type MediaSelection = { track: TrackResponse; mode: 'cover' | 'lyrics' | 'writeback' }
 
 export type EditorProps = {
   id: string
   media: TrackMedia
   pending: boolean
-  submit: (save: () => ReturnType<typeof saveCoverFn>) => void
+  submit: (save: () => ReturnType<typeof saveCoverFn | typeof writeTagsFn>) => void
 }
 
 export function MediaDialog({ track, close, mode }: MediaSelection & { close: () => void }) {
-  const Editor = mode === 'cover' ? CoverEditor : LyricsEditor
-  const label = mode === 'cover' ? '封面' : '歌词'
+  const Editor = { cover: CoverEditor, lyrics: LyricsEditor, writeback: WritebackEditor }[mode]
+  const title = { cover: '管理封面', lyrics: '编辑歌词', writeback: '写回文件' }[mode]
   const load = useServerFn(loadMediaFn)
   const router = useRouter()
   const client = useQueryClient()
@@ -41,12 +44,15 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
   })
   const submit: EditorProps['submit'] = async (save) => {
     if (pending) return
+    setError('')
     setPending(true)
     try {
       const result = await save()
       if (!result.ok) return setError(formatLibraryError(result.error))
       close()
-      toastManager.add({ type: 'success', title: label + '已更新' })
+      toastManager.add('backup' in result.data
+        ? { type: 'success', title: '标签已写回', description: '同目录备份 ' + result.data.backup }
+        : { type: 'success', title: mode === 'cover' ? '封面已更新' : '歌词已更新' })
       void client.invalidateQueries()
       void router.invalidate()
     } catch {
@@ -59,17 +65,24 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !pending && close()}>
       <DialogPopup className="max-w-md" showCloseButton={!pending}>
         <DialogHeader>
-          <DialogTitle>{mode === 'cover' ? '管理封面' : '编辑歌词'}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="truncate">{track.title} · {track.displayArtist}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {query.data ? (
+          {mode === 'writeback' && track.writebackStatus === 'READ_ONLY' ? (
+            <p className="text-sm">当前曲库为只读，无法写回文件。</p>
+          ) : mode === 'writeback' && !/\.(flac|mp3|wav|wave)$/i.test(track.relativePath) ? (
+            <p className="text-sm">目前支持写回标准 FLAC、MP3 和 RIFF WAV 文件。</p>
+          ) : query.data ? (
             <Editor id={track.id} media={query.data} pending={pending} submit={submit} />
           ) : query.error ? (
             <Button onClick={() => void query.refetch()}>重试</Button>
           ) : '加载中…'}
           {(error || query.error) && (
-            <p role="alert" className="mt-3 text-sm text-destructive">{error || query.error?.message}</p>
+            <Alert variant="error" className="mt-3">
+              <ErrorIcon aria-hidden="true" />
+              <AlertTitle>{error || query.error?.message}</AlertTitle>
+            </Alert>
           )}
         </DialogPanel>
       </DialogPopup>
