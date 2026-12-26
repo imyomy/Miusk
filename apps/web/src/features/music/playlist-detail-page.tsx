@@ -68,6 +68,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  const [detailIndex, setDetailIndex] = useState(0)
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [addTargetTrack, setAddTargetTrack] = useState<TrackResponse | null>(
@@ -314,7 +315,8 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
             setAddTargetTrack(track)
             setAddToPlaylistOpen(true)
           }}
-          onInspectTrack={(trackId) => {
+          onInspectTrack={(trackId, index) => {
+            setDetailIndex(index)
             setDetailTrackId(trackId)
             setDetailOpen(true)
           }}
@@ -372,6 +374,8 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
       </AlertDialog>
 
       <TrackDetailDrawer
+        trackIndex={detailIndex}
+        tracks={visibleTracks}
         onOpenChange={setDetailOpen}
         open={detailOpen}
         trackId={detailTrackId}

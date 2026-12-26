@@ -227,6 +227,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
       )}
 
       <TrackDetailDrawer
+        tracks={tracks}
         onOpenChange={setDetailOpen}
         open={detailOpen}
         trackId={detailTrackId}

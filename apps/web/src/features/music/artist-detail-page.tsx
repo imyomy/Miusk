@@ -117,6 +117,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
       )}
 
       <TrackDetailDrawer
+        tracks={tracks}
         onOpenChange={setDetailOpen}
         open={detailOpen}
         trackId={detailTrackId}

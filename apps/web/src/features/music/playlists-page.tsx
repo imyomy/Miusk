@@ -479,6 +479,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
       </AlertDialog>
 
       <TrackDetailDrawer
+        tracks={favorites.tracks}
         onOpenChange={setDetailOpen}
         open={detailOpen}
         trackId={detailTrackId}

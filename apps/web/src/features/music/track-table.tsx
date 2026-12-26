@@ -48,7 +48,7 @@ interface TrackTableProps {
   showYear?: boolean
   showAlbumLink?: boolean
   onPlay?: (index: number) => void
-  onInspectTrack: (trackId: string) => void
+  onInspectTrack: (trackId: string, index: number) => void
   onAddToPlaylist: (track: TrackResponse) => void
   onRemoveTrack?: (track: TrackResponse, index: number) => void
   removeLabel?: string
@@ -238,7 +238,7 @@ export function TrackTable({
               <TableCell className="min-w-0">
                 <TableRowAction
                   className="flex w-full flex-col items-start gap-0.5 text-start"
-                  onClick={() => selected ? toggleSelection(track.id) : onInspectTrack(track.id)}
+                  onClick={() => selected ? toggleSelection(track.id) : onInspectTrack(track.id, index)}
                 >
                   <span
                     className={cn(
@@ -340,7 +340,7 @@ export function TrackTable({
                             加入队列
                           </MenuItem>
                           <MenuSeparator />
-                          <MenuItem onClick={() => onInspectTrack(track.id)}>
+                          <MenuItem onClick={() => onInspectTrack(track.id, index)}>
                             <InfoOutlineIcon aria-hidden="true" />
                             音频信息与标签
                           </MenuItem>

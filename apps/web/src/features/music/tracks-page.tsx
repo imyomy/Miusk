@@ -174,6 +174,11 @@ export function TracksPage({
     }
   }
 
+  const playAt = (index: number) => {
+    const offset = scope === 'favorites' ? 0 : (page - 1) * TRACKS_PAGE_SIZE
+    void playResults(false, offset + index)
+  }
+
   const openTrackDetail = (trackId: string) => {
     setDetailTrackId(trackId)
     setDetailOpen(true)
@@ -291,7 +296,7 @@ export function TracksPage({
           key={JSON.stringify(search)}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
-          onPlay={(index) => void playResults(false, scope === 'favorites' ? index : (page - 1) * TRACKS_PAGE_SIZE + index)}
+          onPlay={playAt}
           showYear
           tracks={displayedTracks}
         />
@@ -307,6 +312,8 @@ export function TracksPage({
       )}
 
       <TrackDetailDrawer
+        onPlay={playAt}
+        tracks={displayedTracks}
         onOpenChange={setDetailOpen}
         open={detailOpen}
         trackId={detailTrackId}

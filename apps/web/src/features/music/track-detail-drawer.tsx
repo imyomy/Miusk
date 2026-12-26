@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError, hasPermission } from '@miusk/shared'
-import type { UserProfileResponse } from '@miusk/shared'
+import type { TrackResponse, UserProfileResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
@@ -57,6 +57,9 @@ import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 
 interface TrackDetailDrawerProps {
+  tracks?: TrackResponse[]
+  trackIndex?: number
+  onPlay?: (index: number) => void
   trackId: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -65,12 +68,15 @@ interface TrackDetailDrawerProps {
 
 export function TrackDetailDrawer({
   trackId,
+  tracks,
+  trackIndex,
+  onPlay,
   open,
   onOpenChange,
   user,
 }: TrackDetailDrawerProps) {
   const fetchDetail = useServerFn(getTrackDetailFn)
-  const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer()
+  const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
   const [editing, setEditing] = useState(false)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
   const [selectedLyricsId, setSelectedLyricsId] = useState<string | null>(null)
@@ -94,7 +100,12 @@ export function TrackDetailDrawer({
 
   const detail = query.data
   const track = detail?.track
-  const isThisTrackCurrent = Boolean(track && currentTrack?.id === track.id)
+  const index = trackIndex !== undefined && tracks?.[trackIndex]?.id === trackId
+    ? trackIndex
+    : tracks?.findIndex((item) => item.id === trackId) ?? -1
+  const samePlaylist = trackIndex !== undefined && tracks?.length === queue.length &&
+    tracks.every((item, i) => item.id === queue[i].id)
+  const isThisTrackCurrent = currentTrack?.id === trackId && (!samePlaylist || currentIndex === index)
   const lyricsEntries = useMemo(
     () =>
       (detail?.lyrics ?? []).map((item) => ({
@@ -164,8 +175,12 @@ export function TrackDetailDrawer({
                     onClick={() => {
                       if (isThisTrackCurrent) {
                         togglePlay()
-                      } else {
+                      } else if (index < 0) {
                         playTrack(track)
+                      } else if (onPlay) {
+                        onPlay(index)
+                      } else {
+                        playTrack(track, tracks, index)
                       }
                     }}
                     size="sm"
