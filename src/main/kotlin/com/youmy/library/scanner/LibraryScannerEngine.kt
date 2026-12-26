@@ -712,30 +712,6 @@ class LibraryScannerEngine(
             .takeIf { it.isNotEmpty() }
     }
 
-    private fun computeQuickHashSafe(path: Path, size: Long): String? = runCatching {
-        val sampleSize = 64 * 1024
-        val md = MessageDigest.getInstance("SHA-256")
-        md.update(size.toString().toByteArray(Charsets.UTF_8))
-        FileChannel.open(path, StandardOpenOption.READ).use { ch ->
-            val buf = ByteBuffer.allocate(sampleSize)
-            val headRead = ch.read(buf, 0L)
-            if (headRead > 0) md.update(buf.array(), 0, headRead)
-            if (size > sampleSize.toLong()) {
-                buf.clear()
-                val tailOffset = (size - sampleSize.toLong()).coerceAtLeast(0L)
-                val tailRead = ch.read(buf, tailOffset)
-                if (tailRead > 0) md.update(buf.array(), 0, tailRead)
-            }
-        }
-        val digest = md.digest()
-        val sb = StringBuilder(digest.size * 2)
-        for (b in digest) {
-            sb.append(Character.forDigit((b.toInt() shr 4) and 0xF, 16))
-            sb.append(Character.forDigit(b.toInt() and 0xF, 16))
-        }
-        return sb.toString()
-    }.getOrNull()
-
     companion object {
         private val SIDECAR_SYNCED_LRC_REGEX = Regex("""(?m)^\s*[\[<]\d{1,3}:\d{2}(?:[.:]\d+)?[\]>]""")
         private val ANGLE_WORD_TS_REGEX = Regex("""<\d{1,3}:\d{2}(?:[.:]\d+)?>""")
@@ -746,3 +722,27 @@ class LibraryScannerEngine(
             ANGLE_WORD_TS_REGEX.containsMatchIn(content) || BRACKET_WORD_LINE_REGEX.containsMatchIn(content)
     }
 }
+
+internal fun computeQuickHashSafe(path: Path, size: Long): String? = runCatching {
+    val sampleSize = 64 * 1024
+    val md = MessageDigest.getInstance("SHA-256")
+    md.update(size.toString().toByteArray(Charsets.UTF_8))
+    FileChannel.open(path, StandardOpenOption.READ).use { ch ->
+        val buf = ByteBuffer.allocate(sampleSize)
+        val headRead = ch.read(buf, 0L)
+        if (headRead > 0) md.update(buf.array(), 0, headRead)
+        if (size > sampleSize.toLong()) {
+            buf.clear()
+            val tailOffset = (size - sampleSize.toLong()).coerceAtLeast(0L)
+            val tailRead = ch.read(buf, tailOffset)
+            if (tailRead > 0) md.update(buf.array(), 0, tailRead)
+        }
+    }
+    val digest = md.digest()
+    val sb = StringBuilder(digest.size * 2)
+    for (b in digest) {
+        sb.append(Character.forDigit((b.toInt() shr 4) and 0xF, 16))
+        sb.append(Character.forDigit(b.toInt() and 0xF, 16))
+    }
+    return sb.toString()
+}.getOrNull()

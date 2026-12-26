@@ -351,6 +351,12 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   SCAN_NOT_RUNNING: '当前没有正在进行的扫描任务',
   SCAN_JOB_NOT_FOUND: '未找到指定的扫描任务',
   METADATA_VERSION_CONFLICT: '元数据已更新，请重新加载后再保存',
+  TAG_FILE_CHANGED: '音频文件已变动，请重新扫描曲库后再写回',
+  TAG_READ_ONLY: '只能写回已启用、可写的本地曲库',
+  TAG_SCAN_ACTIVE: '曲库正在扫描，请在完成后再写回',
+  TAG_UNSUPPORTED: '目前支持写回标准 FLAC、MP3 和 RIFF WAV 文件',
+  TAG_WRITE_FAILED: '写回失败，原文件已保留。请检查文件权限、可用空间和标签格式',
+  TAG_RECOVERY_REQUIRED: '自动恢复失败，请检查同目录备份',
   INVALID_METADATA: '元数据字段或操作无效',
   TRACK_NOT_FOUND: '未找到目标曲目',
   TRACK_FILE_MISSING: '音频文件不存在或已离线',
@@ -362,6 +368,10 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
 }
 
 export function formatLibraryError(error: ApiErrorResponse): string {
+  if (error.code === 'TAG_RECOVERY_REQUIRED') {
+    const backup = error.message.match(/\.miusk-\d+\.bak/)?.[0]
+    if (backup) return LIBRARY_ERROR_MESSAGES.TAG_RECOVERY_REQUIRED + ' ' + backup
+  }
   return LIBRARY_ERROR_MESSAGES[error.code] ?? formatAuthError(error)
 }
 
@@ -445,7 +455,12 @@ export interface MetadataPatch {
   restore?: MetadataField[]
 }
 
+export type WritebackField = Exclude<MetadataField, `custom.${string}`> | 'lyrics'
+export interface WritebackRequest { revision: number; fields: WritebackField[] }
+export interface WritebackResult { backup: string }
+
 export interface TrackMedia {
+  pendingTags: WritebackField[]
   lyrics: string
   revision: number
   artworkId?: string | null

@@ -18,6 +18,7 @@ internal data class TrackMedia(
     val revision: Long,
     val artworkId: String?,
     val lyrics: String,
+    val pendingTags: Set<String>,
     val albumRevisions: Map<String, Long>,
 )
 
@@ -38,9 +39,14 @@ private fun ResultRow.albumRevisions(): Map<String, Long> {
 
 internal suspend fun MetadataService.media(id: String) = db.dbRead {
     val row = load(id)
-    val lyrics = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
-        .orderBy(LyricsTable.isPrimary, SortOrder.DESC).firstOrNull()?.get(LyricsTable.content).orEmpty()
-    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, row.albumRevisions())
+    val variants = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
+        .orderBy(LyricsTable.isPrimary, SortOrder.DESC).toList()
+    val lyrics = variants.firstOrNull()?.get(LyricsTable.content).orEmpty()
+    val pending = MetadataState(row).pendingTags().toMutableSet()
+    if (variants.firstOrNull()?.get(LyricsTable.sourceType) == LyricsSourceType.MANUAL.name &&
+        variants.none { it[LyricsTable.sourceType] == LyricsSourceType.EMBEDDED.name && it[LyricsTable.content] == lyrics.trim() })
+        pending += "lyrics"
+    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, pending, row.albumRevisions())
 }
 
 internal fun checkRevision(matches: Boolean) {

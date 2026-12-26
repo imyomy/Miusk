@@ -18,6 +18,9 @@ private inline fun <reified T> decode(body: JsonObject): T = try {
 
 internal fun Route.metadataRoutes(service: MetadataService, store: ArtworkStore) {
     requirePermissions(Permission.METADATA_EDIT) {
+        post("/tracks/{id}/writeback") {
+            call.respond(service.writeback(call.parameters["id"]!!, decode(call.receive()), store, call.currentUser()))
+        }
         get("/tracks/{id}/media") {
             call.respond(service.media(call.parameters["id"]!!))
         }

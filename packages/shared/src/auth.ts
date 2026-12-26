@@ -226,6 +226,7 @@ export function formatAuthError(error: ApiErrorResponse): string {
 const AUDIT_EVENT_LABELS: Record<string, string> = {
   METADATA_UPDATED: '编辑曲目元数据',
   COVER_UPDATED: '更新封面',
+  TAGS_WRITTEN: '写回音频标签',
   LYRICS_UPDATED: '编辑歌词',
   SCRAPING_POLICY_UPDATED: '修改全局刮削策略',
   REGISTER: '用户注册',

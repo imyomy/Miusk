@@ -45,6 +45,21 @@ class TrackMediaTest {
         val state = get<TrackMedia>("tracks/${track.id}/media")
         assertEquals(HttpStatusCode.OK, save(path, CoverEdit(state.revision, state.albumRevisions, remove = true)).status)
         assertNull(get<AlbumDetailResponse>("albums/${track.albumId}").album.artworkId)
+        val single = save(path, CoverEdit(state.revision + 1, image = png(3))).body<TrackMedia>()
+        val file = music.resolve(track.relativePath)
+        suspend fun embed(media: TrackMedia) {
+            assertEquals(setOf("artworkId"), media.pendingTags)
+            val response = client.post("/api/v1/tracks/${track.id}/writeback") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(WritebackRequest(media.revision, media.pendingTags))
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        embed(single)
+        assertEquals(3, com.youmy.tagger.MiuskTagger.read(file).tags.pictures.single().width)
+        embed(save(path, CoverEdit(single.revision + 1, remove = true)).body())
+        assertTrue(com.youmy.tagger.MiuskTagger.read(file).tags.pictures.isEmpty())
     }
 
     @Test
