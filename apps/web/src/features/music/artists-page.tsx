@@ -14,6 +14,7 @@ import type { BrowseScope, SortOrder } from './albums-page'
 import { ArtistCard } from './catalog-cards'
 import { BrowseToolbar } from './browse-toolbar'
 import { PaginationBar } from './pagination-bar'
+import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
 
 export type ArtistSort = 'name' | 'albums' | 'tracks' | 'recent'
@@ -43,7 +44,8 @@ interface ArtistsPageProps {
 
 export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
   const navigate = useNavigate({ from: '/artists/' })
-  const { favorites, isLoading: favoritesLoading } = useFavorites()
+  const favoritesQuery = useFavorites()
+  const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
   const scope: BrowseScope = search.scope ?? 'all'
   const sort: ArtistSort = search.sort ?? 'name'
@@ -114,8 +116,8 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
           updateSearch({ sort, order, page: undefined })
         }
         count={
-          scope === 'favorites' && favoritesLoading
-            ? '正在加载收藏…'
+          scope === 'favorites' && (favoritesLoading || isError)
+            ? (isError ? '' : '正在加载收藏…')
             : `${displayedTotal.toLocaleString('zh-CN')} 位艺术家`
         }
         onClear={() => {
@@ -124,7 +126,9 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
         }}
       />
 
-      {scope === 'favorites' && favoritesLoading ? (
+      {scope === 'favorites' && isError ? (
+        <FavoritesError {...favoritesQuery} />
+      ) : scope === 'favorites' && favoritesLoading ? (
         <div className="rounded-[20px] bg-card py-16 text-center text-muted-foreground text-sm">
           正在加载收藏艺术家…
         </div>
@@ -136,7 +140,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
                 <ArtistIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites'
+                {scope === 'favorites' && !searchInput.trim()
                   ? '暂无收藏艺术家'
                   : isSearching
                     ? '未找到匹配的艺术家'

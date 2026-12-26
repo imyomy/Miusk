@@ -13,6 +13,8 @@ import EditOutlineIcon from '~icons/material-symbols/edit-outline-rounded'
 import FavoriteOutlineIcon from '~icons/material-symbols/favorite-outline-rounded'
 import LockOutlineIcon from '~icons/material-symbols/lock-outline'
 import MoreHorizIcon from '~icons/material-symbols/more-horiz'
+import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
+import { shuffleTracks } from './track-row-utils'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PublicIcon from '~icons/material-symbols/public'
 import { PlaylistIcon } from '@/components/icons'
@@ -58,6 +60,7 @@ import { AlbumCard, ArtistCard } from './catalog-cards'
 import { PlaylistFormDialog } from './playlist-form-dialog'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { TrackTable } from './track-table'
+import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
 
 export type PlaylistsTab = 'playlists' | 'favorites'
@@ -72,7 +75,8 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
   const navigate = useNavigate({ from: '/playlists/' })
   const router = useRouter()
   const { playQueue } = usePlayer()
-  const { favorites, isLoading: favoritesLoading } = useFavorites()
+  const favoritesQuery = useFavorites()
+  const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
   const fetchPlaylistDetail = useServerFn(getPlaylistDetailFn)
   const doDeletePlaylist = useServerFn(deletePlaylistFn)
@@ -351,7 +355,9 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
 
       {/* 我的收藏 */}
       {tab === 'favorites' &&
-        (favoritesLoading ? (
+        (isError ? (
+          <FavoritesError {...favoritesQuery} />
+        ) : favoritesLoading ? (
           <div className="rounded-[20px] bg-card py-16 text-center text-muted-foreground text-sm">
             正在加载收藏…
           </div>
@@ -379,18 +385,31 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
           <div className="flex flex-col gap-8">
             {favorites.tracks.length > 0 && (
               <section className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
+                <div className="@container flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-medium text-base text-primary">
                     收藏的曲目（{favorites.tracks.length}）
                   </h2>
-                  <Button
-                    onClick={() => playQueue(favorites.tracks, 0)}
-                    size="sm"
-                    type="button"
-                  >
-                    <PlayIcon aria-hidden="true" />
-                    播放全部
-                  </Button>
+                  <div className="flex gap-1">
+                    <Button
+                      aria-label="播放全部收藏曲目"
+                      onClick={() => playQueue(favorites.tracks)}
+                      size="sm"
+                      type="button"
+                    >
+                      <PlayIcon aria-hidden="true" />
+                      <span className="hidden @sm:inline">播放全部</span>
+                    </Button>
+                    <Button
+                      aria-label="随机播放收藏曲目"
+                      onClick={() => playQueue(shuffleTracks(favorites.tracks))}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      <ShuffleIcon aria-hidden="true" />
+                      <span className="hidden @sm:inline">随机播放</span>
+                    </Button>
+                  </div>
                 </div>
                 <TrackTable
                   onAddToPlaylist={(track) => {

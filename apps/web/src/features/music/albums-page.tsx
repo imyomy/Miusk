@@ -13,6 +13,7 @@ import {
 import { AlbumCard } from './catalog-cards'
 import { BrowseToolbar } from './browse-toolbar'
 import { PaginationBar } from './pagination-bar'
+import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
 
 export type AlbumSort = 'title' | 'artist' | 'year' | 'tracks' | 'recent'
@@ -47,7 +48,8 @@ interface AlbumsPageProps {
 
 export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
   const navigate = useNavigate({ from: '/albums/' })
-  const { favorites, isLoading: favoritesLoading } = useFavorites()
+  const favoritesQuery = useFavorites()
+  const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
   const scope: BrowseScope = search.scope ?? 'all'
   const sort: AlbumSort = search.sort ?? 'title'
@@ -135,8 +137,8 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
           updateSearch({ sort, order, page: undefined })
         }
         count={
-          scope === 'favorites' && favoritesLoading
-            ? '正在加载收藏…'
+          scope === 'favorites' && (favoritesLoading || isError)
+            ? (isError ? '' : '正在加载收藏…')
             : `${displayedTotal.toLocaleString('zh-CN')} 张专辑`
         }
         onClear={() => {
@@ -145,7 +147,9 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
         }}
       />
 
-      {scope === 'favorites' && favoritesLoading ? (
+      {scope === 'favorites' && isError ? (
+        <FavoritesError {...favoritesQuery} />
+      ) : scope === 'favorites' && favoritesLoading ? (
         <div className="rounded-[20px] bg-card py-16 text-center text-muted-foreground text-sm">
           正在加载收藏专辑…
         </div>
@@ -157,7 +161,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
                 <AlbumIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites'
+                {scope === 'favorites' && !searchInput.trim()
                   ? '暂无收藏专辑'
                   : hasFilters
                     ? '未找到匹配的专辑'

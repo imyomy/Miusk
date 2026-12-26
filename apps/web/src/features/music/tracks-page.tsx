@@ -28,6 +28,7 @@ import { BrowseToolbar } from './browse-toolbar'
 import { PaginationBar } from './pagination-bar'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { TrackTable } from './track-table'
+import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
 
 export type TrackSort =
@@ -75,7 +76,8 @@ export function TracksPage({
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
-  const { favorites, isLoading: favoritesLoading } = useFavorites()
+  const favoritesQuery = useFavorites()
+  const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
   const scope: BrowseScope = search.scope ?? 'all'
   const sort: TrackSort = search.sort ?? 'title'
@@ -213,8 +215,8 @@ export function TracksPage({
           updateSearch({ sort, order, page: undefined })
         }
         count={
-          scope === 'favorites' && favoritesLoading
-            ? '正在加载收藏…'
+          scope === 'favorites' && (favoritesLoading || isError)
+            ? (isError ? '' : '正在加载收藏…')
             : `${displayedTotal.toLocaleString('zh-CN')} 首曲目`
         }
         onClear={() => {
@@ -231,7 +233,7 @@ export function TracksPage({
           <Button
             aria-label="顺序播放全部"
             className="@max-sm:px-2.5"
-            disabled={!displayedTracks.length || !!loading}
+            disabled={!displayedTracks.length || !!loading || (scope === 'favorites' && isError)}
             loading={loading === 'ordered'}
             onClick={() => void playResults(false)}
           >
@@ -243,7 +245,7 @@ export function TracksPage({
             title="随机播放全部"
             variant="secondary"
             className="@max-md:size-10 @max-md:px-0"
-            disabled={!displayedTracks.length || !!loading}
+            disabled={!displayedTracks.length || !!loading || (scope === 'favorites' && isError)}
             loading={loading === 'shuffle'}
             onClick={() => void playResults(true)}
           >
@@ -253,7 +255,9 @@ export function TracksPage({
         </div>
       </BrowseToolbar>
 
-      {scope === 'favorites' && favoritesLoading ? (
+      {scope === 'favorites' && isError ? (
+        <FavoritesError {...favoritesQuery} />
+      ) : scope === 'favorites' && favoritesLoading ? (
         <div className="rounded-[20px] bg-card py-16 text-center text-muted-foreground text-sm">
           正在加载收藏曲目…
         </div>
@@ -265,7 +269,7 @@ export function TracksPage({
                 <TrackIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites'
+                {scope === 'favorites' && !searchInput.trim()
                   ? '暂无收藏曲目'
                   : hasFilters
                     ? '未找到匹配的曲目'

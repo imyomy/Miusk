@@ -160,6 +160,8 @@ export function useFavorites() {
     favorites,
     isLoading: query.isLoading,
     isError: query.isError,
+    error: query.error,
+    isFetching: query.isFetching,
     isFavorited,
     toggleFavorite,
     refetch: query.refetch,
