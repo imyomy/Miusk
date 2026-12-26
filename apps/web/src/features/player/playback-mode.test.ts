@@ -138,3 +138,15 @@ describe('resolvePrevIndex', () => {
     expect(result).toEqual({ index: 0, replayCurrent: false })
   })
 })
+
+test('explicit next tracks take priority over shuffle and repeat-one until consumed', () => {
+  const base = { queueLength: 5, currentIndex: 1, random: () => 0.9 }
+  for (const mode of ['shuffle', 'repeat-one'] as const) {
+    for (const reason of ['ended', 'manual'] as const) {
+      expect(resolveNextIndex({ ...base, mode, reason, queuedNext: 2 }))
+        .toEqual({ index: 2, replayCurrent: false })
+    }
+  }
+  expect(resolveNextIndex({ ...base, mode: 'shuffle', reason: 'manual', queuedNext: 0 })?.index).toBe(0)
+  expect(resolveNextIndex({ ...base, mode: 'repeat-one', reason: 'ended', queuedNext: 0 })?.index).toBe(1)
+})

@@ -69,6 +69,7 @@ export function resolveNextIndex(params: {
   queueLength: number
   currentIndex: number
   mode: PlayMode
+  queuedNext?: number
   reason: TransitionReason
   random?: () => number
 }): TrackTransitionResult | null {
@@ -76,6 +77,10 @@ export function resolveNextIndex(params: {
   if (queueLength <= 0) return null
 
   const safeCurrent = Math.min(Math.max(currentIndex, 0), queueLength - 1)
+
+  if ((params.queuedNext ?? 0) > 0 && safeCurrent + 1 < queueLength) {
+    return { index: safeCurrent + 1, replayCurrent: false }
+  }
 
   if (mode === 'repeat-one' && reason === 'ended') {
     return { index: safeCurrent, replayCurrent: true }

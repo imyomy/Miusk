@@ -357,6 +357,8 @@ export function PlayerProvider({
     })
   }, [persistCursorNow])
 
+  // "Play next" inserts a contiguous run after the current position.
+  const queuedNext = useRef(0)
   const catalogRequest = useRef<CatalogQueue | null>(null)
   useEffect(() => () => { catalogRequest.current = null }, [])
 
@@ -364,6 +366,7 @@ export function PlayerProvider({
     (tracks: TrackResponse[], startIndex = 0) => {
       if (tracks.length === 0) return
       catalogRequest.current = null
+      queuedNext.current = 0
       setPlayModeState(DEFAULT_PLAY_MODE)
       const safeIndex = Math.min(Math.max(startIndex, 0), tracks.length - 1)
       writer.claim()
@@ -444,6 +447,7 @@ export function PlayerProvider({
   )
 
   const enqueueNext = useCallback((track: TrackResponse) => {
+    if (queueRef.current.length) queuedNext.current++
     catalogRequest.current = null
     writer.claim()
     setQueue((prev) => {
@@ -534,9 +538,11 @@ export function PlayerProvider({
         queueLength: queue.length,
         currentIndex,
         mode: playMode,
+        queuedNext: queuedNext.current,
         reason,
       })
       if (!transition) return
+      if (queuedNext.current > 0) queuedNext.current--
       if (reason === 'manual') writer.claim()
       selectIndex(transition.index)
     },
@@ -583,6 +589,7 @@ export function PlayerProvider({
       persistCursorNow(0)
       return
     }
+    queuedNext.current = 0
     selectIndex(transition.index)
   }, [queue.length, currentIndex, playMode, persistCursorNow, selectIndex, writer])
 
@@ -645,6 +652,7 @@ export function PlayerProvider({
         togglePlay()
         return
       }
+      queuedNext.current = 0
       writer.claim()
       selectIndex(index)
     },
@@ -653,6 +661,7 @@ export function PlayerProvider({
 
   const clearQueue = useCallback(() => {
     catalogRequest.current = null
+    queuedNext.current = 0
     writer.clear()
     shouldAutoplayRef.current = false
     pendingRestoreRef.current = null
@@ -670,6 +679,9 @@ export function PlayerProvider({
       return
     }
     writer.claim()
+    if (queuedNext.current && index >= currentIndex && index <= currentIndex + queuedNext.current) {
+      queuedNext.current--
+    }
     const updated = queue.filter((_, i) => i !== index)
     if (index < currentIndex) {
       setCurrentIndex(currentIndex - 1)
@@ -923,6 +935,7 @@ export function PlayerProvider({
 
   const followTab = useCallback<Parameters<typeof usePlaybackTabs>[2]>((state) => {
     catalogRequest.current = null
+    queuedNext.current = 0
     shouldAutoplayRef.current = false
     pendingSeekRef.current = null
     const track = state?.queue[state.currentIndex]
