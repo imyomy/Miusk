@@ -72,7 +72,13 @@ export function TrackTable({
   const [editing, setEditing] = useState<TrackResponse | null>(null)
   const [selected, setSelected] = useState<string[] | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
-  const unique = [...new Map(tracks.map((t) => [t.id, t])).values()]
+  const byId = new Map<string, TrackResponse>()
+  const duplicates = new Set<string>()
+  for (const track of tracks) {
+    if (byId.has(track.id)) duplicates.add(track.id)
+    byId.set(track.id, track)
+  }
+  const unique = [...byId.values()]
   const selectedIds = new Set(selected)
   const chosen = unique.filter((t) => selectedIds.has(t.id))
   const canEdit = hasPermission(user, 'METADATA_EDIT')
@@ -84,20 +90,13 @@ export function TrackTable({
   }
   const activeQueue = queueTracks ?? tracks
 
-  const duplicates = new Set<string>()
-  const seen = new Set<string>()
-  for (const track of tracks) {
-    if (seen.has(track.id)) duplicates.add(track.id)
-    seen.add(track.id)
-  }
-
   const table = (
     <Table
       className="table-fixed"
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
-      <TableHeader className={selected ? 'hidden @lg:table-header-group' : undefined}>
+      <TableHeader className={selected ? 'collapse @lg:visible' : undefined}>
         <TableRow>
           <TableHead className="w-14">{mode === 'trackNumber' ? '#' : ''}</TableHead>
           <TableHead>
@@ -106,12 +105,13 @@ export function TrackTable({
               {canEdit && !selected && (
                 <Button
                   type="button"
+                  aria-label="批量编辑标签"
                   size="sm"
                   variant="secondary"
                   onClick={() => setSelected([])}
                 >
                   <EditNoteIcon aria-hidden="true" />
-                  批量编辑标签
+                  <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
                 </Button>
               )}
             </div>
@@ -143,7 +143,7 @@ export function TrackTable({
               className="group"
               key={`${track.id}-${index}`}
             >
-              <TableCell className="w-12 pe-0">
+              <TableCell className="w-14! pe-0">
                 {selected && canEdit ? (
                   <TableRowControls>
                     <Checkbox
@@ -326,7 +326,7 @@ export function TrackTable({
                             </MenuItem>
                             <MenuItem onClick={() => setSelected([track.id])}>
                               <EditNoteIcon aria-hidden="true" />
-                              批量编辑标签
+                              <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
                             </MenuItem>
                           </>
                         )}
@@ -374,7 +374,7 @@ export function TrackTable({
   return (
     <>
       {canEdit && selected && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-popover p-2">
+        <div className="sticky top-[calc(4.25rem+env(safe-area-inset-top,0px))] z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-popover p-2 shadow-sm">
           <Button
             type="button"
             size="sm"
@@ -410,9 +410,7 @@ export function TrackTable({
         <TrackTagDialog
           track={chosen[0]}
           selection={chosen}
-          onClose={() => {
-            setBatchOpen(false)
-          }}
+          onClose={() => setBatchOpen(false)}
           onSaved={() => setSelected(null)}
         />
       )}

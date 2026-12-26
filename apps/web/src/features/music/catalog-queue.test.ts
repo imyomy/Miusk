@@ -31,3 +31,16 @@ test('a superseded catalog request cannot start playback', async () => {
   }, () => false, () => { throw new Error('unexpected playback') })
   expect(result).toBeUndefined()
 })
+
+test('a visible row starts synchronously before loading the rest of the catalog', async () => {
+  let started = false
+  const loading = loadCatalogQueue({
+    total: tracks.length, start: 378, initial: tracks[378], shuffle: false,
+    async page(offset, limit) {
+      expect(limit).toBeLessThanOrEqual(200)
+      return tracks.slice(offset, offset + limit)
+    },
+  }, () => true, () => { started = true })
+  expect(started).toBe(true)
+  expect((await loading)?.tracks).toEqual(tracks)
+})

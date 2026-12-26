@@ -228,7 +228,7 @@ export function BrowseToolbar<T extends string>({
             {filters && <FilterDrawer filters={filters} />}
           </InputGroupAddon>
         </InputGroup>
-        <div className="flex shrink-0 flex-wrap items-center gap-1 @xl:flex-1">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 @3xl:grow @3xl:flex-nowrap">
           <Button
             aria-pressed={favorites}
             className="@max-xl:px-2.5 aria-pressed:bg-primary/10 aria-pressed:text-primary"

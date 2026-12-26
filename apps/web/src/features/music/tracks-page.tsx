@@ -74,7 +74,7 @@ export function TracksPage({
   const navigate = useNavigate({ from: '/tracks' })
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
   const { favorites, isLoading: favoritesLoading } = useFavorites()
 
   const scope: BrowseScope = search.scope ?? 'all'
@@ -146,22 +146,29 @@ export function TracksPage({
       playQueue(shuffle ? shuffleTracks(displayedTracks) : displayedTracks, index)
       return
     }
-    setLoading(true)
+    const start = shuffle ? Math.floor(Math.random() * total) : index
+    setLoading(shuffle ? 'shuffle' : 'ordered')
     try {
       await playCatalog({
         total,
-        start: shuffle ? Math.floor(Math.random() * total) : index,
+        start,
+        initial: tracks[start - (page - 1) * TRACKS_PAGE_SIZE],
         shuffle,
         page: async (offset, limit) => {
           const result = await queryTracks({
-            data: { q: search.q, libraryId: search.libraryId, genreId: search.genreId, sort, order, limit, offset },
+            data: {
+              q: search.q,
+              libraryId: search.libraryId,
+              genreId: search.genreId,
+              sort, order, limit, offset,
+            },
           })
           if (!result.ok) throw new Error(formatLibraryError(result.error))
           return result.data.items
         },
       })
     } finally {
-      setLoading(false)
+      setLoading(null)
     }
   }
 
@@ -224,7 +231,8 @@ export function TracksPage({
           <Button
             aria-label="顺序播放全部"
             className="@max-sm:px-2.5"
-            disabled={!displayedTracks.length || loading}
+            disabled={!displayedTracks.length || !!loading}
+            loading={loading === 'ordered'}
             onClick={() => void playResults(false)}
           >
             <PlayIcon aria-hidden="true" />
@@ -235,7 +243,8 @@ export function TracksPage({
             title="随机播放全部"
             variant="secondary"
             className="@max-md:size-10 @max-md:px-0"
-            disabled={!displayedTracks.length || loading}
+            disabled={!displayedTracks.length || !!loading}
+            loading={loading === 'shuffle'}
             onClick={() => void playResults(true)}
           >
             <ShuffleIcon aria-hidden="true" />
