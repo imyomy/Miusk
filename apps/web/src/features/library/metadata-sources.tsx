@@ -1,0 +1,90 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useServerFn } from '@tanstack/react-start'
+import { formatLibraryError, type ProviderSettings } from '@miusk/shared'
+import { PageSection } from '@/components/layout/page-section'
+import { SegmentedList, SegmentedListItem, SegmentedListSwitchItem } from '@/components/ui/segmented-list'
+import { ConnectedButtonGroup, ConnectedButtonGroupItem } from '@/components/ui/button-group'
+import { toastManager } from '@/components/ui/toast'
+import { configureProvidersFn, listProvidersFn } from '@/server/scrape.functions'
+
+export function MetadataSources() {
+  const list = useServerFn(listProvidersFn)
+  const save = useServerFn(configureProvidersFn)
+  const client = useQueryClient()
+  const [pending, setPending] = useState(false)
+  const query = useQuery({
+    queryKey: ['metadata-sources'],
+    queryFn: async () => {
+      const result = await list({ data: { manage: true } })
+      if (!result.ok) throw Error(formatLibraryError(result.error))
+      return result.data
+    },
+  })
+  async function update(settings: ProviderSettings) {
+    setPending(true)
+    try {
+      const result = await save({ data: settings })
+      if (!result.ok) throw Error(formatLibraryError(result.error))
+      client.setQueryData(['metadata-sources'], result.data)
+      toastManager.add({ type: 'success', title: '在线来源已更新' })
+    } catch (e) {
+      toastManager.add({ type: 'error', title: '更新失败', description: (e as Error).message })
+    } finally {
+      setPending(false)
+    }
+  }
+  if (!query.data) return <p>{query.error?.message ?? '正在读取在线来源…'}</p>
+  const {
+    sources,
+    settings: { enabledIds, defaultId },
+  } = query.data
+  return (
+    <PageSection
+      title="在线元数据"
+      description="手动匹配时，默认来源会预选未锁定的标签。封面和歌词需单独选择。"
+    >
+      <SegmentedList>
+        {sources.map((source) => (
+          <SegmentedListSwitchItem
+            key={source.id}
+            title={source.name}
+            checked={enabledIds.includes(source.id)}
+            disabled={pending}
+            onCheckedChange={(enabled) =>
+              void update({
+                enabledIds: enabled
+                  ? [...enabledIds, source.id]
+                  : enabledIds.filter((id) => id !== source.id),
+                defaultId: !enabled && defaultId === source.id ? null : defaultId,
+              })
+            }
+          />
+        ))}
+        {!!enabledIds.length && (
+          <SegmentedListItem
+            title="默认来源"
+            trailing={
+              <ConnectedButtonGroup<string>
+                size="sm"
+                aria-label="默认来源"
+                disabled={pending}
+                value={defaultId ?? 'none'}
+                onValueChange={(id) => void update({ enabledIds, defaultId: id === 'none' ? null : id })}
+              >
+                <ConnectedButtonGroupItem value="none">不预选</ConnectedButtonGroupItem>
+                {sources
+                  .filter((s) => enabledIds.includes(s.id))
+                  .map((s) => (
+                    <ConnectedButtonGroupItem key={s.id} value={s.id}>
+                      {s.name}
+                    </ConnectedButtonGroupItem>
+                  ))}
+              </ConnectedButtonGroup>
+            }
+          />
+        )}
+      </SegmentedList>
+    </PageSection>
+  )
+}

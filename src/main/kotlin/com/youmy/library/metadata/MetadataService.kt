@@ -104,6 +104,49 @@ class MetadataService(internal val db: DatabaseManager) {
         persist(row, state, MetadataPatch(state.revision, JsonObject(allowed)), policy)
     }
 
+    // An explicit user confirmation has the same lock and restore semantics as a manual edit.
+    internal fun previewOnline(id: String, revision: Long, fields: JsonObject, lyrics: String?): JsonObject {
+        val row = load(id)
+        val state = snapshot(row)
+        checkRevision(state.revision == revision)
+        val changes = JsonObject(fields.filter { (k, v) -> state.values[k] != v })
+        val values = if (changes.isEmpty()) state.values else
+            state.edit(MetadataPatch(revision, changes), MetadataState(row)).first
+        return buildJsonObject {
+            values.forEach { (k, v) -> if (v != state.values[k]) put(k, v) }
+            if (lyrics != null && lyrics != lyricVariants(id).firstOrNull()?.get(LyricsTable.content)) put("lyrics", true)
+        }
+    }
+
+    internal fun JdbcTransaction.applyOnline(
+        id: String, revision: Long, fields: JsonObject, lyrics: String?, expected: JsonObject, actor: UserPrincipal,
+    ): TrackMetadata {
+        val delta = previewOnline(id, revision, fields, lyrics)
+        checkRevision(delta == expected && delta.isNotEmpty())
+        val patch = JsonObject(fields.filterKeys { it in delta })
+        val sqlite = this@MetadataService.db.isSqlite
+        if ("lyrics" in delta) {
+            replaceLyrics(id, lyrics!!, false, sqlite)
+            TracksTable.update({ TracksTable.id eq id }) {
+                it[hasLyrics] = true
+                if (patch.isEmpty()) {
+                    it[metadataRevision] = revision + 1
+                    it[updatedAt] = System.currentTimeMillis()
+                }
+            }
+        }
+        val row = load(id)
+        if (patch.isNotEmpty()) {
+            persist(row, snapshot(row), MetadataPatch(revision, patch))
+            if (patch.keys.any { it in relationFields && it != "artworkId" }) refreshCatalogAggregates(sqlite)
+        } else {
+            val status = row.writebackState().status
+            TracksTable.update({ TracksTable.id eq id }) { it[writebackStatus] = status.name }
+        }
+        audit(actor, "ONLINE_METADATA_APPLIED", "$id fields=" + delta.keys.joinToString())
+        return snapshot(load(id))
+    }
+
     private fun JdbcTransaction.persist(
         row: ResultRow, state: TrackMetadata, patch: MetadataPatch, policy: ScrapingPolicy? = null,
     ): TrackMetadata {

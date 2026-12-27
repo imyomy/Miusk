@@ -383,6 +383,11 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   SCAN_NOT_RUNNING: '当前没有正在进行的扫描任务',
   SCAN_JOB_NOT_FOUND: '未找到指定的扫描任务',
   METADATA_VERSION_CONFLICT: '元数据已更新，请重新加载后再保存',
+  SCRAPE_EXPIRED: '结果已失效，请重新搜索',
+  PROVIDER_FAILED: '音乐源暂时不可用，请重试',
+  PROVIDER_DENIED: '音乐源拒绝了本次访问',
+  PROVIDER_TIMEOUT: '音乐源响应超时，请重试',
+  PROVIDER_LIMITED: '音乐源限制了请求频率，请稍后再试',
   TAG_FILE_CHANGED: '音频文件已变动，请重新扫描曲库后再写回',
   TAG_READ_ONLY: '只能写回已启用、可写的本地曲库',
   TAG_SCAN_ACTIVE: '曲库正在扫描，请在完成后再写回',
@@ -517,4 +522,40 @@ export interface TrackMedia {
   revision: number
   artworkId?: string | null
   albumRevisions: Record<string, number>
+}
+
+export interface MetadataProvider {
+  id: string
+  name: string
+  capabilities: string[]
+}
+
+export interface ProviderSettings {
+  enabledIds: string[]
+  defaultId: string | null
+}
+
+export interface MetadataProviders {
+  sources: MetadataProvider[]
+  settings: ProviderSettings
+}
+
+export interface TrackMatch {
+  candidateId: string
+  tags: MetadataValues
+  durationMs: number | null
+}
+
+export interface ResolvedMatch {
+  resultId: string
+  tags: MetadataValues
+  cover: boolean
+  sameCover: boolean
+  lyrics: string | null
+  warnings: string[]
+}
+
+export interface MatchPreview {
+  previewId: string
+  changes: MetadataValues & { lyrics?: boolean }
 }

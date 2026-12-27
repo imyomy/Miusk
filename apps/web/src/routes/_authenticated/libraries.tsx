@@ -56,6 +56,7 @@ export const Route = createFileRoute('/_authenticated/libraries')({
       artistSplitConfig,
       canScan,
       canAdmin,
+      canManageProviders: hasPermission(context.user, 'PLUGINS_MANAGE'),
     }
   },
   component: LibrariesRouteComponent,
@@ -69,6 +70,7 @@ function LibrariesRouteComponent() {
     <LibrariesPage
       artistSplitConfig={data.artistSplitConfig}
       canAdmin={data.canAdmin}
+      canManageProviders={data.canManageProviders}
       canScan={data.canScan}
       initialActiveScans={data.initialActiveScans}
       jobId={jobId}

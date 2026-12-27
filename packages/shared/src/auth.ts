@@ -232,6 +232,8 @@ const AUDIT_EVENT_LABELS: Record<string, string> = {
   LYRICS_RESTORED: '恢复原歌词',
   LYRICS_UPDATED: '编辑歌词',
   SCRAPING_POLICY_UPDATED: '修改全局刮削策略',
+  METADATA_PROVIDERS_UPDATED: "修改在线元数据来源",
+  ONLINE_METADATA_APPLIED: "应用在线元数据",
   REGISTER: '用户注册',
   LOGIN_SUCCESS: '登录',
   LOGIN_FAILED: '登录',

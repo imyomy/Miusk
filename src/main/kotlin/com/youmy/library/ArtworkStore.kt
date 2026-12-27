@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.io.IOException
 import java.nio.file.Files
@@ -75,6 +76,14 @@ class ArtworkStore(
                 }
                 newId
             }
+        }
+    }
+
+    internal suspend fun matches(id: String, bytes: ByteArray): Boolean {
+        val hash = sha256Hex(bytes)
+        return db.dbRead {
+            ArtworksTable.select(ArtworksTable.contentHash).where { ArtworksTable.id eq id }
+                .singleOrNull()?.get(ArtworksTable.contentHash) == hash
         }
     }
 

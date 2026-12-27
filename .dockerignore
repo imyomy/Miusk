@@ -9,7 +9,8 @@ out
 logs
 volumes
 apps
-packages
+packages/*
+!packages/metadata-plugins/
 node_modules
 package.json
 bun.lock

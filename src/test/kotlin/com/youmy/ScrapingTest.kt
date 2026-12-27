@@ -1,0 +1,137 @@
+package com.youmy
+
+import com.youmy.auth.*
+import com.youmy.common.*
+import com.youmy.config.AppConfig
+import com.youmy.db.DatabaseFactory
+import com.youmy.library.*
+import com.youmy.library.metadata.*
+import com.youmy.library.scraping.*
+import io.ktor.server.config.MapApplicationConfig
+import io.ktor.client.call.body
+import io.ktor.client.request.*
+import io.ktor.http.*
+import kotlinx.serialization.json.*
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import javax.imageio.ImageIO
+import kotlin.test.*
+
+class ScrapingTest {
+    private class FixtureProvider(val name: String) : MetadataProvider {
+        override val manifest = Manifest(name, name, 1, "1", setOf("track", "lyrics", "cover"), emptySet())
+        override suspend fun search(query: Query) = listOf(Candidate("42", buildJsonObject {
+            put("title", name)
+            put("albumTitle", "Test album")
+            put("releaseDate", "2023-07-02")
+            put("trackNumber", 0)
+            put("artworkId", "forged")
+        }))
+        override suspend fun resolve(song: Candidate) = Details(buildJsonObject {
+            put("artists", JsonArray(listOf(JsonPrimitive("Taylor"), JsonPrimitive("Taylor"))))
+        }, "fixture")
+        override suspend fun lyrics(song: Candidate) = "[00:01.00]Test $name"
+        override suspend fun cover(url: String) = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(5, 5, BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+    }
+
+    @Test fun mixedSelection() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single().id
+        val file = music.resolve("one.wav")
+        val bytes = Files.readAllBytes(file)
+        val config = AppConfig.from(MapApplicationConfig("miusk.paths.dataDir" to music.parent.resolve("data").toString()))
+        DatabaseFactory.init(config, *AllLibraryTables).use { db ->
+            val meta = MetadataService(db)
+            val service = ScrapingService(meta, ArtworkStore(db, music.parent.resolve("cache").toString()),
+                listOf(FixtureProvider("a"), FixtureProvider("b")))
+            val actor = UserPrincipal("1", "admin", UserRole.ADMIN, UserRole.ADMIN.permissions, "session")
+            val owner = Owner(actor.userId, track, meta.get(track).revision)
+            suspend fun fetch(source: String, who: Owner = owner): String {
+                val match = service.search(who, Search(source, "test", who.revision)).single()
+                assertFalse("trackNumber" in match.tags || "artworkId" in match.tags)
+                assertFailsWith<ConflictException> { service.resolve(who.copy(user = "2"), match.candidateId) }
+                return service.resolve(who, match.candidateId).resultId
+            }
+            val a = fetch("a")
+            val b = fetch("b")
+            val picks = Selection(owner.revision, mapOf("title" to a, "albumTitle" to b, "artists" to a,
+                "releaseDate" to a, "lyrics" to b, "artworkId" to a))
+            val plan = service.preview(owner, picks)
+            assertEquals(2023, plan.changes.number("year"))
+            assertEquals(owner.revision, meta.get(track).revision)
+            val saved = service.apply(owner, plan.previewId, actor)
+            assertEquals(owner.revision + 1, saved.revision)
+            assertEquals("a", saved.values.text("title"))
+            assertEquals("First song", saved.fileValues.text("title"))
+            assertEquals(1, saved.values["artists"]!!.jsonArray.size)
+            assertTrue(saved.lockedFields.containsAll(listOf("title", "year", "albumTitle", "artworkId")))
+            assertTrue(meta.media(track).lyrics.endsWith("Test b"))
+            assertTrue("lyrics" in meta.media(track).pendingTags)
+            assertFailsWith<ConflictException> { service.apply(owner, plan.previewId, actor) }
+            scan(TriggerScanRequest(ScanType.FULL))
+            assertEquals(saved.values, meta.get(track).values)
+            assertTrue(meta.media(track).lyrics.endsWith("Test b"))
+            assertContentEquals(bytes, Files.readAllBytes(file))
+
+            val current = owner.copy(revision = meta.get(track).revision)
+            val next = fetch("a", current)
+            val onlyLyrics = service.preview(current, Selection(current.revision, mapOf("lyrics" to next)))
+            val changed = service.apply(current, onlyLyrics.previewId, actor)
+            assertEquals(current.revision + 1, changed.revision)
+            assertTrue(meta.media(track).lyrics.endsWith("Test a"))
+            val last = current.copy(revision = changed.revision)
+            val b2 = fetch("b", last)
+            val stale = service.preview(last, Selection(last.revision, mapOf("lyrics" to b2)))
+            val before = meta.get(track)
+            val failure = service.preview(last, Selection(last.revision, mapOf("title" to b2, "lyrics" to b2)))
+            execute("DROP TABLE library_search_fts")
+            assertFails { service.apply(last, failure.previewId, actor) }
+            assertEquals(before, meta.get(track))
+            assertTrue(meta.media(track).lyrics.endsWith("Test a"))
+            service.configure(ProviderSettings(setOf("b"), "b"), actor)
+            assertFailsWith<ConflictException> { service.apply(last, stale.previewId, actor) }
+            assertEquals(last.revision, meta.get(track).revision)
+        }
+    }
+
+    @Test fun protectedSettingsAndQueries() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single().id
+        val listener = client.post("/api/v1/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(RegisterRequest("listener", "StrongPass123!"))
+        }.body<AuthResponse>()
+        suspend fun configure(value: ProviderSettings, bearer: String) = client.put("/api/v1/libraries/settings/metadata-providers") {
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            contentType(ContentType.Application.Json)
+            setBody(value)
+        }
+        val settings = ProviderSettings(setOf("qq"), "qq")
+        assertEquals(HttpStatusCode.Forbidden, configure(settings, listener.accessToken).status)
+        assertEquals(HttpStatusCode.BadRequest, configure(settings.copy(defaultId = "netease"), token).status)
+        assertEquals(HttpStatusCode.OK, configure(settings, token).status)
+        assertEquals("qq", get<Providers>("metadata/providers").sources.single().id)
+        suspend fun query(bearer: String) = client.post("/api/v1/tracks/$track/scrape/search") {
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            contentType(ContentType.Application.Json)
+            setBody(Search("netease", "test", 0))
+        }
+        assertEquals(HttpStatusCode.Forbidden, query(listener.accessToken).status)
+        assertEquals(HttpStatusCode.Conflict, query(token).status)
+    }
+
+    @Test fun cacheExpiryAndLimits() {
+        var time = 0L
+        val cache = ScrapeCache { time }
+        val owner = Owner("1", "track", 0)
+        val key = cache.put(owner, "a", 20_000_000)
+        assertFailsWith<ConflictException> { cache.get(owner.copy(track = "other"), key) }
+        val key2 = cache.put(owner, "b", 20_000_000)
+        assertFailsWith<ConflictException> { cache.get(owner, key) }
+        time += 600_000
+        assertFailsWith<ConflictException> { cache.get(owner, key2) }
+    }
+}

@@ -50,9 +50,22 @@ dependencies {
     implementation(libs.sqlite.jdbc)
     implementation(libs.hikaricp)
     implementation(libs.bcrypt)
+    implementation(libs.rhino)
+    implementation(libs.okhttp)
     implementation(libs.logback.classic)
 
     testImplementation(kotlin("test"))
     testImplementation(ktorLibs.server.testHost)
     testImplementation(ktorLibs.client.contentNegotiation)
+}
+
+val buildMetadataPlugins = tasks.register<Exec>("buildMetadataPlugins") {
+    val output = layout.buildDirectory.dir("generated/metadata-plugins")
+    inputs.dir("packages/metadata-plugins")
+    outputs.dir(output)
+    commandLine("bun", "packages/metadata-plugins/build.ts", output.get().asFile.absolutePath)
+}
+
+tasks.processResources {
+    from(buildMetadataPlugins) { into("metadata-plugins") }
 }

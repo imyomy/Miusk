@@ -55,6 +55,7 @@ import { getTrackDetailFn } from '@/server/catalog.functions'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { MediaDialog, type MediaSelection } from './media-dialog'
+import { MatchDialog } from './match-dialog'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 
@@ -80,7 +81,7 @@ export function TrackDetailDrawer({
   const fetchDetail = useServerFn(getTrackDetailFn)
   const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
   const canEdit = hasPermission(user, 'METADATA_EDIT')
-  const [editor, setEditor] = useState<'tags' | MediaSelection['mode'] | null>(null)
+  const [editor, setEditor] = useState<'tags' | 'match' | MediaSelection['mode'] | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
   const [selectedLyricsId, setSelectedLyricsId] = useState<string | null>(null)
 
@@ -271,9 +272,12 @@ export function TrackDetailDrawer({
                   <div className="flex items-center justify-between gap-2 ps-1">
                     <h3 className="font-medium text-muted-foreground text-xs">基础标签</h3>
                     {canEdit && (
-                      <Button variant="ghost" size="xs" onClick={() => setEditor('tags')}>
-                        编辑标签
-                      </Button>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="xs" onClick={() => setEditor('match')}>在线匹配</Button>
+                        <Button variant="ghost" size="xs" onClick={() => setEditor('tags')}>
+                          编辑标签
+                        </Button>
+                      </div>
                     )}
                   </div>
                   <SegmentedList className="[overflow-wrap:anywhere] [&>li>div:has(>div+div)]:grid [&>li>div:has(>div+div)]:grid-cols-[max-content_minmax(0,1fr)] [&>li>div>div:first-child]:min-w-0 [&>li>div>div+div]:justify-end [&>li>div>div+div]:text-end">
@@ -663,7 +667,7 @@ export function TrackDetailDrawer({
         </DrawerPopup>
       </Drawer>
       {canEdit && track && editor && (
-        editor === 'tags'
+        editor === 'match' ? <MatchDialog key={track.id} track={track} close={() => setEditor(null)} /> : editor === 'tags'
           ? <TrackTagDialog track={track} onClose={() => setEditor(null)} />
           : <MediaDialog mode={editor} track={track} close={() => setEditor(null)} />
       )}

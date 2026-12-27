@@ -95,6 +95,15 @@ internal suspend fun ArtworkStore.upload(encoded: String): String = withContext(
     } catch (_: IllegalArgumentException) {
         invalid("Invalid image")
     }
+    checkedCover(bytes).save(this@upload)
+}
+
+internal class CheckedCover(val bytes: ByteArray, val mime: String, val width: Int, val height: Int) {
+    suspend fun save(store: ArtworkStore) =
+        store.store(bytes, mime, width, height, ArtworkSourceType.MANUAL) ?: invalid("Invalid cover")
+}
+
+internal fun checkedCover(bytes: ByteArray): CheckedCover {
     val mime = ArtworkStore.detectMimeFromBytes(bytes)
     if (bytes.size > 8 * 1024 * 1024 || mime !in setOf("image/jpeg", "image/png")) invalid("Invalid cover")
     val dimensions = try {
@@ -114,7 +123,7 @@ internal suspend fun ArtworkStore.upload(encoded: String): String = withContext(
     } catch (_: java.io.IOException) {
         invalid("Invalid image")
     }
-    store(bytes, mime!!, dimensions.first, dimensions.second, ArtworkSourceType.MANUAL) ?: invalid("Invalid cover")
+    return CheckedCover(bytes, mime!!, dimensions.first, dimensions.second)
 }
 
 internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: ArtworkStore, actor: UserPrincipal): TrackMedia {
@@ -155,45 +164,54 @@ internal data class LyricsEdit(val revision: Long, val content: String = "", val
 
 private val timedLyrics = Regex("""(?m)^[ \t]*[\[<]\d{1,3}:\d{2}(?:[.:]\d+)?[\]>]""")
 
-internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, actor: UserPrincipal): TrackMedia {
-    val text = edit.content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
-    if (edit.restore && text.isNotEmpty()) invalid("Cannot restore and replace lyrics")
-    if ((!edit.restore && text.isBlank()) || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
+internal fun LyricsEdit.checkedText(): String {
+    val text = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+    if (restore && text.isNotEmpty()) invalid("Cannot restore and replace lyrics")
+    if ((!restore && text.isBlank()) || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
+    return text
+}
+
+internal fun JdbcTransaction.replaceLyrics(id: String, text: String, restore: Boolean, sqlite: Boolean) {
     val synced = timedLyrics.containsMatchIn(text)
+    val original = if (restore) lyricVariants(id).originalLyrics() ?: invalid("No source lyrics") else null
+    LyricsTable.update({ LyricsTable.trackId eq id }) { it[isPrimary] = false }
+    val now = System.currentTimeMillis()
+    if (original != null) {
+        // Keep the manual version as an alternate while scans manage the primary again.
+        LyricsTable.update({ LyricsTable.id eq original[LyricsTable.id] }) { it[isPrimary] = true }
+    } else {
+        LyricsTable.deleteWhere {
+            (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
+        }
+        LyricsTable.insert {
+            it[LyricsTable.id] = java.util.UUID.randomUUID().toString()
+            it[trackId] = id
+            it[content] = text
+            it[format] = if (synced) "LRC" else "PLAIN"
+            it[isSynced] = synced
+            it[sourceType] = LyricsSourceType.MANUAL.name
+            it[isPrimary] = true
+            it[updatedAt] = now
+        }
+    }
+    if (sqlite) {
+        val conn = connection.connection as java.sql.Connection
+        conn.clearLyrics(listOf(id))
+        conn.syncLyrics(listOf(id))
+    }
+}
+
+internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, actor: UserPrincipal): TrackMedia {
+    val text = edit.checkedText()
     db.dbWrite {
         val row = load(id)
         checkRevision(row[TracksTable.metadataRevision] == edit.revision)
-        val original = if (edit.restore) lyricVariants(id).originalLyrics() ?: invalid("No source lyrics") else null
-        LyricsTable.update({ LyricsTable.trackId eq id }) { it[isPrimary] = false }
-        val now = System.currentTimeMillis()
-        if (original != null) {
-            // Keep the manual version as an alternate while scans manage the primary again.
-            LyricsTable.update({ LyricsTable.id eq original[LyricsTable.id] }) { it[isPrimary] = true }
-        } else {
-            LyricsTable.deleteWhere {
-                (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
-            }
-            LyricsTable.insert {
-                it[LyricsTable.id] = java.util.UUID.randomUUID().toString()
-                it[trackId] = id
-                it[content] = text
-                it[format] = if (synced) "LRC" else "PLAIN"
-                it[isSynced] = synced
-                it[sourceType] = LyricsSourceType.MANUAL.name
-                it[isPrimary] = true
-                it[updatedAt] = now
-            }
-        }
+        replaceLyrics(id, text, edit.restore, this@saveLyrics.db.isSqlite)
         TracksTable.update({ TracksTable.id eq id }) {
             it[hasLyrics] = true
             it[writebackStatus] = row.writebackState(variants = lyricVariants(id)).status.name
             it[metadataRevision] = edit.revision + 1
-            it[updatedAt] = now
-        }
-        if (this@saveLyrics.db.isSqlite) {
-            val conn = connection.connection as java.sql.Connection
-            conn.clearLyrics(listOf(id))
-            conn.syncLyrics(listOf(id))
+            it[updatedAt] = System.currentTimeMillis()
         }
         audit(actor, if (edit.restore) "LYRICS_RESTORED" else "LYRICS_UPDATED", id)
     }

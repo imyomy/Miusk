@@ -30,6 +30,7 @@ import { Route as AuthenticatedPlaylistsPlaylistIdRouteImport } from './routes/_
 import { Route as ApiArtworksIdRouteImport } from './routes/api/artworks.$id'
 import { Route as ApiAvatarsIdRouteImport } from './routes/api/avatars.$id'
 import { Route as ApiScansEventsRouteImport } from './routes/api/scans.events'
+import { Route as ApiMatchCoverTrackKeyRouteImport } from './routes/api/match-cover.$track.$key'
 import { Route as ApiTracksIdStreamRouteImport } from './routes/api/tracks.$id.stream'
 
 const IndexRoute = IndexRouteImport.update({
@@ -142,6 +143,11 @@ const ApiScansEventsRoute = ApiScansEventsRouteImport.update({
   path: '/api/scans/events',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMatchCoverTrackKeyRoute = ApiMatchCoverTrackKeyRouteImport.update({
+  id: '/api/match-cover/$track/$key',
+  path: '/api/match-cover/$track/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTracksIdStreamRoute = ApiTracksIdStreamRouteImport.update({
   id: '/api/tracks/$id/stream',
   path: '/api/tracks/$id/stream',
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/albums/': typeof AuthenticatedAlbumsIndexRoute
   '/artists/': typeof AuthenticatedArtistsIndexRoute
   '/playlists/': typeof AuthenticatedPlaylistsIndexRoute
+  '/api/match-cover/$track/$key': typeof ApiMatchCoverTrackKeyRoute
   '/api/tracks/$id/stream': typeof ApiTracksIdStreamRoute
 }
 export interface FileRoutesByTo {
@@ -192,6 +199,7 @@ export interface FileRoutesByTo {
   '/albums': typeof AuthenticatedAlbumsIndexRoute
   '/artists': typeof AuthenticatedArtistsIndexRoute
   '/playlists': typeof AuthenticatedPlaylistsIndexRoute
+  '/api/match-cover/$track/$key': typeof ApiMatchCoverTrackKeyRoute
   '/api/tracks/$id/stream': typeof ApiTracksIdStreamRoute
 }
 export interface FileRoutesById {
@@ -217,6 +225,7 @@ export interface FileRoutesById {
   '/_authenticated/albums/': typeof AuthenticatedAlbumsIndexRoute
   '/_authenticated/artists/': typeof AuthenticatedArtistsIndexRoute
   '/_authenticated/playlists/': typeof AuthenticatedPlaylistsIndexRoute
+  '/api/match-cover/$track/$key': typeof ApiMatchCoverTrackKeyRoute
   '/api/tracks/$id/stream': typeof ApiTracksIdStreamRoute
 }
 export interface FileRouteTypes {
@@ -242,6 +251,7 @@ export interface FileRouteTypes {
     | '/albums/'
     | '/artists/'
     | '/playlists/'
+    | '/api/match-cover/$track/$key'
     | '/api/tracks/$id/stream'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -265,6 +275,7 @@ export interface FileRouteTypes {
     | '/albums'
     | '/artists'
     | '/playlists'
+    | '/api/match-cover/$track/$key'
     | '/api/tracks/$id/stream'
   id:
     | '__root__'
@@ -289,6 +300,7 @@ export interface FileRouteTypes {
     | '/_authenticated/albums/'
     | '/_authenticated/artists/'
     | '/_authenticated/playlists/'
+    | '/api/match-cover/$track/$key'
     | '/api/tracks/$id/stream'
   fileRoutesById: FileRoutesById
 }
@@ -302,6 +314,7 @@ export interface RootRouteChildren {
   ApiArtworksIdRoute: typeof ApiArtworksIdRoute
   ApiAvatarsIdRoute: typeof ApiAvatarsIdRoute
   ApiScansEventsRoute: typeof ApiScansEventsRoute
+  ApiMatchCoverTrackKeyRoute: typeof ApiMatchCoverTrackKeyRoute
   ApiTracksIdStreamRoute: typeof ApiTracksIdStreamRoute
 }
 
@@ -454,6 +467,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiScansEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/match-cover/$track/$key': {
+      id: '/api/match-cover/$track/$key'
+      path: '/api/match-cover/$track/$key'
+      fullPath: '/api/match-cover/$track/$key'
+      preLoaderRoute: typeof ApiMatchCoverTrackKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/tracks/$id/stream': {
       id: '/api/tracks/$id/stream'
       path: '/api/tracks/$id/stream'
@@ -508,6 +528,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiArtworksIdRoute: ApiArtworksIdRoute,
   ApiAvatarsIdRoute: ApiAvatarsIdRoute,
   ApiScansEventsRoute: ApiScansEventsRoute,
+  ApiMatchCoverTrackKeyRoute: ApiMatchCoverTrackKeyRoute,
   ApiTracksIdStreamRoute: ApiTracksIdStreamRoute,
 }
 export const routeTree = rootRouteImport

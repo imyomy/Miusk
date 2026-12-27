@@ -15,6 +15,7 @@ import {
 import { toastManager } from '@/components/ui/toast'
 import { formatClientError } from '@/lib/format'
 import { cancelScanFn } from '@/server/library.functions'
+import { MetadataSources } from './metadata-sources'
 import { ActiveScansPanel } from './active-scans-panel'
 import { LibrarySourcesSection } from './library-sources-section'
 import { ScanJobsSection } from './scan-jobs-section'
@@ -30,6 +31,7 @@ interface LibrariesPageProps {
   artistSplitConfig: ArtistSplitConfig | null
   canScan: boolean
   canAdmin: boolean
+  canManageProviders: boolean
   tab?: LibrariesTab
   jobId?: string
 }
@@ -41,6 +43,7 @@ export function LibrariesPage({
   artistSplitConfig,
   canScan,
   canAdmin,
+  canManageProviders,
   tab,
   jobId,
 }: LibrariesPageProps) {
@@ -179,6 +182,8 @@ export function LibrariesPage({
           onStopScan={handleStopScan}
         />
       )}
+
+      {activeTab === 'sources' && canManageProviders && <MetadataSources />}
 
       {activeTab === 'scans' && canScan && (
         <ScanJobsSection
