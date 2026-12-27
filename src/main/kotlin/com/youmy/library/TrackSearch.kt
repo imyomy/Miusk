@@ -82,13 +82,18 @@ private fun MutableList<Any>.predicate(term: SearchTerm): String {
     }
 }
 
-internal fun Connection.searchTracks(terms: List<SearchTerm>, limit: Int): List<SearchHit> {
+internal fun Connection.searchTracks(terms: List<SearchTerm>, limit: Int, offset: Int): List<SearchHit> {
     val args = mutableListOf<Any>()
     val q = terms.filter { it.field == null }.joinToString(" ") { it.value }.lowercase()
     val rank = if (q.isEmpty()) "t.title" else {
         args.add(q)
+        val titleTerms = terms.filter { it.field == null }.map { it.value.lowercase() }
+        val titleMatch = if (titleTerms.size > 1) {
+            args.addAll(titleTerms)
+            titleTerms.joinToString(" OR ", "WHEN ", " THEN 2") { "lower(t.title)=?" }
+        } else ""
         """CASE WHEN lower(t.title)=?1 THEN 0 WHEN instr(lower(t.title),?1)=1 THEN 1
-            WHEN instr(lower(t.title),?1)>0 THEN 2 WHEN instr(lower(t.display_artist),?1)>0 THEN 3
+            WHEN instr(lower(t.title),?1)>0 THEN 2 $titleMatch WHEN instr(lower(t.display_artist),?1)>0 THEN 3
             WHEN instr(lower(a.title),?1)>0 OR instr(lower(t.display_album_artist),?1)>0 THEN 4
             WHEN instr(lower(f.search_text),?1)>0 THEN 5 ELSE 6 END"""
     }
@@ -101,7 +106,7 @@ internal fun Connection.searchTracks(terms: List<SearchTerm>, limit: Int): List<
             LEFT JOIN albums a ON a.id=t.album_id
             JOIN library_search_fts f ON f.rowid=d.doc_id
             WHERE d.entity_type='TRACK' AND t.missing_since IS NULL AND $where
-            ORDER BY priority, t.title, t.id LIMIT ?
+            ORDER BY priority, t.title, t.id LIMIT ? OFFSET ?
         )
         SELECT t.id, t.title, t.display_artist, t.display_album_artist, t.grouping, t.disc_subtitle,
             t.sort_title, t.comment, t.custom_fields, t.bpm, t.codec, t.container_format, hits.album, l.id AS lyric_id, l.lang, l.content,
@@ -114,6 +119,7 @@ internal fun Connection.searchTracks(terms: List<SearchTerm>, limit: Int): List<
     return prepareStatement(sql).use { stmt ->
         args.forEachIndexed { i, arg -> stmt.setObject(i + 1, arg) }
         stmt.setInt(args.size + 1, limit)
+        stmt.setInt(args.size + 2, offset)
         stmt.executeQuery().use { rows ->
             buildList {
                 while (rows.next()) {
@@ -152,7 +158,15 @@ private fun ResultSet.searchMetadata(terms: List<SearchTerm>, lyrics: List<Strin
     Json.parseToJsonElement(getString("custom_fields")).jsonObject.forEach { (name, values) ->
         if (values is JsonArray) values.forEach { match("custom.$name", it.jsonPrimitive.content) }
     }
-    val lyric = getString("lyric_id")?.let { lyricMatch(it, getString("lang"), getString("content"), lyrics) }
+    val lyric = getString("lyric_id")?.let { id ->
+        // A song title often appears as the first timed line. Prefer the part of
+        // a mixed query that actually required a lyrics match.
+        val visible = listOfNotNull(getString("title"), getString("display_artist"), getString("album"))
+        val keys = if (lyrics.size > 1 && terms.none { it.field == "lyrics" }) {
+            lyrics.filterNot { key -> visible.any { lyricKey(it).contains(key) } }.ifEmpty { lyrics }
+        } else lyrics
+        lyricMatch(id, getString("lang"), getString("content"), keys)
+    }
     // Prefer explicit fields in query order when only two explanations fit.
     val visible = matches.sortedBy { match ->
         terms.indexOfFirst { it.field.equals(match.field, true) }.takeIf { it >= 0 } ?: terms.size

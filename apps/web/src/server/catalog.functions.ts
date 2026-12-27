@@ -70,6 +70,7 @@ const queryTracksSchema = z
   .optional()
 
 const searchCatalogSchema = z.object({
+  offset: z.number().int().min(0).optional(),
   q: z.string(),
   type: z.enum(['TRACK', 'ALBUM', 'ARTIST']).optional(),
   limit: z.number().int().min(1).max(100).optional(),
@@ -204,6 +205,7 @@ export const searchCatalogFn = createServerFn({ method: 'GET' })
       const params = new URLSearchParams()
       params.set('q', data.q.trim())
       appendParam(params, 'type', data.type)
+      appendParam(params, 'offset', data.offset)
       appendParam(params, 'limit', data.limit)
       return authenticatedKtorFetch<SearchResponse>(`/api/v1/search?${params.toString()}`)
     }),

@@ -298,3 +298,23 @@ test('field completion preserves previous filters and quotes multiword values', 
   expect(playbackStart(1000)).toBe(0)
   expect(formatTrackSubtitle(makeTrack(), '十一月的萧邦')).toBe('周杰伦 · 十一月的萧邦 · 2005')
 })
+
+test('more tracks exposes later lyric hits without adding the action or lookahead to playback', () => {
+  const tracks = Array.from({ length: 7 }, (_, i) => makeTrack({ id: String(i) }))
+  const params = {
+    normalizedQuery: '今天',
+    staticGroups: [],
+    catalogResult: { query: '今天', tracks, albums: [], artists: [] },
+  }
+  const initial = buildCommandPaletteGroups(params)[0].items
+  expect(initial.at(-1)?.kind).toBe('more')
+  const first = initial[0]
+  if (first.kind !== 'track') throw new Error('expected a track')
+  expect(first.queue).toEqual(tracks.slice(0, 6))
+  const expanded = buildCommandPaletteGroups({ ...params, trackLimit: 30 })[0].items
+  expect(expanded).toHaveLength(7)
+  const last = expanded[6]
+  if (last.kind !== 'track') throw new Error('expected the last lyric hit')
+  expect(last.queueIndex).toBe(6)
+  expect(last.queue).toEqual(tracks)
+})

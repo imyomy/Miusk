@@ -512,6 +512,9 @@ class LibraryRoutesTest {
         repeat(2) {
             val result = get<SearchResponse>("search?q=Winter")
             assertEquals(listOf("Winter", "First song"), result.tracks.map { it.title })
+            val next = get<SearchResponse>("search?q=Winter&type=TRACK&limit=1&offset=1")
+            assertEquals("First song", next.tracks.single().title)
+            assertEquals(5000L, next.trackMetadata.getValue(next.tracks.single().id).lyricsMatch?.startTimeMs)
             assertEquals(1000L, result.trackMetadata.getValue(result.tracks.first().id).lyricsMatch?.startTimeMs)
             assertEquals(HttpStatusCode.OK, client.post("/api/v1/library/search/rebuild") {
                 header(HttpHeaders.Authorization, "Bearer $token")

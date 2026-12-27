@@ -200,7 +200,8 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                     null
                 }
                 val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 30
-                call.respond(HttpStatusCode.OK, libraryService.search(query, entityType, limit))
+                val offset = call.request.queryParameters["offset"]?.toIntOrNull() ?: 0
+                call.respond(HttpStatusCode.OK, libraryService.search(query, entityType, limit, offset))
             }
 
             /**

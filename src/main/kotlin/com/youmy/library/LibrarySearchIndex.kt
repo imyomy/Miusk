@@ -13,8 +13,8 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.sql.Types
 
 interface LibrarySearchIndex {
-    suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int): List<SearchHit> =
-        search(query, type, limit)
+    suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int, offset: Int = 0): List<SearchHit> =
+        search(query, type, limit + offset).drop(offset)
     suspend fun suggestions(field: String, limit: Int): List<String> = emptyList()
     suspend fun initSchema()
     suspend fun rebuild()
@@ -129,11 +129,16 @@ class SqliteFts5SearchIndex(
     override suspend fun initSchema() {
         db.dbWrite {
             val conn = connection.connection as java.sql.Connection
-            val upgraded = conn.queryLong("SELECT COUNT(*) FROM sqlite_master WHERE name='library_lyrics_fts'") == 0L
+            // Legacy trigram rows store unseparated text. Re-inserting documents alone
+            // cannot change the tokenizer of an existing FTS5 virtual table.
+            val lyricsCurrent = conn.queryLong("""
+                SELECT count(*) FROM sqlite_master WHERE name='library_lyrics_fts'
+                AND instr(lower(sql), 'tokenize=''ascii''') > 0
+            """) == 1L
             createIndexTables()
             val docCount = conn.queryLong("SELECT COUNT(*) FROM library_search_docs")
             val ftsCount = conn.queryLong("SELECT COUNT(*) FROM library_search_fts")
-            if (upgraded || (docCount == 0L && ftsCount > 0L)) {
+            if (!lyricsCurrent || docCount != ftsCount) {
                 rebuildInTransaction()
             }
         }
@@ -145,7 +150,6 @@ class SqliteFts5SearchIndex(
         }
 
     private fun JdbcTransaction.createIndexTables() {
-        exec("CREATE VIRTUAL TABLE IF NOT EXISTS library_lyrics_fts USING fts5(body, tokenize='ascii')")
         exec(
             """
             CREATE TABLE IF NOT EXISTS library_search_docs (
@@ -172,7 +176,8 @@ class SqliteFts5SearchIndex(
 
     private fun JdbcTransaction.rebuildInTransaction() {
         exec("DELETE FROM library_search_fts")
-        exec("DELETE FROM library_lyrics_fts")
+        exec("DROP TABLE IF EXISTS library_lyrics_fts")
+        exec("CREATE VIRTUAL TABLE library_lyrics_fts USING fts5(body, tokenize='ascii')")
         exec("DELETE FROM library_search_docs")
         for (type in SearchEntityType.entries) syncSearchIndex(type)
     }
@@ -200,11 +205,11 @@ class SqliteFts5SearchIndex(
         }
     }
 
-    override suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int): List<SearchHit> {
+    override suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int, offset: Int): List<SearchHit> {
         if (type != null && type != SearchEntityType.TRACK) return search(query, type, limit)
         val terms = parseSearchTerms(sanitizeSearchQuery(query))
         if (terms.isEmpty()) return emptyList()
-        val tracks = db.dbRead { (connection.connection as java.sql.Connection).searchTracks(terms, limit) }
+        val tracks = db.dbRead { (connection.connection as java.sql.Connection).searchTracks(terms, limit, offset) }
         if (type != null || terms.any { it.field != null }) return tracks
         val plain = terms.joinToString(" ") { it.value }
         val albums = search(plain, SearchEntityType.ALBUM, limit)

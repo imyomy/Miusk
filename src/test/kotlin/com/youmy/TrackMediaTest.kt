@@ -1,6 +1,9 @@
 package com.youmy
 
+import com.youmy.config.AppConfig
+import com.youmy.db.DatabaseFactory
 import com.youmy.library.*
+import io.ktor.server.config.MapApplicationConfig
 import com.youmy.library.metadata.*
 import io.ktor.client.call.body
 import io.ktor.client.request.*
@@ -62,6 +65,31 @@ class TrackMediaTest {
         assertEquals(3, com.youmy.tagger.MiuskTagger.read(file).tags.pictures.single().width)
         embed(save(path, CoverEdit(single.revision + 1, remove = true)).body())
         assertTrue(com.youmy.tagger.MiuskTagger.read(file).tags.pictures.isEmpty())
+    }
+
+    @Test
+    fun legacyTrigramLyricsMigrateOnStartupAndManualRebuild() = withLibrary {
+        Files.write(music.resolve("one.wav"), buildTestWav("逃亡", "ヨルシカ", "Album", "2020", "Pop"))
+        Files.writeString(music.resolve("one.lrc"), "[00:00]逃亡 - ヨルシカ\n[00:12]今天")
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val cfg = AppConfig.from(MapApplicationConfig("miusk.paths.dataDir" to music.parent.resolve("data").toString()))
+        DatabaseFactory.init(cfg, *AllLibraryTables).use { db ->
+            val index = SqliteFts5SearchIndex(db)
+            for (startup in listOf(true, false)) {
+                execute("DROP TABLE library_lyrics_fts")
+                execute("CREATE VIRTUAL TABLE library_lyrics_fts USING fts5(body, tokenize='trigram')")
+                execute("INSERT INTO library_lyrics_fts(rowid,body) SELECT doc_id,'今天' FROM library_search_docs WHERE entity_id='${track.id}'")
+                assertTrue(get<SearchResponse>("search?q=今天").tracks.isEmpty())
+                if (startup) index.initSchema() else index.rebuild()
+                index.initSchema()
+                for (q in listOf("今天", "歌词:今天", "逃亡+今天")) {
+                    val result = get<SearchResponse>("search?q=$q")
+                    assertEquals(track.id, result.tracks.single().id)
+                    assertEquals(12000L, result.trackMetadata.getValue(track.id).lyricsMatch?.startTimeMs)
+                }
+            }
+        }
     }
 
     @Test

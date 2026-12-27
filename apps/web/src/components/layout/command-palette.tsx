@@ -48,6 +48,7 @@ import { searchCatalogFn } from '@/server/catalog.functions'
 import {
   COMMAND_SEARCH_DEBOUNCE_MS,
   COMMAND_SEARCH_REQUEST_LIMIT,
+  COMMAND_SEARCH_SECTION_LIMIT,
   INITIAL_CATALOG_SEARCH_STATE,
   buildCommandPaletteGroups,
   completions,
@@ -404,14 +405,53 @@ export function CommandPalette({
       normalizedQuery,
       staticGroups,
       catalogResult: searchView.data,
+      trackLimit: searchState.trackLimit,
+      more: searchState.more,
     })
-  }, [normalizedQuery, staticGroups, searchView.data, fieldMenu])
+  }, [normalizedQuery, staticGroups, searchView.data, fieldMenu, searchState.trackLimit, searchState.more])
 
   const highlighted = groups.flatMap(group => group.items).find(item => item.id === highlightedId)
   const timedTrack = highlighted?.kind === 'track' && highlighted.metadata?.lyricsMatch?.startTimeMs != null
     ? highlighted : null
 
+  const loadMoreTracks = async () => {
+    const current = searchView.data
+    if (!current || searchState.more === 'loading') return
+    const offset = searchState.trackLimit ?? COMMAND_SEARCH_SECTION_LIMIT
+    const seq = ++requestSeqRef.current
+    setSearchState({ ...searchState, more: 'loading' })
+    try {
+      // One extra result tells us whether to keep the next-page action.
+      const result = await searchCatalogRef.current({
+        data: { q: normalizedQuery, type: 'TRACK', offset, limit: COMMAND_SEARCH_REQUEST_LIMIT + 1 },
+      })
+      if (requestSeqRef.current !== seq) return
+      if (!result.ok) {
+        setSearchState({ ...searchState, more: 'failed' })
+        return
+      }
+      const page = result.data
+      const tracks = current.tracks.slice(0, offset).concat(page.tracks)
+      setSearchState({
+        ...searchState,
+        more: undefined,
+        trackLimit: offset + COMMAND_SEARCH_REQUEST_LIMIT,
+        data: {
+          ...current,
+          tracks,
+          trackMetadata: { ...current.trackMetadata, ...page.trackMetadata },
+        },
+      })
+    } catch {
+      if (requestSeqRef.current === seq) setSearchState({ ...searchState, more: 'failed' })
+    }
+  }
+
   const handleSelect = (item: CommandPaletteItem, seek = false) => {
+    if (item.kind === 'more') {
+      void loadMoreTracks()
+      return
+    }
     if (item.kind === 'completion') {
       setQuery(item.value)
       return
@@ -513,6 +553,13 @@ export function CommandPalette({
                       <CommandGroupLabel>{group.value}</CommandGroupLabel>
                       <CommandCollection>
                         {(item: CommandPaletteItem) => {
+                          if (item.kind === 'more') {
+                            return (
+                              <CommandItem key={item.id} value={item} onClick={() => handleSelect(item)}>
+                                <span className="ms-12 text-sm">{item.label}</span>
+                              </CommandItem>
+                            )
+                          }
                           if (item.kind === 'completion') {
                             return (
                               <CommandItem key={item.id} value={item} onClick={() => handleSelect(item)}>

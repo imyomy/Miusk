@@ -85,6 +85,7 @@ export function playbackStart(startMs?: number | null) {
 }
 
 export type CommandPaletteItem =
+  | { kind: 'more'; id: string; label: string }
   | SearchCompletion
   | CommandActionItem
   | CommandTrackItem
@@ -100,6 +101,8 @@ export interface CommandPaletteGroup {
 export type CatalogSearchStatus = 'idle' | 'loading' | 'success' | 'error'
 
 export interface CatalogSearchState {
+  trackLimit?: number
+  more?: 'loading' | 'failed'
   status: CatalogSearchStatus
   query: string
   data: SearchResponse | null
@@ -160,11 +163,12 @@ export function formatArtistSubtitle(artist: ArtistResponse): string {
 export function buildCatalogResultGroups(
   result: SearchResponse | null,
   sectionLimit = COMMAND_SEARCH_SECTION_LIMIT,
+  trackLimit = sectionLimit,
 ): CommandPaletteGroup[] {
   if (!result) return []
 
   const groups: CommandPaletteGroup[] = []
-  const tracks = result.tracks.slice(0, sectionLimit)
+  const tracks = result.tracks.slice(0, trackLimit)
   const albums = result.albums.slice(0, sectionLimit)
   const artists = result.artists.slice(0, sectionLimit)
 
@@ -222,12 +226,21 @@ export function buildCommandPaletteGroups(params: {
   staticGroups: CommandPaletteGroup[]
   catalogResult: SearchResponse | null
   sectionLimit?: number
+  trackLimit?: number
+  more?: CatalogSearchState['more']
 }): CommandPaletteGroup[] {
   const { normalizedQuery, staticGroups, catalogResult, sectionLimit } = params
   if (!normalizedQuery) {
     return staticGroups
   }
-  const catalogGroups = buildCatalogResultGroups(catalogResult, sectionLimit)
+  const catalogGroups = buildCatalogResultGroups(catalogResult, sectionLimit, params.trackLimit)
+  const tracks = catalogGroups.find(group => group.id === 'catalog-tracks')
+  if (tracks && catalogResult && tracks.items.length < catalogResult.tracks.length) {
+    tracks.items.push({
+      kind: 'more', id: 'more-tracks',
+      label: params.more === 'loading' ? '正在加载…' : params.more === 'failed' ? '加载失败，重试' : '更多曲目',
+    })
+  }
   if (catalogGroups.length === 0) {
     return staticGroups
   }

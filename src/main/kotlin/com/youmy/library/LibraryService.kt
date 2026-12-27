@@ -319,7 +319,7 @@ class LibraryService(
 
     suspend fun rebuildSearchIndex() = searchIndex.rebuild()
 
-    suspend fun search(query: String, entityType: SearchEntityType?, limit: Int): SearchResponse {
+    suspend fun search(query: String, entityType: SearchEntityType?, limit: Int, offset: Int = 0): SearchResponse {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return SearchResponse(query = "", artists = emptyList(), albums = emptyList(), tracks = emptyList())
@@ -329,7 +329,8 @@ class LibraryService(
             val field = trimmed.dropLast(1).substringAfterLast(' ').lowercase()
             return SearchResponse(trimmed, emptyList(), emptyList(), emptyList(), suggestions = searchIndex.suggestions(field, safeLimit))
         }
-        val hits = searchIndex.catalogSearch(trimmed, entityType, safeLimit)
+        val trackOffset = if (entityType == SearchEntityType.TRACK) offset.coerceIn(0, Int.MAX_VALUE - safeLimit) else 0
+        val hits = searchIndex.catalogSearch(trimmed, entityType, safeLimit, trackOffset)
         val artistIds = hits.filter { it.entityType == SearchEntityType.ARTIST }.map { it.entityId }.distinct()
         val albumIds = hits.filter { it.entityType == SearchEntityType.ALBUM }.map { it.entityId }.distinct()
         val trackIds = hits.filter { it.entityType == SearchEntityType.TRACK }.map { it.entityId }.distinct()
