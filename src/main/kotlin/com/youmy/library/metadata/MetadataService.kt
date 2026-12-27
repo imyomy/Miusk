@@ -129,6 +129,9 @@ class MetadataService(internal val db: DatabaseManager) {
         if (album != null && listOf("discNumber", "discTotal", "trackNumber", "artworkId").any { state.values[it] != values[it] }) {
             refreshAlbumOrder(album)
         }
+        if (listOf("artworkId", "year", "discNumber", "trackNumber", "sortTitle").any { state.values[it] != values[it] }) {
+            refreshArtistArtworkForTracks(listOf(id))
+        }
         if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
         return snapshot(load(id))
     }

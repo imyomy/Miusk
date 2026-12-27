@@ -35,6 +35,7 @@ object ArtistsTable : Table("artists") {
     val normalizedName = varchar("normalized_name", 255).uniqueIndex()
     val sortName = varchar("sort_name", 255)
     val artworkId = varchar("artwork_id", 36).nullable()
+    val customArtwork = bool("custom_artwork").default(false)
     val biography = text("biography").nullable()
     val musicbrainzId = varchar("musicbrainz_id", 64).nullable().index()
     val albumCount = integer("album_count").default(0)

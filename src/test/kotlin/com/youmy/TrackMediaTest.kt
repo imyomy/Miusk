@@ -23,15 +23,23 @@ class TrackMediaTest {
             setBody(value)
         }
 
+    private suspend inline fun <reified T> LibraryFixture.avatar(artistId: String, value: T) =
+        client.put("/api/v1/artists/$artistId/avatar") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(value)
+        }
+
+    private fun png(size: Int) = ByteArrayOutputStream().also {
+        ImageIO.write(BufferedImage(size, size, BufferedImage.TYPE_INT_RGB), "png", it)
+    }.let { Base64.getEncoder().encodeToString(it.toByteArray()) }
+
     @Test
     fun albumCovers() = withLibrary {
         Files.copy(music.resolve("one.wav"), music.resolve("two.wav"))
         scan()
         val track = get<TrackPageResponse>("tracks").items.first()
         val path = "${track.id}/cover"
-        fun png(size: Int) = ByteArrayOutputStream().also {
-            ImageIO.write(BufferedImage(size, size, BufferedImage.TYPE_INT_RGB), "png", it)
-        }.let { Base64.getEncoder().encodeToString(it.toByteArray()) }
         val initial = get<TrackMedia>("tracks/${track.id}/media")
         assertEquals(2, initial.albumRevisions.size)
         assertEquals(HttpStatusCode.BadRequest, save(path, CoverEdit(0, image = "bad")).status)
@@ -134,5 +142,57 @@ class TrackMediaTest {
         assertEquals(text, variants.single { it.isPrimary }.content)
         assertTrue(variants.first().isSynced)
         assertEquals(text, get<TrackMedia>("tracks/$id/media").lyrics)
+    }
+
+    @Test
+    fun artistAvatarDefaultsToFirstSongCoverAndSupportsUploadSelectionAndReset() = withLibrary {
+        Files.delete(music.resolve("one.wav"))
+        fun addAlbum(dir: String, title: String, year: String, artist: String, coverSize: Int) {
+            val folder = Files.createDirectories(music.resolve(dir))
+            Files.write(folder.resolve("01.wav"), buildTestWav(title, artist, title, year, "Pop"))
+            Files.write(folder.resolve("cover.png"), Base64.getDecoder().decode(png(coverSize)))
+        }
+        addAlbum("first", "Song A", "2022", "Artist One", 16)
+        addAlbum("second", "Song B", "2020", "Artist One", 32)
+        addAlbum("other", "Song C", "2021", "Artist Two", 48)
+        scan()
+
+        suspend fun artist(name: String) = get<ArtistPageResponse>("artists?limit=100").items.single { it.name == name }
+        suspend fun track(title: String) = get<TrackPageResponse>("tracks?limit=100").items.single { it.title == title }
+
+        val first = track("Song A")
+        val second = track("Song B")
+        val initial = artist("Artist One")
+        assertEquals(assertNotNull(first.artworkId), initial.artworkId)
+        assertFalse(initial.customArtwork)
+        assertEquals(
+            listOf(ArtistAvatarCover(first.artworkId, "Song A"), ArtistAvatarCover(assertNotNull(second.artworkId), "Song B")),
+            get<List<ArtistAvatarCover>>("artists/${initial.id}/avatar/covers"),
+        )
+
+        val uploaded = avatar(initial.id, ArtistAvatarEdit(image = png(24)))
+        assertEquals(HttpStatusCode.OK, uploaded.status)
+        val custom = uploaded.body<ArtistResponse>()
+        assertNotNull(custom.artworkId)
+        assertNotEquals(first.artworkId, custom.artworkId)
+        assertTrue(custom.customArtwork)
+        scan(TriggerScanRequest(ScanType.FULL))
+        assertEquals(custom.artworkId, artist("Artist One").artworkId)
+        assertTrue(artist("Artist One").customArtwork)
+
+        val selected = avatar(initial.id, ArtistAvatarEdit(artworkId = second.artworkId)).body<ArtistResponse>()
+        assertEquals(second.artworkId, selected.artworkId)
+        assertTrue(selected.customArtwork)
+        assertEquals(HttpStatusCode.BadRequest, avatar(initial.id, ArtistAvatarEdit(artworkId = track("Song C").artworkId)).status)
+        assertEquals(HttpStatusCode.BadRequest, avatar(initial.id, ArtistAvatarEdit(image = "bad")).status)
+        assertEquals(HttpStatusCode.BadRequest, avatar(initial.id, ArtistAvatarEdit()).status)
+
+        val reset = avatar(initial.id, ArtistAvatarEdit(reset = true)).body<ArtistResponse>()
+        assertEquals(first.artworkId, reset.artworkId)
+        assertFalse(reset.customArtwork)
+
+        val media = get<TrackMedia>("tracks/${first.id}/media")
+        val replacement = save("${first.id}/cover", CoverEdit(media.revision, image = png(64))).body<TrackMedia>()
+        assertEquals(replacement.artworkId, artist("Artist One").artworkId)
     }
 }

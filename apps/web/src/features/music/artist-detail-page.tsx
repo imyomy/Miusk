@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import type {
-  ArtistDetailResponse,
-  TrackResponse,
-  UserProfileResponse,
-} from '@miusk/shared'
+import EditIcon from '~icons/material-symbols/edit-rounded'
+import { hasPermission, type ArtistDetailResponse, type TrackResponse, type UserProfileResponse } from '@miusk/shared'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { getUserInitials } from '@/lib/format'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
+import { ArtistAvatarDialog } from './artist-avatar-dialog'
 import { ArtworkImage } from './artwork'
 import { AlbumCard } from './catalog-cards'
 import { FavoriteButton } from './favorite-button'
@@ -21,7 +20,9 @@ interface ArtistDetailPageProps {
 export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
   const { artist, albums, tracks } = detail
   const selection = useTrackSelection(artist.id)
+  const canEdit = hasPermission(user, 'METADATA_EDIT')
 
+  const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [playlistTrack, setPlaylistTrack] = useState<TrackResponse | null>(null)
@@ -41,13 +42,29 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
     <div className="flex flex-col gap-8">
       {/* 艺术家头部 */}
       <section className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[24px] bg-card p-4 lg:flex lg:items-end lg:gap-6 lg:p-6">
-        <ArtworkImage
-          artworkId={artist.artworkId}
-          fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
-          className="size-20 font-medium text-2xl sm:size-28 lg:size-44 lg:text-5xl"
-          kind="artist"
-          shape="circle"
-        />
+        <div className="relative shrink-0">
+          <ArtworkImage
+            artworkId={artist.artworkId}
+            fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
+            className="size-20 font-medium text-2xl sm:size-28 lg:size-44 lg:text-5xl"
+            kind="artist"
+            shape="circle"
+          />
+          {canEdit && (
+            <Tooltip>
+              <TooltipTrigger
+                aria-label="更换艺术家头像"
+                className="absolute inset-0 flex cursor-pointer items-end justify-end rounded-full outline-none hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setAvatarDialogOpen(true)}
+              >
+                <span className="m-1 grid size-7 place-items-center rounded-full bg-black/65 text-white sm:m-1.5 lg:size-9">
+                  <EditIcon aria-hidden="true" className="size-4" />
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup>更换头像</TooltipPopup>
+            </Tooltip>
+          )}
+        </div>
 
         <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-4">
           <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
@@ -66,7 +83,6 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
 
           <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
             {!!tracks.length && <PlayButtons tracks={tracks} />}
-            {!!tracks.length && <SelectTracksButton selection={selection} />}
             <FavoriteButton
               entityId={artist.id}
               entityType="ARTIST"
@@ -77,6 +93,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
               size="default"
               variant="secondary"
             />
+            {!!tracks.length && <SelectTracksButton selection={selection} />}
           </div>
         </div>
       </section>
@@ -116,6 +133,14 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             tracks={tracks}
           />
         </section>
+      )}
+
+      {canEdit && (
+        <ArtistAvatarDialog
+          artist={artist}
+          onOpenChange={setAvatarDialogOpen}
+          open={avatarDialogOpen}
+        />
       )}
 
       <TrackDetailDrawer

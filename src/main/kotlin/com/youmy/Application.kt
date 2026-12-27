@@ -101,6 +101,7 @@ fun Application.module() {
             scanJobRepository.recoverInterruptedJobs()
             searchIndex.initSchema()
             libraryRepository.ensureDefaultLocalLibrary(appConfig.paths.musicDir)
+            libraryCatalogRepository.refreshDefaultArtistArtwork()
         }
     } catch (t: Throwable) {
         runCatching { scannerEngine.close() }

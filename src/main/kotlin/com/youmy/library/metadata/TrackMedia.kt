@@ -54,7 +54,7 @@ internal fun checkRevision(matches: Boolean) {
     if (!matches) throw ConflictException("Metadata changed", "METADATA_VERSION_CONFLICT")
 }
 
-private suspend fun ArtworkStore.upload(encoded: String): String = withContext(Dispatchers.IO) {
+internal suspend fun ArtworkStore.upload(encoded: String): String = withContext(Dispatchers.IO) {
     if (encoded.length > 11_184_812) invalid("Cover too large")
     val bytes = try {
         Base64.getDecoder().decode(encoded)
@@ -110,6 +110,7 @@ internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: A
             }
         }
         row[TracksTable.albumId]?.let { refreshAlbumOrder(it) }
+        refreshArtistArtworkForTracks(targets.keys)
         audit(actor, "COVER_UPDATED", "$id cover=$cover tracks=${targets.size}")
     }
     return media(id)

@@ -286,12 +286,24 @@ export interface ArtistResponse {
   sortName: string
   artworkId?: string | null
   artworkUrl?: string | null
+  customArtwork?: boolean
   biography?: string | null
   musicbrainzId?: string | null
   albumCount: number
   trackCount: number
   createdAt: number
   updatedAt: number
+}
+
+export interface ArtistAvatarEdit {
+  image?: string
+  artworkId?: string
+  reset?: boolean
+}
+
+export interface ArtistAvatarCover {
+  artworkId: string
+  trackTitle: string
 }
 
 export interface TrackDetailResponse {
@@ -379,6 +391,7 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   TRACK_FILE_MISSING: '音频文件不存在或已离线',
   ALBUM_NOT_FOUND: '未找到目标专辑',
   ARTIST_NOT_FOUND: '未找到目标艺术家',
+  ARTIST_AVATAR_COVER_INVALID: '此封面已不属于该艺术家的歌曲，请重新选择',
   ARTWORK_NOT_FOUND: '未找到目标封面图片',
   PLAYLIST_NOT_FOUND: '未找到目标歌单',
   PLAYLIST_FORBIDDEN: '无权访问或修改该歌单',

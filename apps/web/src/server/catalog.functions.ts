@@ -3,8 +3,10 @@ import { z } from 'zod'
 import type {
   AlbumDetailResponse,
   AlbumPageResponse,
+  ArtistAvatarCover,
   ArtistDetailResponse,
   ArtistPageResponse,
+  ArtistResponse,
   GenreListResponse,
   GenreResponse,
   LyricsListResponse,
@@ -272,6 +274,26 @@ export const saveCoverFn = createServerFn({ method: 'POST' })
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
     runAuthed(() => authenticatedKtorFetch<TrackMedia>(
       `/api/v1/tracks/${encodeURIComponent(id)}/cover`, { method: 'PUT', body },
+    )),
+  )
+
+export const listArtistAvatarCoversFn = createServerFn({ method: 'GET' })
+  .validator((input: unknown) => idSchema.parse(input))
+  .handler(async ({ data }): Promise<ApiResult<ArtistAvatarCover[]>> =>
+    runAuthed(() => authenticatedKtorFetch<ArtistAvatarCover[]>(
+      `/api/v1/artists/${encodeURIComponent(data.id)}/avatar/covers`,
+    )),
+  )
+
+export const saveArtistAvatarFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => idSchema.extend({
+    image: z.string().max(11184812).optional(),
+    artworkId: z.string().min(1).max(36).optional(),
+    reset: z.boolean().optional(),
+  }).parse(input))
+  .handler(async ({ data: { id, ...body } }): Promise<ApiResult<ArtistResponse>> =>
+    runAuthed(() => authenticatedKtorFetch<ArtistResponse>(
+      `/api/v1/artists/${encodeURIComponent(id)}/avatar`, { method: 'PUT', body },
     )),
   )
 

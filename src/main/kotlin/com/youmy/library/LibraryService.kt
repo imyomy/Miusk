@@ -93,7 +93,10 @@ class LibraryService(
         val normalizedRoot = if (request.sourceType == LibrarySourceType.LOCAL_FS) {
             val normalized = parsePathSafe(rawRoot, "Invalid library root path").toAbsolutePath().normalize().toString()
             if (libraryRepository.existsByLocalRootUri(normalized)) {
-                throw ConflictException("A local library with path '$normalized' already exists", "LIBRARY_PATH_CONFLICT")
+                throw ConflictException(
+                    "A local library with path '$normalized' already exists",
+                    "LIBRARY_PATH_CONFLICT"
+                )
             }
             normalized
         } else {
@@ -127,7 +130,10 @@ class LibraryService(
             if (existing.sourceType == LibrarySourceType.LOCAL_FS) {
                 val normalized = parsePathSafe(raw, "Invalid library root path").toAbsolutePath().normalize().toString()
                 if (libraryRepository.existsByLocalRootUri(normalized, excludeId = libraryId)) {
-                    throw ConflictException("A local library with path '$normalized' already exists", "LIBRARY_PATH_CONFLICT")
+                    throw ConflictException(
+                        "A local library with path '$normalized' already exists",
+                        "LIBRARY_PATH_CONFLICT"
+                    )
                 }
                 normalized
             } else {
@@ -169,7 +175,8 @@ class LibraryService(
             ?: throw NotFoundApiException("Library not found", "LIBRARY_NOT_FOUND")
         val target = request.targetSubPath?.trim()?.takeIf { it.isNotEmpty() }
         if (request.scanType == ScanType.TARGET_PATH) {
-            val parsedTarget = target?.let { parsePathSafe(it, "TARGET_PATH requires a valid relative path inside the library") }
+            val parsedTarget =
+                target?.let { parsePathSafe(it, "TARGET_PATH requires a valid relative path inside the library") }
             if (parsedTarget == null || parsedTarget.isAbsolute || parsedTarget.normalize().startsWith("..")) {
                 throw ValidationException("TARGET_PATH requires a relative path inside the library")
             }
@@ -327,7 +334,13 @@ class LibraryService(
         val safeLimit = limit.coerceIn(1, 100)
         if (entityType == null && (trimmed.endsWith(':') || trimmed.endsWith('：'))) {
             val field = trimmed.dropLast(1).substringAfterLast(' ').lowercase()
-            return SearchResponse(trimmed, emptyList(), emptyList(), emptyList(), suggestions = searchIndex.suggestions(field, safeLimit))
+            return SearchResponse(
+                trimmed,
+                emptyList(),
+                emptyList(),
+                emptyList(),
+                suggestions = searchIndex.suggestions(field, safeLimit)
+            )
         }
         val trackOffset = if (entityType == SearchEntityType.TRACK) offset.coerceIn(0, Int.MAX_VALUE - safeLimit) else 0
         val hits = searchIndex.catalogSearch(trimmed, entityType, safeLimit, trackOffset)
@@ -351,7 +364,10 @@ class LibraryService(
             throw NotFoundApiException("Track audio file is marked missing", "TRACK_FILE_MISSING")
         }
         if (track.storageType != StorageType.LOCAL) {
-            throw NotFoundApiException("Remote audio streaming is not yet implemented for this track", "TRACK_FILE_MISSING")
+            throw NotFoundApiException(
+                "Remote audio streaming is not yet implemented for this track",
+                "TRACK_FILE_MISSING"
+            )
         }
         val library = libraryRepository.findById(track.libraryId)
             ?: throw NotFoundApiException("Library not found", "LIBRARY_NOT_FOUND")

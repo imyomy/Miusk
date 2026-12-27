@@ -43,6 +43,7 @@ interface LibraryCatalogRepository {
     suspend fun markTracksMissing(trackIds: List<String>, nowMs: Long = System.currentTimeMillis())
     suspend fun purgeExpiredMissingTracks(libraryId: String, cutoffMs: Long): List<String>
     suspend fun refreshAggregates()
+    suspend fun refreshDefaultArtistArtwork()
 
     suspend fun getTrackById(id: String): TrackRecord?
     suspend fun getAlbumById(id: String): AlbumRecord?
@@ -371,6 +372,12 @@ class ExposedLibraryCatalogRepository(
         db.dbWrite { refreshCatalogAggregates(usesFts) }
     }
 
+    override suspend fun refreshDefaultArtistArtwork() {
+        db.dbWrite {
+            exec("UPDATE artists SET artwork_id = $DEFAULT_ARTIST_ARTWORK_SQL WHERE NOT custom_artwork AND artwork_id IS NULL")
+        }
+    }
+
 
     override suspend fun getTrackById(id: String): TrackRecord? = db.dbRead {
         TracksTable.selectAll().where { TracksTable.id eq id }.firstOrNull()?.toTrack()
@@ -611,7 +618,13 @@ class ExposedLibraryCatalogRepository(
             .where { TrackArtistsTable.artistId eq artistId }
         TracksTable.selectAll()
             .where { (TracksTable.id inSubQuery trackIdsSubQuery) and TracksTable.missingSince.isNull() }
-            .orderBy(TracksTable.year to SortOrder.DESC, TracksTable.discNumber to SortOrder.ASC, TracksTable.trackNumber to SortOrder.ASC, TracksTable.sortTitle to SortOrder.ASC)
+            .orderBy(
+                TracksTable.year to SortOrder.DESC,
+                TracksTable.discNumber to SortOrder.ASC,
+                TracksTable.trackNumber to SortOrder.ASC,
+                TracksTable.sortTitle to SortOrder.ASC,
+                TracksTable.id to SortOrder.ASC,
+            )
             .limit(limit.coerceIn(1, 500))
             .offset(offset.coerceAtLeast(0L))
             .map { it.toTrack() }
@@ -1152,19 +1165,46 @@ class ExposedLibraryCatalogRepository(
         albumCount = this[GenresTable.albumCount],
     )
 
-    private fun ResultRow.toArtist(): ArtistRecord = ArtistRecord(
-        id = this[ArtistsTable.id],
-        name = this[ArtistsTable.name],
-        normalizedName = this[ArtistsTable.normalizedName],
-        sortName = this[ArtistsTable.sortName],
-        artworkId = this[ArtistsTable.artworkId],
-        biography = this[ArtistsTable.biography],
-        musicbrainzId = this[ArtistsTable.musicbrainzId],
-        albumCount = this[ArtistsTable.albumCount],
-        trackCount = this[ArtistsTable.trackCount],
-        createdAt = this[ArtistsTable.createdAt],
-        updatedAt = this[ArtistsTable.updatedAt],
+}
+
+internal fun ResultRow.toArtist(): ArtistRecord = ArtistRecord(
+    id = this[ArtistsTable.id],
+    name = this[ArtistsTable.name],
+    normalizedName = this[ArtistsTable.normalizedName],
+    sortName = this[ArtistsTable.sortName],
+    artworkId = this[ArtistsTable.artworkId],
+    biography = this[ArtistsTable.biography],
+    musicbrainzId = this[ArtistsTable.musicbrainzId],
+    albumCount = this[ArtistsTable.albumCount],
+    trackCount = this[ArtistsTable.trackCount],
+    createdAt = this[ArtistsTable.createdAt],
+    updatedAt = this[ArtistsTable.updatedAt],
+    customArtwork = this[ArtistsTable.customArtwork],
+)
+
+/** First available track cover in the artist's catalog order. */
+private const val DEFAULT_ARTIST_ARTWORK_SQL = """(SELECT t.artwork_id FROM track_artists ta
+    JOIN tracks t ON t.id = ta.track_id
+    WHERE ta.artist_id = artists.id AND t.missing_since IS NULL AND t.artwork_id IS NOT NULL
+    ORDER BY t.year DESC, t.disc_number, t.track_number, t.sort_title, t.id LIMIT 1)"""
+
+internal fun JdbcTransaction.refreshArtistArtwork(artistIds: Collection<String>) {
+    if (artistIds.isEmpty()) return
+    val placeholders = artistIds.joinToString { "?" }
+    exec(
+        "UPDATE artists SET artwork_id = $DEFAULT_ARTIST_ARTWORK_SQL WHERE NOT custom_artwork AND id IN ($placeholders)",
+        artistIds.map { ArtistsTable.id.columnType to it },
     )
+}
+
+internal fun JdbcTransaction.refreshArtistArtworkForTracks(trackIds: Collection<String>) {
+    trackIds.chunked(500).forEach { tracks ->
+        val artistIds = TrackArtistsTable.select(TrackArtistsTable.artistId)
+            .withDistinct()
+            .where { TrackArtistsTable.trackId inList tracks }
+            .map { it[TrackArtistsTable.artistId] }
+        artistIds.chunked(500).forEach { refreshArtistArtwork(it) }
+    }
 }
 
 internal fun JdbcTransaction.getOrCreateArtist(
@@ -1264,6 +1304,7 @@ internal fun JdbcTransaction.refreshCatalogAggregates(usesFts: Boolean) {
     exec(
         """
         UPDATE artists SET
+            artwork_id = CASE WHEN NOT custom_artwork THEN $DEFAULT_ARTIST_ARTWORK_SQL ELSE artwork_id END,
             track_count = (
                 SELECT COUNT(DISTINCT ta.track_id)
                 FROM track_artists ta

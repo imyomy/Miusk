@@ -139,6 +139,7 @@ data class ArtistRecord(
     val trackCount: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val customArtwork: Boolean = false,
 )
 
 data class AlbumRecord(

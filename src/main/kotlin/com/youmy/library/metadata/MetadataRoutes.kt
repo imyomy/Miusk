@@ -30,6 +30,12 @@ internal fun Route.metadataRoutes(service: MetadataService, store: ArtworkStore)
         put("/tracks/{id}/cover") {
             call.respond(service.cover(call.parameters["id"]!!, decode(call.receive()), store, call.currentUser()))
         }
+        put("/artists/{id}/avatar") {
+            call.respond(service.artistAvatar(call.parameters["id"]!!, decode(call.receive()), store, call.currentUser()))
+        }
+        get("/artists/{id}/avatar/covers") {
+            call.respond(service.artistAvatarCovers(call.parameters["id"]!!))
+        }
         post("/tracks/metadata/batch") {
             call.respond(service.getBatch(decode<TrackBatch>(call.receive()).ids))
         }
