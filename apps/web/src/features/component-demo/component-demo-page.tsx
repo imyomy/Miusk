@@ -3,13 +3,16 @@ import { Link } from '@tanstack/react-router'
 import type { ComponentType, SVGProps } from 'react'
 import ArrowDropDownCircleIcon from '~icons/material-symbols/arrow-drop-down-circle-outline-rounded'
 import ArrowLeftIcon from '~icons/material-symbols/arrow-back-rounded'
+import CheckBoxIcon from '~icons/material-symbols/check-box-outline-rounded'
 import DialogsIcon from '~icons/material-symbols/dialogs-outline-rounded'
 import LabelIcon from '~icons/material-symbols/label-outline-rounded'
 import MenuIcon from '~icons/material-symbols/menu-rounded'
 import MousePointerClickIcon from '~icons/material-symbols/ads-click-rounded'
 import PipetteIcon from '~icons/material-symbols/colorize-rounded'
+import SwapVertIcon from '~icons/material-symbols/swap-vert-rounded'
 import TextFieldsIcon from '~icons/material-symbols/text-fields-rounded'
 import ToggleRightIcon from '~icons/material-symbols/toggle-on-outline-rounded'
+import TuneIcon from '~icons/material-symbols/tune-rounded'
 import {
   ButtonGroupIcon,
   MusicLibraryIcon,
@@ -54,6 +57,8 @@ import {
 import {
   ButtonDemoSection,
   ButtonGroupDemoSection,
+  CheckboxDemoSection,
+  SliderDemoSection,
   SwitchDemoSection,
 } from './controls-sections'
 import { IconsDemoSection } from './icons-section'
@@ -64,6 +69,7 @@ import {
 } from './inputs-and-feedback-sections'
 import {
   PageSectionDemoSection,
+  ScrollAndSeparatorDemoSection,
   SidebarDemoSection,
 } from './layout-sections'
 import { MenuDemoSection } from './menu-section'
@@ -99,6 +105,8 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { id: 'button', label: '按钮', icon: MousePointerClickIcon },
       { id: 'button-group', label: '按钮组', icon: ButtonGroupIcon },
       { id: 'switch', label: '开关', icon: ToggleRightIcon },
+      { id: 'checkbox', label: '复选框', icon: CheckBoxIcon },
+      { id: 'slider', label: '滑块', icon: TuneIcon },
       { id: 'input', label: '输入与搜索', icon: TextFieldsIcon },
       {
         id: 'select',
@@ -125,6 +133,11 @@ const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       { id: 'page-section', label: '页面分区', icon: PageSectionIcon },
       { id: 'sidebar', label: '侧边栏', icon: SidebarPanelIcon },
+      {
+        id: 'scroll-separator',
+        label: '滚动与分隔',
+        icon: SwapVertIcon,
+      },
     ],
   },
 ]
@@ -281,6 +294,12 @@ function ComponentDemoShell() {
           <div className="scroll-mt-20" id="switch">
             <SwitchDemoSection />
           </div>
+          <div className="scroll-mt-20" id="checkbox">
+            <CheckboxDemoSection />
+          </div>
+          <div className="scroll-mt-20" id="slider">
+            <SliderDemoSection />
+          </div>
           <div className="scroll-mt-20" id="input">
             <InputDemoSection />
           </div>
@@ -307,6 +326,9 @@ function ComponentDemoShell() {
           </div>
           <div className="scroll-mt-20" id="sidebar">
             <SidebarDemoSection />
+          </div>
+          <div className="scroll-mt-20" id="scroll-separator">
+            <ScrollAndSeparatorDemoSection />
           </div>
         </div>
       </SidebarInset>

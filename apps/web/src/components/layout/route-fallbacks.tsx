@@ -125,7 +125,7 @@ export function PagePending() {
         !inAppShell && 'min-h-dvh',
       )}
     >
-      <Spinner className="size-6" />
+      <Spinner className="size-9 text-primary" variant="expressive" />
     </div>
   )
 }

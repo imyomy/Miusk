@@ -19,6 +19,8 @@ import {
   ConnectedButtonGroup,
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Slider, SliderValue } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 
 function DemoPanel({
@@ -356,6 +358,7 @@ export function ButtonGroupDemoSection() {
 export function SwitchDemoSection() {
   const [autoScan, setAutoScan] = useState(true)
   const [gapless, setGapless] = useState(false)
+  const [showX, setShowX] = useState(false)
 
   return (
     <PageSection
@@ -398,6 +401,24 @@ export function SwitchDemoSection() {
                 </span>
               </label>
             </div>
+
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={showX}
+                id="demo-switch-show-x"
+                onCheckedChange={setShowX}
+                showUncheckedIcon
+              />
+              <label
+                className="flex cursor-pointer flex-col"
+                htmlFor="demo-switch-show-x"
+              >
+                <span className="font-medium text-sm">显示关闭图标</span>
+                <span className="text-muted-foreground text-xs">
+                  showUncheckedIcon
+                </span>
+              </label>
+            </div>
           </div>
         </DemoPanel>
 
@@ -430,6 +451,227 @@ export function SwitchDemoSection() {
                 禁用（开启）
               </label>
             </div>
+          </div>
+        </DemoPanel>
+      </div>
+    </PageSection>
+  )
+}
+
+const CHECKBOX_OPTIONS = [
+  { id: 'flac', label: 'FLAC 无损' },
+  { id: 'alac', label: 'ALAC 无损' },
+  { id: 'mp3', label: 'MP3' },
+] as const
+
+export function CheckboxDemoSection() {
+  const [selected, setSelected] = useState<string[]>(['flac'])
+  const allChecked = selected.length === CHECKBOX_OPTIONS.length
+  const indeterminate = selected.length > 0 && !allChecked
+
+  const toggleAll = (checked: boolean) => {
+    setSelected(checked ? CHECKBOX_OPTIONS.map((item) => item.id) : [])
+  }
+
+  const toggleItem = (id: string, checked: boolean) => {
+    setSelected((prev) =>
+      checked ? [...prev, id] : prev.filter((item) => item !== id),
+    )
+  }
+
+  return (
+    <PageSection
+      description="Checkbox：用于表格多选与多项勾选，支持半选（indeterminate）、校验错误与禁用态；二元设置开关请使用 Switch。"
+      title="复选框"
+    >
+      <div className="flex flex-col gap-0.5">
+        <DemoPanel
+          meta={`已选 ${selected.length} / ${CHECKBOX_OPTIONS.length}`}
+          title="全选与半选（Indeterminate）"
+        >
+          <div className="flex flex-col gap-3">
+            <label className="flex w-fit cursor-pointer items-center gap-2.5 font-medium text-sm">
+              <Checkbox
+                checked={allChecked}
+                indeterminate={indeterminate}
+                onCheckedChange={(checked) => toggleAll(checked === true)}
+              />
+              全部音频格式
+            </label>
+            <div className="ms-6 flex flex-wrap items-center gap-x-6 gap-y-2.5">
+              {CHECKBOX_OPTIONS.map((option) => (
+                <label
+                  className="flex cursor-pointer items-center gap-2 text-sm"
+                  key={option.id}
+                >
+                  <Checkbox
+                    checked={selected.includes(option.id)}
+                    onCheckedChange={(checked) =>
+                      toggleItem(option.id, checked === true)
+                    }
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel title="错误与禁用状态">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox aria-invalid="true" />
+              校验未通过
+            </label>
+            <label className="flex cursor-not-allowed items-center gap-2 text-muted-foreground text-sm">
+              <Checkbox disabled />
+              禁用（未选）
+            </label>
+            <label className="flex cursor-not-allowed items-center gap-2 text-muted-foreground text-sm">
+              <Checkbox checked disabled />
+              禁用（已选）
+            </label>
+          </div>
+        </DemoPanel>
+      </div>
+    </PageSection>
+  )
+}
+
+export function SliderDemoSection() {
+  const [volume, setVolume] = useState<number>(68)
+  const [progress, setProgress] = useState<number>(42)
+  const [gain, setGain] = useState<number>(75)
+  const [bpmRange, setBpmRange] = useState<number[]>([85, 130])
+  const [eqBands, setEqBands] = useState<[number, number, number]>([65, 48, 78])
+
+  return (
+    <PageSection
+      description="Slider：饱满双色胶囊轨道配垂直胶囊滑块，拖动时弹性收窄并带主题色光晕，支持 sm / default / lg 三档尺寸、双滑块范围与垂直方向。"
+      title="滑块"
+    >
+      <div className="flex flex-col gap-0.5">
+        <DemoPanel title="尺寸（sm / default / lg）">
+          <div className="grid gap-6 md:grid-cols-3">
+            <Slider
+              getAriaLabel={() => '播放进度'}
+              max={100}
+              min={0}
+              onValueChange={(value) => {
+                setProgress(Array.isArray(value) ? (value[0] ?? 0) : value)
+              }}
+              size="sm"
+              value={progress}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium">sm · 播放进度</span>
+                <SliderValue>
+                  {(values) => `${values[0] ?? progress}%`}
+                </SliderValue>
+              </div>
+            </Slider>
+
+            <Slider
+              getAriaLabel={() => '输出音量'}
+              max={100}
+              min={0}
+              onValueChange={(value) => {
+                setVolume(Array.isArray(value) ? (value[0] ?? 0) : value)
+              }}
+              value={volume}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium">default · 输出音量</span>
+                <SliderValue>
+                  {(values) => `${values[0] ?? volume}%`}
+                </SliderValue>
+              </div>
+            </Slider>
+
+            <Slider
+              getAriaLabel={() => '主增益'}
+              max={100}
+              min={0}
+              onValueChange={(value) => {
+                setGain(Array.isArray(value) ? (value[0] ?? 0) : value)
+              }}
+              size="lg"
+              value={gain}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium">lg · 主增益</span>
+                <SliderValue>
+                  {(values) => `${values[0] ?? gain}%`}
+                </SliderValue>
+              </div>
+            </Slider>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel title="双滑块范围与禁用态">
+          <div className="grid gap-6 md:grid-cols-2">
+            <Slider
+              getAriaLabel={(index) => (index === 0 ? '最小 BPM' : '最大 BPM')}
+              max={200}
+              min={40}
+              onValueChange={(value) => {
+                if (Array.isArray(value)) setBpmRange(value)
+              }}
+              step={5}
+              value={bpmRange}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium">速度范围（步进 5）</span>
+                <span className="font-medium text-muted-foreground text-xs tabular-nums">
+                  {bpmRange[0]}–{bpmRange[1]} BPM
+                </span>
+              </div>
+            </Slider>
+
+            <Slider
+              defaultValue={40}
+              disabled
+              getAriaLabel={() => '禁用滑块'}
+              max={100}
+              min={0}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-sm">
+                <span className="font-medium text-muted-foreground">
+                  禁用状态
+                </span>
+                <span className="font-medium text-muted-foreground text-xs tabular-nums">
+                  40%
+                </span>
+              </div>
+            </Slider>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel title="垂直方向（均衡器示例）">
+          <div className="flex flex-wrap items-end gap-10 py-2">
+            {(['低频', '中频', '高频'] as const).map((label, index) => (
+              <div className="flex flex-col items-center gap-2.5" key={label}>
+                <Slider
+                  className="h-36"
+                  getAriaLabel={() => label}
+                  max={100}
+                  min={0}
+                  onValueChange={(value) => {
+                    const next = Array.isArray(value) ? (value[0] ?? 0) : value
+                    setEqBands((prev) => {
+                      const updated: [number, number, number] = [...prev]
+                      updated[index] = next
+                      return updated
+                    })
+                  }}
+                  orientation="vertical"
+                  value={eqBands[index]}
+                />
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {label} · {eqBands[index]}%
+                </span>
+              </div>
+            ))}
           </div>
         </DemoPanel>
       </div>

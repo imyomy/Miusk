@@ -90,7 +90,7 @@ export function QueueDrawer({ open, onOpenChange }: {
           </div>
           <ConnectedButtonGroup
             aria-label="播放模式"
-            className="w-full"
+            className="w-full max-[360px]:[&_svg]:hidden"
             onValueChange={(value) => {
               if (isPlayMode(value)) setPlayMode(value)
             }}

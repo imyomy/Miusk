@@ -23,6 +23,10 @@ body {
   --animate-toast-success-even: toast-success-even 0.32s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-progress-indeterminate: progress-indeterminate 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  --animate-spinner-rotate: spinner-rotate 1.6s linear infinite;
+  --animate-spinner-dash: spinner-dash 1.6s ease-in-out infinite;
+  --animate-spinner-orbit: spinner-rotate 4.8s linear infinite;
   --font-sans: 'Inter Variable', 'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
@@ -150,6 +154,39 @@ body {
     }
   100% {
     translate: 0 0;
+    }
+  }
+  @keyframes progress-indeterminate {
+  0% {
+    inset-inline-start: -35%;
+    width: 35%;
+    }
+  55% {
+    inset-inline-start: 35%;
+    width: 55%;
+    }
+  100% {
+    inset-inline-start: 100%;
+    width: 28%;
+    }
+  }
+  @keyframes spinner-rotate {
+  to {
+    rotate: 360deg;
+    }
+  }
+  @keyframes spinner-dash {
+  0% {
+    stroke-dasharray: 4 58;
+    stroke-dashoffset: 0;
+    }
+  50% {
+    stroke-dasharray: 42 58;
+    stroke-dashoffset: -14;
+    }
+  100% {
+    stroke-dasharray: 4 58;
+    stroke-dashoffset: -56;
     }
   }
 }

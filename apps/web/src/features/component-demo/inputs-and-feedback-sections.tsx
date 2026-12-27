@@ -6,6 +6,12 @@ import SearchIcon from '~icons/material-symbols/search-rounded'
 import { CopyButton } from '@/components/layout/copy-button'
 import { PageSection } from '@/components/layout/page-section'
 import { PasswordInput } from '@/components/layout/password-input'
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarGroup,
+  AvatarGroupCount,
+} from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,6 +30,13 @@ import {
 } from '@/components/ui/input-group'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import {
+  Progress,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '@/components/ui/progress'
+import {
   Select,
   SelectGroup,
   SelectGroupLabel,
@@ -33,6 +46,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
 import { toastManager } from '@/components/ui/toast'
 
 const TOAST_EXAMPLES = [
@@ -99,7 +115,7 @@ export function InputDemoSection() {
 
   return (
     <PageSection
-      description="Input 与 InputGroup：柔和底色无边框输入，聚焦时切换为亮底与主题色描边；搜索栏使用 pill 变体。"
+      description="Input、InputGroup 与 Textarea：柔和底色无边框输入，聚焦时切换为亮底与主题色描边；搜索栏使用 pill 变体。"
       title="输入与搜索"
     >
       <div className="flex flex-col gap-0.5">
@@ -196,6 +212,45 @@ export function InputDemoSection() {
             />
           </div>
         </DemoPanel>
+
+        <DemoPanel title="多行文本域（Textarea）">
+          <div className="flex flex-col gap-3">
+            <div className="grid items-start gap-3 sm:grid-cols-3">
+              <Textarea
+                aria-label="小号文本域"
+                placeholder="sm · 12px 圆角"
+                size="sm"
+              />
+              <Textarea
+                aria-label="默认文本域"
+                defaultValue={'[00:00.00] 深夜电台\n[00:04.50] 城市刚刚安静下来'}
+                placeholder="default · 14px 圆角"
+              />
+              <Textarea
+                aria-label="大号文本域"
+                placeholder="lg · 16px 圆角"
+                size="lg"
+              />
+            </div>
+            <div className="grid items-start gap-3 sm:grid-cols-3">
+              <Textarea
+                aria-invalid="true"
+                aria-label="校验错误文本域"
+                defaultValue="缺少有效时间戳"
+              />
+              <Textarea
+                aria-label="只读文本域"
+                defaultValue="只读内容（悬停不加深底色）"
+                readOnly
+              />
+              <Textarea
+                aria-label="禁用文本域"
+                defaultValue="禁用内容"
+                disabled
+              />
+            </div>
+          </div>
+        </DemoPanel>
       </div>
     </PageSection>
   )
@@ -277,9 +332,11 @@ export function SelectDemoSection() {
 }
 
 export function FeedbackDemoSection() {
+  const [scanProgress, setScanProgress] = useState(64)
+
   return (
     <PageSection
-      description="Badge（全圆角胶囊）、Kbd（按键提示）、CopyButton（默认 secondary）、Toast 与 Empty（无叠块图标容器）。"
+      description="Badge（全圆角胶囊）、Kbd（按键提示）、CopyButton（默认 secondary）、Avatar、Progress（双色胶囊轨道与终点圆点）、Skeleton、Spinner（default / expressive / contained）、Toast 与 Empty。"
       title="状态与反馈"
     >
       <div className="flex flex-col gap-0.5">
@@ -333,6 +390,210 @@ export function FeedbackDemoSection() {
                 value="miusk-demo-token"
                 variant="ghost"
               />
+            </div>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel title="头像与头像组（Avatar / AvatarGroup）">
+          <div className="flex flex-wrap items-center gap-8">
+            <div className="flex items-center gap-3">
+              <Avatar className="[--avatar-size:--spacing(7)]">
+                <AvatarFallback className="bg-primary/12 text-foreground">
+                  YM
+                </AvatarFallback>
+              </Avatar>
+              <Avatar>
+                <AvatarFallback className="bg-selected text-selected-foreground">
+                  LK
+                </AvatarFallback>
+              </Avatar>
+              <Avatar className="[--avatar-size:--spacing(10)]">
+                <AvatarFallback className="bg-primary/12 text-foreground">
+                  M
+                </AvatarFallback>
+              </Avatar>
+            </div>
+
+            <AvatarGroup className="[--avatar-size:--spacing(9)]">
+              <Avatar>
+                <AvatarFallback className="bg-selected text-selected-foreground">
+                  YM
+                </AvatarFallback>
+              </Avatar>
+              <Avatar>
+                <AvatarFallback className="bg-secondary text-secondary-foreground">
+                  AL
+                </AvatarFallback>
+              </Avatar>
+              <Avatar>
+                <AvatarFallback className="bg-primary text-primary-foreground">
+                  CR
+                </AvatarFallback>
+              </Avatar>
+              <AvatarGroupCount>+4</AvatarGroupCount>
+            </AvatarGroup>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel
+          meta={
+            <div className="flex items-center gap-1.5">
+              <Button
+                onClick={() => setScanProgress((prev) => Math.max(0, prev - 20))}
+                size="xs"
+                type="button"
+                variant="secondary"
+              >
+                -20%
+              </Button>
+              <Button
+                onClick={() =>
+                  setScanProgress((prev) => Math.min(100, prev + 20))
+                }
+                size="xs"
+                type="button"
+                variant="secondary"
+              >
+                +20%
+              </Button>
+              <Button
+                onClick={() => setScanProgress(100)}
+                size="xs"
+                type="button"
+                variant="secondary"
+              >
+                100%
+              </Button>
+            </div>
+          }
+          title="进度条（Progress）"
+        >
+          <div className="flex flex-col gap-5">
+            <div className="grid gap-5 md:grid-cols-2">
+              <Progress value={scanProgress}>
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>曲库扫描进度</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+
+              <Progress value={null}>
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>不确定进度（Indeterminate）</ProgressLabel>
+                  <span className="text-muted-foreground text-xs">准备中…</span>
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-3">
+              <Progress size="sm" value={scanProgress}>
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>sm · 紧凑</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+
+              <Progress size="default" value={scanProgress}>
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>default · 默认</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+
+              <Progress size="lg" value={scanProgress}>
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>lg · 强调</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-3">
+              <Progress value={84} variant="success">
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>success</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+
+              <Progress value={62} variant="warning">
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>warning</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+
+              <Progress value={28} variant="destructive">
+                <div className="flex items-center justify-between">
+                  <ProgressLabel>destructive</ProgressLabel>
+                  <ProgressValue />
+                </div>
+                <ProgressTrack>
+                  <ProgressIndicator />
+                </ProgressTrack>
+              </Progress>
+            </div>
+          </div>
+        </DemoPanel>
+
+        <DemoPanel title="骨架屏与加载指示（Skeleton / Spinner）">
+          <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+            <div className="flex w-full max-w-sm items-center gap-3">
+              <Skeleton className="size-10 shrink-0 rounded-lg" />
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-3/5" />
+                <Skeleton className="h-3 w-4/5" />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-3 text-primary">
+                <span className="w-20 shrink-0 text-muted-foreground text-xs">
+                  default
+                </span>
+                <Spinner className="size-4" />
+                <Spinner className="size-6" />
+                <Spinner className="size-8" />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="w-20 shrink-0 text-muted-foreground text-xs">
+                  expressive
+                </span>
+                <Spinner className="size-5" variant="expressive" />
+                <Spinner className="size-7" variant="expressive" />
+                <Spinner className="size-9" variant="expressive" />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="w-20 shrink-0 text-muted-foreground text-xs">
+                  contained
+                </span>
+                <Spinner className="size-8" variant="contained" />
+                <Spinner className="size-10" variant="contained" />
+                <Spinner variant="contained" />
+              </div>
             </div>
           </div>
         </DemoPanel>

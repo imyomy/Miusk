@@ -179,7 +179,6 @@ export function TrackTagField({
         </div>
       ) : custom || name === 'comment' ? (
         <Textarea
-          className="rounded-[14px] border-transparent bg-secondary shadow-none dark:bg-secondary"
           {...props}
           rows={2}
           maxLength={custom ? undefined : 65536}

@@ -5,11 +5,13 @@ import { SidebarPanelIcon } from '@/components/icons'
 import { PageSection } from '@/components/layout/page-section'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   SegmentedList,
   SegmentedListItem,
   SegmentedListSwitchItem,
 } from '@/components/ui/segmented-list'
+import { Separator } from '@/components/ui/separator'
 import { useSidebar } from '@/components/ui/sidebar'
 
 export function PageSectionDemoSection() {
@@ -97,6 +99,67 @@ export function SidebarDemoSection() {
           title="导航交互要点"
         />
       </SegmentedList>
+    </PageSection>
+  )
+}
+
+const SCROLL_DEMO_TRACKS = [
+  '01 · 凌晨三点的电车',
+  '02 · 潮汐与玻璃窗',
+  '03 · 旧书店风扇',
+  '04 · 雨后站台',
+  '05 · 琥珀色路灯',
+  '06 · 长镜头',
+  '07 · 未发送的语音',
+  '08 · 海平面以下',
+]
+
+export function ScrollAndSeparatorDemoSection() {
+  return (
+    <PageSection
+      description="ScrollArea：支持边缘渐隐（scrollFade）与自动隐藏滚动条；Separator：用于顶栏或工具区内的轻量分隔。"
+      title="滚动区域与分隔线"
+    >
+      <div className="flex flex-col gap-0.5">
+        <div className="rounded-[4px] bg-card px-5 py-4 first:rounded-t-[20px] last:rounded-b-[20px]">
+          <div className="mb-3 font-medium text-muted-foreground text-xs">
+            滚动区域（ScrollArea · scrollFade）
+          </div>
+          <ScrollArea className="h-44 rounded-2xl bg-background" scrollFade>
+            <ul className="flex flex-col gap-0.5 p-2">
+              {SCROLL_DEMO_TRACKS.map((title) => (
+                <li
+                  className="rounded-xl px-3 py-2 text-sm hover:bg-accent"
+                  key={title}
+                >
+                  {title}
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
+        </div>
+
+        <div className="rounded-[4px] bg-card px-5 py-4 first:rounded-t-[20px] last:rounded-b-[20px]">
+          <div className="mb-3 font-medium text-muted-foreground text-xs">
+            分隔线（Separator · horizontal / vertical）
+          </div>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2 text-sm">
+              <span>上方内容</span>
+              <Separator />
+              <span className="text-muted-foreground">下方内容</span>
+            </div>
+
+            <div className="flex h-6 items-center gap-3 text-sm">
+              <span>FLAC</span>
+              <Separator orientation="vertical" />
+              <span>24-bit</span>
+              <Separator orientation="vertical" />
+              <span>96 kHz</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </PageSection>
   )
 }

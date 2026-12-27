@@ -24,7 +24,7 @@ export function PlaybackProgress() {
       </span>
       <Slider
         aria-label="播放进度"
-        className="min-w-0 [&_[data-slot=slider-control]]:min-w-0! [&_[data-slot=slider-control]]:py-3 [&_[data-slot=slider-thumb]]:size-3 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:bg-primary"
+        className="min-w-0"
         max={safeMax}
         min={0}
         onValueChange={(value) => {
@@ -35,6 +35,7 @@ export function PlaybackProgress() {
           setPreview(null)
           seek(Array.isArray(value) ? value[0] : value)
         }}
+        size="sm"
         step={0.5}
         value={clampedTime}
       />

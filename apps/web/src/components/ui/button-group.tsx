@@ -45,6 +45,7 @@ export function ConnectedButtonGroup<Value extends string>({
           : "[--group-h:--spacing(10)] [--group-px:--spacing(4)]",
         className,
       )}
+      data-base-ui-swipe-ignore=""
       data-slot="connected-button-group"
       {...props}
     />
@@ -60,10 +61,10 @@ export function ConnectedButtonGroupItem({
   return (
     <RadioPrimitive.Root
       className={cn(
-        "relative flex h-(--group-h) flex-1 cursor-pointer select-none items-center justify-center gap-1.5 [--inner:8px] active:[--inner:4px] whitespace-nowrap rounded-(--inner) bg-secondary px-(--group-px) font-medium text-secondary-foreground text-sm outline-none transition-[border-radius,background-color,color] duration-250 ease-spring motion-reduce:transition-colors",
+        "relative flex h-(--group-h) flex-1 cursor-pointer select-none items-center justify-center gap-1.5 [--inner:8px] active:[--inner:4px] whitespace-nowrap rounded-(--inner) bg-secondary px-(--group-px) font-medium text-secondary-foreground text-sm outline-none transition-[border-radius,background-color,color] duration-250 [transition-timing-function:var(--ease-spring),var(--ease-out),var(--ease-out)] motion-reduce:transition-colors motion-reduce:ease-out",
         "first-of-type:rounded-s-[calc(var(--group-h)/2)] last-of-type:rounded-e-[calc(var(--group-h)/2)]",
         "not-data-checked:hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)]",
-        "data-checked:rounded-[calc(var(--group-h)/2)] data-checked:bg-selected data-checked:text-selected-foreground",
+        "data-checked:rounded-[calc(var(--group-h)/2)] data-checked:bg-[color-mix(in_srgb,var(--selected),var(--selected-foreground)_12%)] data-checked:text-selected-foreground",
         "focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring data-disabled:cursor-not-allowed data-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
         className,
       )}

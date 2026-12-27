@@ -16,6 +16,11 @@ export function Textarea({
   size = "default",
   unstyled = false,
   ref,
+  defaultValue,
+  disabled,
+  id,
+  name,
+  value,
   ...props
 }: TextareaProps): React.ReactElement {
   return (
@@ -23,7 +28,11 @@ export function Textarea({
       className={
         cn(
           !unstyled &&
-            "relative inline-grid w-full rounded-lg border border-input bg-background not-dark:bg-clip-padding text-base shadow-xs/5 ring-ring/24 transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 has-aria-invalid:border-destructive/36 has-focus-visible:border-ring has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none has-focus-visible:ring-[3px] not-has-disabled:has-not-focus-visible:not-has-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] sm:text-sm dark:bg-input/32 dark:has-aria-invalid:ring-destructive/24 dark:not-has-disabled:has-not-focus-visible:not-has-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            cn(
+              "relative inline-grid w-full rounded-[14px] border border-transparent bg-secondary text-foreground text-sm transition-[border-color,background-color,box-shadow] duration-200 hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] has-[:read-only]:hover:bg-secondary has-focus-visible:border-primary has-focus-visible:bg-card has-focus-visible:ring-2 has-focus-visible:ring-primary/20 has-aria-invalid:border-destructive has-aria-invalid:has-focus-visible:border-destructive has-aria-invalid:has-focus-visible:ring-destructive/20 has-aria-invalid:ring-2 has-aria-invalid:ring-destructive/20 has-disabled:pointer-events-none has-disabled:opacity-50",
+              size === "sm" && "rounded-[12px]",
+              size === "lg" && "rounded-[16px]",
+            ),
           className,
         ) || undefined
       }
@@ -31,25 +40,23 @@ export function Textarea({
       data-slot="textarea-control"
     >
       <FieldPrimitive.Control
+        defaultValue={defaultValue}
+        disabled={disabled}
+        id={id}
+        name={name}
         ref={ref}
-        value={props.value}
-        defaultValue={props.defaultValue}
-        disabled={props.disabled}
-        id={props.id}
-        name={props.name}
         render={(defaultProps: React.ComponentProps<"textarea">) => (
           <textarea
             className={cn(
-              "field-sizing-content min-h-17.5 w-full rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] text-foreground outline-none placeholder:text-muted-foreground/72 max-sm:min-h-20.5",
-              size === "sm" &&
-                "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] max-sm:min-h-19.5",
-              size === "lg" &&
-                "min-h-18.5 py-[calc(--spacing(2)-1px)] max-sm:min-h-21.5",
+              "field-sizing-content min-h-20 w-full rounded-[inherit] bg-transparent px-3.5 py-2.5 text-foreground leading-5.5 outline-none placeholder:text-muted-foreground",
+              size === "sm" && "min-h-16 px-2.5 py-2 leading-5",
+              size === "lg" && "min-h-24 px-4 py-3 leading-6",
             )}
             data-slot="textarea"
             {...mergeProps(defaultProps, props)}
           />
         )}
+        value={value}
       />
     </span>
   );
