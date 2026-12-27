@@ -1,7 +1,11 @@
 "use client";
 
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
+import * as m from "motion/react-m";
+import CheckIcon from "~icons/material-symbols/check-rounded";
+import RemoveIcon from "~icons/material-symbols/remove-rounded";
 import type React from "react";
+import { SPRING_FAST } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export function Checkbox({
@@ -11,55 +15,46 @@ export function Checkbox({
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-background not-dark:bg-clip-padding shadow-xs/5 outline-none ring-ring transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[3px] not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-background aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/48 data-disabled:cursor-not-allowed data-disabled:opacity-64 sm:size-4 dark:not-data-checked:bg-input/32 dark:aria-invalid:ring-destructive/24 dark:not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)] [[data-disabled],[data-checked],[aria-invalid]]:shadow-none",
+        "relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border-2 border-muted-foreground/60 bg-transparent text-primary-foreground outline-none transition-[border-radius,transform,background-color,border-color,box-shadow] duration-250 ease-spring motion-reduce:transition-colors pointer-coarse:after:absolute pointer-coarse:after:size-11 active:scale-92 active:rounded-[5px]",
+        "not-aria-invalid:hover:border-primary/80 not-aria-invalid:hover:bg-primary/8 not-aria-invalid:hover:ring-4 not-aria-invalid:hover:ring-primary/12 not-aria-invalid:focus-visible:border-primary not-aria-invalid:focus-visible:ring-4 not-aria-invalid:focus-visible:ring-primary/24",
+        "not-aria-invalid:data-checked:border-primary not-aria-invalid:data-checked:bg-primary not-aria-invalid:data-checked:hover:border-primary/90 not-aria-invalid:data-checked:hover:bg-primary/90",
+        "not-aria-invalid:data-indeterminate:border-primary not-aria-invalid:data-indeterminate:bg-primary not-aria-invalid:data-indeterminate:hover:border-primary/90 not-aria-invalid:data-indeterminate:hover:bg-primary/90",
+        "aria-invalid:border-destructive aria-invalid:bg-destructive/8 aria-invalid:hover:ring-4 aria-invalid:hover:ring-destructive/14 aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-4 aria-invalid:focus-visible:ring-destructive/28 aria-invalid:data-checked:bg-destructive aria-invalid:data-checked:text-white aria-invalid:data-indeterminate:bg-destructive aria-invalid:data-indeterminate:text-white dark:aria-invalid:data-checked:text-background dark:aria-invalid:data-indeterminate:text-background",
+        "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       data-slot="checkbox"
       {...props}
     >
       <CheckboxPrimitive.Indicator
-        className="absolute -inset-px flex items-center justify-center rounded-[.25rem] text-primary-foreground data-unchecked:hidden data-checked:bg-primary data-indeterminate:text-foreground"
+        className="pointer-events-none flex items-center justify-center"
         data-slot="checkbox-indicator"
+        keepMounted
         render={(
-          props: React.ComponentProps<"span">,
+          indicatorProps: React.ComponentProps<"span">,
           state: CheckboxPrimitive.Indicator.State,
-        ) => (
-          <span {...props}>
-            {state.indeterminate ? (
-              <svg
-                aria-hidden="true"
-                className="size-3.5 sm:size-3"
-                fill="none"
-                height="24"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="3"
-                viewBox="0 0 24 24"
-                width="24"
-                xmlns="http://www.w3.org/2000/svg"
+        ) => {
+          const active = state.checked || state.indeterminate;
+          return (
+            <span {...indicatorProps}>
+              <m.span
+                animate={{
+                  opacity: active ? 1 : 0,
+                  scale: active ? 1 : 0.45,
+                }}
+                className="flex items-center justify-center"
+                initial={false}
+                transition={SPRING_FAST}
               >
-                <path d="M5.252 12h13.496" />
-              </svg>
-            ) : (
-              <svg
-                aria-hidden="true"
-                className="size-3.5 sm:size-3"
-                fill="none"
-                height="24"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="3"
-                viewBox="0 0 24 24"
-                width="24"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
-              </svg>
-            )}
-          </span>
-        )}
+                {state.indeterminate ? (
+                  <RemoveIcon aria-hidden="true" className="size-4" />
+                ) : (
+                  <CheckIcon aria-hidden="true" className="size-4" />
+                )}
+              </m.span>
+            </span>
+          );
+        }}
       />
     </CheckboxPrimitive.Root>
   );

@@ -481,7 +481,7 @@ export function CheckboxDemoSection() {
 
   return (
     <PageSection
-      description="Checkbox：用于表格多选与多项勾选，支持半选（indeterminate）、校验错误与禁用态；二元设置开关请使用 Switch。"
+      description="Checkbox：圆润方角配实底勾选与半选态，按下时弹性收缩并带柔和光晕；用于表格多选与多项勾选，二元设置开关请使用 Switch。"
       title="复选框"
     >
       <div className="flex flex-col gap-0.5">
@@ -498,10 +498,10 @@ export function CheckboxDemoSection() {
               />
               全部音频格式
             </label>
-            <div className="ms-6 flex flex-wrap items-center gap-x-6 gap-y-2.5">
+            <div className="ms-7 flex flex-wrap items-center gap-x-6 gap-y-2.5">
               {CHECKBOX_OPTIONS.map((option) => (
                 <label
-                  className="flex cursor-pointer items-center gap-2 text-sm"
+                  className="flex cursor-pointer items-center gap-2.5 text-sm"
                   key={option.id}
                 >
                   <Checkbox
@@ -519,17 +519,25 @@ export function CheckboxDemoSection() {
 
         <DemoPanel title="错误与禁用状态">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
               <Checkbox aria-invalid="true" />
               校验未通过
             </label>
-            <label className="flex cursor-not-allowed items-center gap-2 text-muted-foreground text-sm">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+              <Checkbox aria-invalid="true" defaultChecked />
+              校验未通过（已选）
+            </label>
+            <label className="flex cursor-not-allowed items-center gap-2.5 text-muted-foreground text-sm">
               <Checkbox disabled />
               禁用（未选）
             </label>
-            <label className="flex cursor-not-allowed items-center gap-2 text-muted-foreground text-sm">
+            <label className="flex cursor-not-allowed items-center gap-2.5 text-muted-foreground text-sm">
               <Checkbox checked disabled />
               禁用（已选）
+            </label>
+            <label className="flex cursor-not-allowed items-center gap-2.5 text-muted-foreground text-sm">
+              <Checkbox disabled indeterminate />
+              禁用（半选）
             </label>
           </div>
         </DemoPanel>
