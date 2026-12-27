@@ -259,6 +259,7 @@ export interface GenreListResponse {
 }
 
 export interface AlbumResponse {
+  tagTitle?: string | null
   id: string
   title: string
   sortTitle: string
@@ -281,6 +282,8 @@ export interface AlbumResponse {
 }
 
 export interface ArtistResponse {
+  tagName?: string | null
+  aliases?: string[]
   id: string
   name: string
   sortName: string
@@ -489,7 +492,25 @@ export type WritebackField = Exclude<MetadataField, `custom.${string}`> | 'lyric
 export interface WritebackRequest { revision: number; fields: WritebackField[] }
 export interface WritebackResult { backup: string }
 
+export interface EntityProfile {
+  revision: number
+  values: Record<string, string>
+  originals: Record<string, string>
+  lockedFields: string[]
+  trackCount: number
+  tracks: { id: string; title: string; disc: number; artist: string }[]
+  preview: string
+}
+
+export interface ProfileEdit {
+  revision: number
+  preview: string
+  changes: Record<string, string>
+  restore: string[]
+}
+
 export interface TrackMedia {
+  originalLyrics?: string | null
   writebackStatus: WritebackStatus
   pendingTags: WritebackField[]
   lyrics: string

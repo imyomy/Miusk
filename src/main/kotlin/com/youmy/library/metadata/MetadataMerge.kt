@@ -71,7 +71,7 @@ internal data class MetadataState(
 
 internal fun ResultRow.currentValues(genres: List<String>): JsonObject = buildJsonObject {
     put("artists", JsonArray(this@currentValues.artistNames().map(::JsonPrimitive)))
-    put("albumTitle", this@currentValues.albumRow()?.get(AlbumsTable.title))
+    put("albumTitle", this@currentValues.albumRow()?.tagAlbumTitle())
     put("albumArtists", JsonArray(this@currentValues[TracksTable.displayAlbumArtist].orEmpty()
         .split(" / ").filter(String::isNotBlank).map(::JsonPrimitive)))
     put("artworkId", this@currentValues[TracksTable.artworkId])

@@ -91,6 +91,7 @@ internal fun buildTestWav(
     album: String,
     year: String,
     genre: String,
+    id3: ByteArray? = null,
 ): ByteArray {
     fun chunk(id: String, payload: ByteArray): ByteArray {
         val pad = payload.size and 1
@@ -127,6 +128,7 @@ internal fun buildTestWav(
         write(chunk("fmt ", fmt))
         write(chunk("data", pcmData))
         write(chunk("LIST", infoOut))
+        if (id3 != null) write(chunk("id3 ", id3))
     }.toByteArray()
 
     return chunk("RIFF", body)

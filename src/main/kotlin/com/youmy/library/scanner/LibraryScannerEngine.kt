@@ -548,9 +548,7 @@ class LibraryScannerEngine(
                     )
                 }
             }
-            val primaryIdx = lyrics.indexOfFirst { it.isSynced && hasWordTimestamps(it.content) }.takeIf { it >= 0 }
-                ?: lyrics.indexOfFirst { it.isSynced }.takeIf { it >= 0 }
-                ?: 0
+            val primaryIdx = lyrics.indices.maxByOrNull { lyricPriority(lyrics[it].isSynced, lyrics[it].content) }
             val finalLyrics = lyrics.mapIndexed { idx, lyr -> lyr.copy(isPrimary = idx == primaryIdx) }
 
             // Prefer the credit as tagged ("A feat. B"); artists only lists the individual names.
@@ -560,6 +558,10 @@ class LibraryScannerEngine(
             val splitTrackArtists = ArtistNameSplitter.split(tags.artists, splitConfig)
             val splitAlbumArtists = ArtistNameSplitter.split(tags.albumArtists, splitConfig)
 
+            // Do not guess how identifiers align after splitting a compound credit.
+            fun artistId(ids: List<String>, names: List<String>, index: Int) =
+                ids.takeIf { it.size == names.size }?.get(index)?.trim()?.lowercase()
+                    ?.takeIf { it.length == 36 && runCatching { java.util.UUID.fromString(it) }.isSuccess }
             val trackCredits = mutableListOf<NormalizedCreditInput>()
             splitTrackArtists.forEachIndexed { idx, name ->
                 trackCredits += NormalizedCreditInput(
@@ -568,6 +570,7 @@ class LibraryScannerEngine(
                     sortName = ArtistNameSplitter.computeSortName(name),
                     role = CreditRole.ARTIST,
                     position = idx,
+                    musicbrainzId = artistId(tags.musicBrainz.artistIds, splitTrackArtists, idx),
                 )
             }
             tags.credits
@@ -590,6 +593,7 @@ class LibraryScannerEngine(
                     sortName = ArtistNameSplitter.computeSortName(name),
                     role = CreditRole.ALBUM_ARTIST,
                     position = idx,
+                    musicbrainzId = artistId(tags.musicBrainz.albumArtistIds, splitAlbumArtists, idx),
                 )
             }
 
@@ -717,6 +721,12 @@ class LibraryScannerEngine(
         private val ANGLE_WORD_TS_REGEX = Regex("""<\d{1,3}:\d{2}(?:[.:]\d+)?>""")
         private val BRACKET_WORD_LINE_REGEX =
             Regex("""(?m)^\s*\[\d{1,3}:\d{2}(?:[.:]\d+)?][^\r\n\[]+\[\d{1,3}:\d{2}(?:[.:]\d+)?][^\r\n\[]+""")
+
+        internal fun lyricPriority(synced: Boolean, content: String) = when {
+            !synced -> 0
+            hasWordTimestamps(content) -> 2
+            else -> 1
+        }
 
         internal fun hasWordTimestamps(content: String): Boolean =
             ANGLE_WORD_TS_REGEX.containsMatchIn(content) || BRACKET_WORD_LINE_REGEX.containsMatchIn(content)

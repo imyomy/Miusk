@@ -90,7 +90,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
       ? favorites.artists.filter((artist) => {
           const q = searchInput.trim().toLowerCase()
           if (!q) return true
-          return artist.name.toLowerCase().includes(q)
+          return [artist.name, artist.tagName, ...(artist.aliases ?? [])].some(name => name?.toLowerCase().includes(q))
         })
       : artists
 

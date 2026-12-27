@@ -59,9 +59,9 @@ export function TagSuggestions({
           size="sm"
           variant="secondary"
           className="max-w-full"
-          onClick={() => choose([...parts, item.name].join(' / '))}
+          onClick={() => choose([...parts, item.tagName ?? item.name].join(' / '))}
         >
-          <span className="truncate">{item.name}</span>
+          <span className="truncate">{item.name}{item.tagName && ` · ${item.tagName}`}</span>
         </Button>
       ))}
     </div>

@@ -17,9 +17,9 @@ internal fun ResultRow.albumRow() = this[TracksTable.albumId]?.let { album ->
 internal fun ResultRow.artistNames(): List<String> {
     val track = this[TracksTable.id]
     return TrackArtistsTable.innerJoin(ArtistsTable, { artistId }, { ArtistsTable.id })
-        .select(ArtistsTable.name).where {
+        .select(ArtistsTable.name, ArtistsTable.profileOriginals).where {
             (TrackArtistsTable.trackId eq track) and (TrackArtistsTable.role eq CreditRole.ARTIST.name)
-        }.orderBy(TrackArtistsTable.position).map { it[ArtistsTable.name] }
+        }.orderBy(TrackArtistsTable.position).map { it.tagArtistName() }
         .ifEmpty { listOf(this[TracksTable.displayArtist]).filter(String::isNotBlank) }
 }
 
@@ -38,19 +38,20 @@ internal fun NormalizedTrackInput.withRelations(values: JsonObject, previous: Re
     val display = if ("artists" in locks) artists.joinToString(" / ") else displayArtist
     val albumDisplay = albumArtists.joinToString(" / ").ifBlank { null }
     val previousAlbum = previous.albumRow()
-    val sameAlbum = title == previousAlbum?.get(AlbumsTable.title) &&
+    val sameAlbum = title == previousAlbum?.tagAlbumTitle() &&
         albumDisplay == previous[TracksTable.displayAlbumArtist] &&
         (albumDisplay != null || display == previous[TracksTable.displayArtist])
     val group = title?.let {
         if (sameAlbum) previousAlbum?.get(AlbumsTable.groupKey)
         else ArtistNameSplitter.computeAlbumGroupKey(it, albumDisplay, artists.firstOrNull(), isCompilation, null)
     }
+    val replaceArtists = "artists" in locks && artists != trackArtists.filter { it.role == CreditRole.ARTIST }.map { it.name }
+    val replaceAlbumArtists = "albumArtists" in locks && albumArtists != this.albumArtists.map { it.name }
     return copy(
         displayArtist = display, displayAlbumArtist = albumDisplay,
-        trackArtists = if ("artists" in locks) artists.credits(CreditRole.ARTIST) +
+        trackArtists = if (replaceArtists) artists.credits(CreditRole.ARTIST) +
             trackArtists.filter { it.role != CreditRole.ARTIST } else trackArtists,
-        albumArtists = if ("albumArtists" in locks) albumArtists.credits(CreditRole.ALBUM_ARTIST)
-            else this.albumArtists,
+        albumArtists = if (replaceAlbumArtists) albumArtists.credits(CreditRole.ALBUM_ARTIST) else this.albumArtists,
         albumTitle = title, albumSortTitle = title, albumGroupKey = group,
         musicbrainzReleaseId = null, musicbrainzReleaseGroupId = null,
     )
@@ -93,7 +94,7 @@ internal fun JdbcTransaction.updateRelations(
             val existing = AlbumsTable.selectAll().where {
                 if (targetId != null) AlbumsTable.id eq targetId else AlbumsTable.groupKey eq group
             }.singleOrNull()
-            if (targetId != null && (existing == null || existing[AlbumsTable.title] != title ||
+            if (targetId != null && (existing == null || existing.tagAlbumTitle() != title ||
                     existing[AlbumsTable.displayArtist] != artistText)) invalid("Album changed")
             existing?.get(AlbumsTable.id) ?: run {
                 val ids = albumArtists.credits(CreditRole.ALBUM_ARTIST).map { getOrCreateArtist(cache, it, now) }

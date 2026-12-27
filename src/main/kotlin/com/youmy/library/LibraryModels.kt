@@ -140,6 +140,8 @@ data class ArtistRecord(
     val createdAt: Long,
     val updatedAt: Long,
     val customArtwork: Boolean = false,
+    val aliases: List<String> = emptyList(),
+    val tagName: String? = null,
 )
 
 data class AlbumRecord(
@@ -162,6 +164,7 @@ data class AlbumRecord(
     val musicbrainzReleaseGroupId: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    val tagTitle: String? = null,
 )
 
 data class TrackRecord(
@@ -324,6 +327,7 @@ data class NormalizedCreditInput(
     val role: CreditRole,
     val subRole: String? = null,
     val position: Int,
+    val musicbrainzId: String? = null,
 )
 
 data class NormalizedLyricsInput(

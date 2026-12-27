@@ -227,6 +227,7 @@ data class AlbumResponse(
     val musicbrainzReleaseGroupId: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    val tagTitle: String? = null,
 )
 
 @Serializable
@@ -237,12 +238,14 @@ data class ArtistResponse(
     val artworkId: String? = null,
     val artworkUrl: String? = null,
     val customArtwork: Boolean = false,
+    val aliases: List<String> = emptyList(),
     val biography: String? = null,
     val musicbrainzId: String? = null,
     val albumCount: Int,
     val trackCount: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val tagName: String? = null,
 )
 
 @Serializable
@@ -465,6 +468,7 @@ fun AlbumRecord.toResponse(): AlbumResponse = AlbumResponse(
     artworkUrl = artworkId?.let { "/api/v1/artworks/$it" },
     musicbrainzReleaseId = musicbrainzReleaseId,
     musicbrainzReleaseGroupId = musicbrainzReleaseGroupId,
+    tagTitle = tagTitle,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
@@ -476,6 +480,8 @@ fun ArtistRecord.toResponse(): ArtistResponse = ArtistResponse(
     artworkId = artworkId,
     artworkUrl = artworkId?.let { "/api/v1/artworks/$it" },
     customArtwork = customArtwork,
+    aliases = aliases,
+    tagName = tagName,
     biography = biography,
     musicbrainzId = musicbrainzId,
     albumCount = albumCount,

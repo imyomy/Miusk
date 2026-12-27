@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import type {
   AlbumDetailResponse,
+  EntityProfile,
   AlbumPageResponse,
   ArtistAvatarCover,
   ArtistDetailResponse,
@@ -255,6 +256,27 @@ export const saveTagBatchFn = createServerFn({ method: 'POST' })
     ),
   )
 
+const profileSchema = idSchema.extend({ kind: z.enum(['albums', 'artists']) })
+
+export const loadProfileFn = createServerFn({ method: 'GET' })
+  .validator((input: unknown) => profileSchema.parse(input))
+  .handler(async ({ data }): Promise<ApiResult<EntityProfile>> =>
+    runAuthed(() => authenticatedKtorFetch<EntityProfile>(
+      `/api/v1/${data.kind}/${encodeURIComponent(data.id)}/profile`,
+    )),
+  )
+
+export const saveProfileFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => profileSchema.extend({
+    revision: z.number().int(), preview: z.string().length(64),
+    changes: z.record(z.string(), z.string().max(16384)), restore: z.array(z.string()),
+  }).parse(input))
+  .handler(async ({ data: { id, kind, ...body } }): Promise<ApiResult<EntityProfile>> =>
+    runAuthed(() => authenticatedKtorFetch<EntityProfile>(
+      `/api/v1/${kind}/${encodeURIComponent(id)}/profile`, { method: 'PATCH', body },
+    )),
+  )
+
 export const loadMediaFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackMedia>> =>
@@ -299,7 +321,7 @@ export const saveArtistAvatarFn = createServerFn({ method: 'POST' })
 
 export const saveLyricsFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.extend({
-    revision: z.number().int(), content: z.string().min(1).max(1048576),
+    revision: z.number().int(), content: z.string().max(1048576), restore: z.boolean().optional(),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
     runAuthed(() => authenticatedKtorFetch<TrackMedia>(

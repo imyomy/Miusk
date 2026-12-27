@@ -7,6 +7,7 @@ import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtistAvatarDialog } from './artist-avatar-dialog'
 import { ArtworkImage } from './artwork'
 import { AlbumCard } from './catalog-cards'
+import { EditProfileButton } from './entity-profile-dialog'
 import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
@@ -74,6 +75,9 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             <span className="text-muted-foreground text-sm tabular-nums">
               {artist.albumCount} 张专辑 · {artist.trackCount} 首曲目
             </span>
+            {!!artist.aliases?.length && (
+              <p className="text-muted-foreground text-sm">别名 · {artist.aliases.join(' / ')}</p>
+            )}
             {artist.biography && (
               <p className="mt-1 line-clamp-4 max-w-3xl text-muted-foreground text-sm leading-relaxed">
                 {artist.biography}
@@ -93,6 +97,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
               size="default"
               variant="secondary"
             />
+            {canEdit && <EditProfileButton kind="artists" id={artist.id} mbid={artist.musicbrainzId} />}
             {!!tracks.length && <SelectTracksButton selection={selection} />}
           </div>
         </div>

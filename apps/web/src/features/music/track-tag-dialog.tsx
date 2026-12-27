@@ -180,6 +180,7 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
     setCustomName('')
   }
   const { patches, dirty, errors, dateHint } = prepareSelection(items, draft, album?.id)
+  const affected = batch ? selection.filter(item => patches[item.id]) : []
   function selectAlbum(item: AlbumResponse) {
     if (tagLocked(meta, 'albumArtists', draft.albumArtists)) {
       setError('请先解锁专辑艺术家，再关联已有专辑')
@@ -189,7 +190,7 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
     setAlbum(item)
     setDraft((prev) => ({
       ...prev,
-      albumTitle: { text: item.title },
+      albumTitle: { text: item.tagTitle ?? item.title },
       albumArtists: { text: item.displayArtist },
     }))
   }
@@ -254,6 +255,16 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
               ? '仅统一修改填写过的标签。解锁会作用于全部所选曲目。'
               : '仅更新曲库。保存后自动锁定改过的标签，解锁后可编辑。'}
           </p>
+          {affected.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer">将修改 {affected.length} 首曲目的曲库标签</summary>
+              <ol className="mt-2 max-h-40 overflow-y-auto text-muted-foreground">
+                {affected.map(item => (
+                  <li key={item.id} className="truncate">{item.title} · {item.displayArtist} · {item.relativePath}</li>
+                ))}
+              </ol>
+            </details>
+          )}
           {!batch && field('title')}
           {field('artists')}
           {field('albumTitle')}

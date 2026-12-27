@@ -3,6 +3,7 @@ package com.youmy.library.metadata
 import com.youmy.auth.UserPrincipal
 import com.youmy.common.ConflictException
 import com.youmy.library.*
+import com.youmy.library.scanner.LibraryScannerEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -19,6 +20,7 @@ internal data class TrackMedia(
     val revision: Long,
     val artworkId: String?,
     val lyrics: String,
+    val originalLyrics: String?,
     val pendingTags: Set<String>,
     val writebackStatus: WritebackStatus,
     val albumRevisions: Map<String, Long>,
@@ -42,6 +44,14 @@ private fun ResultRow.albumRevisions(): Map<String, Long> {
 
 internal fun lyricVariants(id: String) = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
     .orderBy(LyricsTable.isPrimary, SortOrder.DESC).toList()
+
+private fun List<ResultRow>.originalLyrics(): ResultRow? {
+    if (none { it[LyricsTable.isPrimary] && it[LyricsTable.sourceType] == LyricsSourceType.MANUAL.name }) return null
+    return filter { it[LyricsTable.sourceType] == LyricsSourceType.EMBEDDED.name ||
+        it[LyricsTable.sourceType] == LyricsSourceType.SIDECAR_LRC.name }
+        .sortedBy { it[LyricsTable.sourceType] != LyricsSourceType.EMBEDDED.name }
+        .maxByOrNull { LibraryScannerEngine.lyricPriority(it[LyricsTable.isSynced], it[LyricsTable.content]) }
+}
 
 internal fun List<ResultRow>.pendingLyrics(embedded: Sequence<String> = asSequence()
     .filter { it[LyricsTable.sourceType] == LyricsSourceType.EMBEDDED.name }
@@ -70,7 +80,8 @@ internal suspend fun MetadataService.media(id: String) = db.dbRead {
     val variants = lyricVariants(id)
     val lyrics = variants.firstOrNull()?.get(LyricsTable.content).orEmpty()
     val state = row.writebackState(variants = variants)
-    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, state.pending, state.status, row.albumRevisions())
+    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, variants.originalLyrics()?.get(LyricsTable.content),
+        state.pending, state.status, row.albumRevisions())
 }
 
 internal fun checkRevision(matches: Boolean) {
@@ -140,31 +151,38 @@ internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: A
 }
 
 @Serializable
-internal data class LyricsEdit(val revision: Long, val content: String)
+internal data class LyricsEdit(val revision: Long, val content: String = "", val restore: Boolean = false)
 
 private val timedLyrics = Regex("""(?m)^[ \t]*[\[<]\d{1,3}:\d{2}(?:[.:]\d+)?[\]>]""")
 
 internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, actor: UserPrincipal): TrackMedia {
     val text = edit.content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
-    if (text.isBlank() || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
+    if (edit.restore && text.isNotEmpty()) invalid("Cannot restore and replace lyrics")
+    if ((!edit.restore && text.isBlank()) || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
     val synced = timedLyrics.containsMatchIn(text)
     db.dbWrite {
         val row = load(id)
         checkRevision(row[TracksTable.metadataRevision] == edit.revision)
-        LyricsTable.deleteWhere {
-            (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
-        }
+        val original = if (edit.restore) lyricVariants(id).originalLyrics() ?: invalid("No source lyrics") else null
         LyricsTable.update({ LyricsTable.trackId eq id }) { it[isPrimary] = false }
         val now = System.currentTimeMillis()
-        LyricsTable.insert {
-            it[LyricsTable.id] = java.util.UUID.randomUUID().toString()
-            it[trackId] = id
-            it[content] = text
-            it[format] = if (synced) "LRC" else "PLAIN"
-            it[isSynced] = synced
-            it[sourceType] = LyricsSourceType.MANUAL.name
-            it[isPrimary] = true
-            it[updatedAt] = now
+        if (original != null) {
+            // Keep the manual version as an alternate while scans manage the primary again.
+            LyricsTable.update({ LyricsTable.id eq original[LyricsTable.id] }) { it[isPrimary] = true }
+        } else {
+            LyricsTable.deleteWhere {
+                (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
+            }
+            LyricsTable.insert {
+                it[LyricsTable.id] = java.util.UUID.randomUUID().toString()
+                it[trackId] = id
+                it[content] = text
+                it[format] = if (synced) "LRC" else "PLAIN"
+                it[isSynced] = synced
+                it[sourceType] = LyricsSourceType.MANUAL.name
+                it[isPrimary] = true
+                it[updatedAt] = now
+            }
         }
         TracksTable.update({ TracksTable.id eq id }) {
             it[hasLyrics] = true
@@ -177,7 +195,7 @@ internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, ac
             conn.clearLyrics(listOf(id))
             conn.syncLyrics(listOf(id))
         }
-        audit(actor, "LYRICS_UPDATED", id)
+        audit(actor, if (edit.restore) "LYRICS_RESTORED" else "LYRICS_UPDATED", id)
     }
     return media(id)
 }

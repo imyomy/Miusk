@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { parseLyrics } from '@miusk/lyrics'
 import { Button } from '@/components/ui/button'
@@ -16,9 +16,13 @@ export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
   const [shift, setShift] = useState('0')
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
+  const [restore, setRestore] = useState(false)
   const offset = Number(shift)
-  const synced = parseLyrics(text).isSynced
-  const content = synced ? shiftLyrics(text, offset) : text
+  const valid = Number.isInteger(offset) && Math.abs(offset) <= 3600000
+  const parsed = useMemo(() => parseLyrics(text), [text])
+  const synced = parsed.isSynced
+  const content = synced && valid ? shiftLyrics(text, offset) : text
+  const preview = useMemo(() => content === text ? [] : parseLyrics(content).lines.slice(0, 3), [content, text])
   const tooLarge = new TextEncoder().encode(content).length > 1048576
   async function read(file: File) {
     setReading(true)
@@ -44,7 +48,14 @@ export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
       }} />
       <div className="flex items-center justify-between">
         <label htmlFor="lyrics-content" className="text-sm">主歌词</label>
-        <Button variant="secondary" size="sm" onClick={() => picker.current?.click()}>导入 LRC</Button>
+        <div className="flex gap-1">
+          {media.originalLyrics != null && (
+            <Button variant="ghost" size="sm" onClick={() => { setRestore(!restore); setError('') }}>
+              {restore ? '取消恢复' : '恢复原歌词'}
+            </Button>
+          )}
+          {!restore && <Button variant="secondary" size="sm" onClick={() => picker.current?.click()}>导入 LRC</Button>}
+        </div>
       </div>
       <ScrollArea
         overscrollContain
@@ -56,23 +67,38 @@ export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
           unstyled
           className="grid flex-1"
           placeholder="输入歌词或粘贴 LRC"
-          value={text}
+          readOnly={restore}
+          value={restore ? media.originalLyrics ?? '' : text}
           onChange={(e) => { setText(e.target.value); setError('') }}
         />
       </ScrollArea>
-      {synced && (
+      {!restore && synced && (
         <label className="grid grid-cols-[1fr_7rem] items-center gap-2 text-sm">
           时间偏移（毫秒）
           <Input type="number" step={1} value={shift} onChange={(e) => setShift(e.target.value)} />
           <span className="col-span-full text-xs text-muted-foreground">正数提前，负数延后，在当前时间基础上调整。</span>
         </label>
       )}
-      <p className="text-xs text-muted-foreground">保存为曲库主歌词，保留内嵌和外部歌词。</p>
-      {(error || tooLarge) && <p role="alert" className="text-sm text-destructive">{error || '歌词不能超过 1 MB'}</p>}
-      <Button disabled={pending || reading || tooLarge || !text.trim() || content === media.lyrics ||
-        (synced && (!Number.isInteger(offset) || Math.abs(offset) > 3600000))}
-        onClick={() => submit(() => save({ data: { id, revision: media.revision, content } }))}>
-        {pending ? '保存中…' : '保存歌词'}
+      {!restore && preview.length > 0 && (
+        <ol aria-label="偏移预览" className="text-xs tabular-nums text-muted-foreground">
+          {preview.map((line, i) => (
+            <li key={i} className="truncate">
+              {(parsed.lines[i].timeMs / 1000).toFixed(3)} → {(line.timeMs / 1000).toFixed(3)} 秒 · {line.text}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {restore ? '恢复扫描到的主歌词，手动版本保留在曲库。' : '保存为曲库主歌词，保留内嵌和外部歌词。'}
+      </p>
+      {!restore && (error || tooLarge || (synced && !valid)) && (
+        <p role="alert" className="text-sm text-destructive">
+          {error || (tooLarge ? '歌词不能超过 1 MB' : '请输入 ±3600000 以内的整数毫秒')}
+        </p>
+      )}
+      <Button disabled={pending || reading || (!restore && (tooLarge || !text.trim() || content === media.lyrics || (synced && !valid)))}
+        onClick={() => submit(() => save({ data: { id, revision: media.revision, content: restore ? '' : content, restore } }))}>
+        {pending ? '保存中…' : restore ? '确认恢复原歌词' : '保存歌词'}
       </Button>
     </fieldset>
   )

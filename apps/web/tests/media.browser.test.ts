@@ -16,7 +16,7 @@ test('shared writeback responses keep conflicts and recovery instructions distin
   expect(formatLibraryError(errors.readonly)).toContain('可写')
 })
 
-test.skipIf(!chrome)('album removal, LRC import and optional media writeback', async () => {
+test.skipIf(!chrome)('entity profiles, album covers, lyric restore, offset preview and media writeback', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-media-'))
   try {
     await Bun.build({
@@ -39,12 +39,22 @@ test.skipIf(!chrome)('album removal, LRC import and optional media writeback', a
               export const loadMediaFn = async () => ({ ok: true, data: {
                 ...${JSON.stringify(mediaSample)}, ...window.media,
               } })
+              export const loadProfileFn = async ({ data }) => ({ ok: true, data: {
+                revision: 2, preview: 'a'.repeat(64), trackCount: 1,
+                tracks: [{ id: '1', title: 'Song', artist: 'Singer', disc: 2 }],
+                ...(data.kind === 'albums' ? {
+                  values: { title: 'Edition', sortTitle: 'Edition', releaseDate: '2023' },
+                  originals: { title: 'Original' }, lockedFields: ['title'],
+                } : {
+                  values: { name: 'Singer', aliases: '', biography: '' }, originals: {}, lockedFields: [],
+                }),
+              } })
               const save = async ({ data }) => {
                 window.saved = data
                 if (window.failure) return { ok: false, error: window.failure }
                 return { ok: true, data: data.fields ? { backup: '.miusk-1.bak' } : {} }
               }
-              export { save as saveCoverFn, save as saveLyricsFn, save as writeTagsFn }
+              export { save as saveProfileFn, save as saveCoverFn, save as saveLyricsFn, save as writeTagsFn }
             `,
             loader: 'js',
           }))
@@ -55,7 +65,7 @@ test.skipIf(!chrome)('album removal, LRC import and optional media writeback', a
     await Bun.write(html, '<body><script src="media.fixture.js"></script></body>')
     const result = Bun.spawnSync([
       chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=5000',
+      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=10000',
       '--dump-dom', pathToFileURL(html).href,
     ], { timeout: 10000 })
     expect(result.stdout.toString().match(/data-result="([^"]+)"/)?.[1]).toBe('passed')

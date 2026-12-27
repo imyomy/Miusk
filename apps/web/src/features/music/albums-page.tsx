@@ -100,6 +100,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
           if (!q) return true
           return (
             album.title.toLowerCase().includes(q) ||
+            album.tagTitle?.toLowerCase().includes(q) ||
             album.displayArtist.toLowerCase().includes(q)
           )
         })

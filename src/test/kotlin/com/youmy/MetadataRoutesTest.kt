@@ -238,6 +238,9 @@ class MetadataRoutesTest {
             }
         }
         execute("ALTER TABLE tracks DROP COLUMN metadata_overrides")
+        execute("ALTER TABLE artists DROP COLUMN aliases")
+        execute("ALTER TABLE artists DROP COLUMN profile_originals")
+        execute("ALTER TABLE albums DROP COLUMN profile_originals")
         DatabaseFactory.init(cfg, *AllLibraryTables).use { db ->
             val migrated = MetadataService(db).get(track.id)
             assertEquals(0L, migrated.revision)

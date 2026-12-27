@@ -236,6 +236,34 @@ class TrackMediaTest {
     }
 
     @Test
+    fun restoreSourceLyricsAfterRescan() = withLibrary {
+        val file = music.resolve("one.wav")
+        val wav = Files.readAllBytes(file)
+        val lrc = music.resolve("one.lrc")
+        Files.writeString(lrc, "[00:01]First")
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val path = "$id/lyrics"
+        val manual = save(path, LyricsEdit(0, "Handwritten")).body<TrackMedia>()
+        assertEquals("[00:01]First", manual.originalLyrics)
+        Files.writeString(lrc, "[00:02]Updated")
+        scan(TriggerScanRequest(ScanType.FULL))
+        assertEquals(HttpStatusCode.Conflict, save(path, LyricsEdit(manual.revision, restore = true)).status)
+        val current = get<TrackMedia>("tracks/$id/media")
+        assertEquals("[00:02]Updated", current.originalLyrics)
+        val restored = save(path, LyricsEdit(current.revision, restore = true)).body<TrackMedia>()
+        assertNull(restored.originalLyrics)
+        assertEquals("[00:02]Updated", restored.lyrics)
+        assertTrue(get<SearchResponse>("search?q=Handwritten").tracks.isEmpty())
+        assertEquals(id, get<SearchResponse>("search?q=Updated").tracks.single().id)
+        scan(TriggerScanRequest(ScanType.FULL))
+        checkStatus("tracks/$id", WritebackStatus.SYNCED, emptySet())
+        assertEquals(LyricsSourceType.SIDECAR_LRC, get<LyricsListResponse>("tracks/$path").lyrics.single { it.isPrimary }.sourceType)
+        assertContentEquals(wav, Files.readAllBytes(file))
+        assertEquals("[00:02]Updated", Files.readString(lrc))
+    }
+
+    @Test
     fun primaryLyricsSurviveRescan() = withLibrary {
         Files.writeString(music.resolve("one.lrc"), "[00:01.00]Original")
         scan()

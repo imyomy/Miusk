@@ -1,3 +1,4 @@
+import { hasPermission } from '@miusk/shared'
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type {
@@ -18,6 +19,7 @@ import { TrackIcon } from '@/components/icons'
 import { formatTotalDuration } from '@/lib/format'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
+import { EditProfileButton } from './entity-profile-dialog'
 import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
@@ -152,6 +154,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
 
           <div className="@container col-span-full flex flex-wrap items-center gap-1 sm:gap-2">
             <PlayButtons tracks={tracks} />
+            {hasPermission(user, 'METADATA_EDIT') && <EditProfileButton kind="albums" id={album.id} mbid={album.musicbrainzReleaseId} />}
             {!!tracks.length && <SelectTracksButton selection={selection} />}
             <FavoriteButton
               entityId={album.id}

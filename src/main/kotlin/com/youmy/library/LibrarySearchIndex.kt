@@ -52,7 +52,7 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
         SearchEntityType.TRACK -> "SELECT id FROM tracks WHERE missing_since IS NULL"
     }
     val docSource = when (type) {
-        SearchEntityType.ARTIST -> "SELECT id, name AS title, '' AS subtitle, name || ' ' || sort_name AS search_text FROM artists"
+        SearchEntityType.ARTIST -> "SELECT id, name AS title, '' AS subtitle, name || ' ' || sort_name || ' ' || aliases AS search_text FROM artists"
         SearchEntityType.ALBUM -> """
             SELECT id, title, display_artist AS subtitle, title || ' ' || sort_title || ' ' || display_artist AS search_text
             FROM albums
@@ -60,7 +60,13 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
         SearchEntityType.TRACK -> """
             SELECT id, title, display_artist AS subtitle, title || ' ' || sort_title || ' ' || display_artist
                 || ' ' || COALESCE(display_album_artist, '') || ' ' || COALESCE((
-                    SELECT title FROM albums WHERE albums.id = tracks.album_id
+                    SELECT title || ' ' || COALESCE(json_extract(profile_originals, '$.title'), '') FROM albums WHERE albums.id = tracks.album_id
+                ), '') || ' ' || COALESCE((
+                    SELECT group_concat(ar.name || ' ' || ar.aliases, ' ') FROM track_artists ta JOIN artists ar ON ar.id=ta.artist_id
+                    WHERE ta.track_id=tracks.id
+                ), '') || ' ' || COALESCE((
+                    SELECT group_concat(ar.name || ' ' || ar.aliases, ' ') FROM album_artists aa JOIN artists ar ON ar.id=aa.artist_id
+                    WHERE aa.album_id=tracks.album_id
                 ), '') || ' ' || COALESCE(year,'') || ' ' || COALESCE(grouping,'')
                 || ' ' || COALESCE(disc_subtitle,'') || ' ' || COALESCE((
                     SELECT group_concat(g.name, ' ') FROM track_genres tg JOIN genres g ON g.id=tg.genre_id
@@ -317,7 +323,7 @@ private suspend fun likeFallbackSearch(
             val predicate = patterns
                 .map { pattern ->
                     (ArtistsTable.name.lowerCase() like pattern) or
-                        (ArtistsTable.sortName.lowerCase() like pattern)
+                        (ArtistsTable.sortName.lowerCase() like pattern) or (ArtistsTable.aliases.lowerCase() like pattern)
                 }
                 .reduce { acc, op -> acc and op }
             ArtistsTable.selectAll()

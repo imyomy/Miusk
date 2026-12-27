@@ -71,6 +71,11 @@ private fun MutableList<Any>.predicate(term: SearchTerm): String {
             add(upper)
             "${columns.getValue(field)} BETWEEN ? AND ?"
         }
+        "artist", "albumartist" -> {
+            val source = if (field == "artist") "track_artists c JOIN artists ar ON ar.id=c.artist_id WHERE c.track_id=t.id"
+                else "album_artists c JOIN artists ar ON ar.id=c.artist_id WHERE c.album_id=t.album_id"
+            "(${contains(columns.getValue(field))} OR EXISTS (SELECT 1 FROM $source AND (${contains("ar.name")} OR ${contains("ar.aliases")})))"
+        }
         "genre" -> "EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON tg.genre_id=g.id WHERE tg.track_id=t.id AND ${contains("g.name")})"
         "format" -> "(${contains("t.codec")} OR ${contains("t.container_format")})"
         in columns -> contains(columns.getValue(field))

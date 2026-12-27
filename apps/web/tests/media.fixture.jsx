@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { EditProfileButton } from '../src/features/music/entity-profile-dialog'
 import { MediaDialog } from '../src/features/music/media-dialog'
 
 const root = createRoot(document.body.appendChild(document.createElement('main')))
@@ -26,7 +27,34 @@ async function click(selector) {
   target.click()
   await wait()
 }
+async function profile(kind) {
+  window.saved = null
+  root.render(
+    <QueryClientProvider client={new QueryClient()}>
+      <EditProfileButton key={kind} kind={kind} id="a" />
+    </QueryClientProvider>,
+  )
+  await wait()
+  await click('main button')
+  for (let n = 0; n < 20 && !document.querySelector('summary'); n++) await wait()
+  await click('summary')
+  if (!document.body.innerText.includes('Song')) throw new Error('track preview')
+  if (kind === 'albums') {
+    await click('fieldset > div:first-child button')
+    if (document.querySelector('#profile-title').value !== 'Original') throw new Error('restore preview')
+  } else {
+    const aliases = document.querySelector('#profile-aliases')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(aliases, 'Other')
+    aliases.dispatchEvent(new Event('input', { bubbles: true }))
+    await wait()
+  }
+  await click('fieldset [data-slot=dialog-footer] button')
+  if (window.saved?.kind !== kind || (kind === 'albums' ? window.saved.restore[0] !== 'title' : window.saved.changes.aliases !== 'Other'))
+    throw new Error('profile edit ' + kind)
+}
 async function run() {
+  await profile('albums')
+  await profile('artists')
   await open('cover')
   await click('[role=switch]')
   await click('fieldset [data-slot=dialog-footer] button')
@@ -46,10 +74,16 @@ async function run() {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(shift, '100')
   shift.dispatchEvent(new Event('input', { bubbles: true }))
   await wait()
+  if (!document.body.innerText.includes('1.000 → 0.900')) throw new Error('offset preview')
   await click('fieldset > button:last-child')
   if (window.saved?.content !== '[offset:100]\n[00:01.00]test') throw new Error('lyrics offset')
 
   if (!window.toast.title.includes('保存到曲库')) throw new Error('lyrics toast')
+  await open('lyrics', { lyrics: 'New', originalLyrics: 'Original' })
+  await click('fieldset > div:first-of-type button')
+  if (document.querySelector('#lyrics-content').value !== 'Original') throw new Error('restore lyrics preview')
+  await click('fieldset > button:last-child')
+  if (!window.saved.restore || window.saved.content) throw new Error('restore lyrics')
   await open('writeback', { writebackStatus: 'READ_ONLY' })
   if (document.querySelector('fieldset')) throw new Error('readonly submission')
   await open('writeback')

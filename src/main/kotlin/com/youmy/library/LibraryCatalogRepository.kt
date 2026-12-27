@@ -6,6 +6,8 @@ import com.youmy.collection.deleteTrackCollections
 import com.youmy.db.DatabaseManager
 import com.youmy.library.metadata.*
 import com.youmy.library.scanner.ArtistNameSplitter
+import com.youmy.tagger.CreditRole
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.core.LikePattern
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.Random
@@ -110,6 +112,7 @@ class ExposedLibraryCatalogRepository(
             val updatedIds = mutableListOf<String>()
             val artistCache = mutableMapOf<String, String>()
             val albumCache = mutableMapOf<String, String>()
+            val editedAlbums = mutableMapOf<String, Map<String, String>>()
             val genreCache = mutableMapOf<String, String>()
 
             // Resolve identities (including moves) and locks in the same transaction as the upsert.
@@ -125,7 +128,7 @@ class ExposedLibraryCatalogRepository(
 
             // Preload existing artists/albums/genres referenced by this batch to minimize SQL round-trips.
             val allArtistKeys = batch.flatMap { input ->
-                input.trackArtists.map { it.normalizedName } + input.albumArtists.map { it.normalizedName }
+                (input.trackArtists + input.albumArtists).map { it.identityKey() }
             }.distinct()
             if (allArtistKeys.isNotEmpty()) {
                 ArtistsTable.selectAll()
@@ -133,11 +136,33 @@ class ExposedLibraryCatalogRepository(
                     .forEach { artistCache[it[ArtistsTable.normalizedName]] = it[ArtistsTable.id] }
             }
 
-            val allAlbumKeys = batch.mapNotNull { it.albumGroupKey }.distinct()
+            val effectiveBatch = batch.map { raw ->
+                val (values, state) = merged[existingId(raw)] ?: return@map raw
+                if (state.locks.none { it in relationFields && it != "artworkId" }) raw
+                else raw.withRelations(values, TracksTable.selectAll().where {
+                    TracksTable.id eq existingId(raw)!!
+                }.single(), state.locks)
+            }
+            // Resolve legacy credits before a new file in the same batch can claim their MBID.
+            for (item in effectiveBatch) {
+                val trackId = existingId(item) ?: continue
+                for (credit in item.trackArtists + item.albumArtists) {
+                    if (credit.musicbrainzId != null && credit.identityKey() !in artistCache) {
+                        getOrCreateArtist(artistCache, credit, now, trackId)
+                    }
+                }
+            }
+            val allAlbumKeys = effectiveBatch.mapNotNull { it.albumGroupKey }.distinct()
             if (allAlbumKeys.isNotEmpty()) {
                 AlbumsTable.selectAll()
                     .where { AlbumsTable.groupKey inList allAlbumKeys }
-                    .forEach { albumCache[it[AlbumsTable.groupKey]] = it[AlbumsTable.id] }
+                    .forEach {
+                        val key = it[AlbumsTable.groupKey]
+                        albumCache[key] = it[AlbumsTable.id]
+                        if (it[AlbumsTable.profileOriginals] != "{}") {
+                            editedAlbums[key] = it[AlbumsTable.profileOriginals].profileValues()
+                        }
+                    }
             }
 
             val allGenreKeys = batch.flatMap { input -> effectiveGenres(input).map { it.second } }.distinct()
@@ -147,13 +172,8 @@ class ExposedLibraryCatalogRepository(
                     .forEach { genreCache[it[GenresTable.normalizedName]] = it[GenresTable.id] }
             }
 
-            for (raw in batch) {
-                val item = merged[existingId(raw)]?.let { (values, state) ->
-                    if (state.locks.none { it in relationFields && it != "artworkId" }) raw
-                    else raw.withRelations(values, TracksTable.selectAll().where {
-                        TracksTable.id eq existingId(raw)!!
-                    }.single(), state.locks)
-                } ?: raw
+            for ((index, item) in effectiveBatch.withIndex()) {
+                val raw = batch[index]
                 val trackArtistIds = item.trackArtists.map { credit ->
                     val id = getOrCreateArtist(artistCache, credit, now)
                     credit to id
@@ -169,6 +189,7 @@ class ExposedLibraryCatalogRepository(
                         ?: if (item.isCompilation) "Various Artists" else item.displayArtist
                     val id = getOrCreateAlbum(
                         cache = albumCache,
+                        edited = editedAlbums,
                         groupKey = item.albumGroupKey,
                         title = item.albumTitle,
                         sortTitle = item.albumSortTitle ?: item.albumTitle,
@@ -949,6 +970,7 @@ class ExposedLibraryCatalogRepository(
 
     private fun JdbcTransaction.getOrCreateAlbum(
         cache: MutableMap<String, String>,
+        edited: MutableMap<String, Map<String, String>>,
         groupKey: String,
         title: String,
         sortTitle: String,
@@ -961,8 +983,19 @@ class ExposedLibraryCatalogRepository(
         if (existingId != null) {
             AlbumsTable.update({ AlbumsTable.id eq existingId }) {
                 if (item.artworkId != null) it[artworkId] = item.artworkId
-                if (item.year != null) it[year] = item.year
-                if (!item.releaseDate.isNullOrBlank()) it[releaseDate] = item.releaseDate
+                val originals = edited[groupKey]
+                if (originals == null || "releaseDate" !in originals) {
+                    if (item.year != null) it[year] = item.year
+                    if (!item.releaseDate.isNullOrBlank()) it[releaseDate] = item.releaseDate
+                } else {
+                    val latest = originals.toMutableMap()
+                    item.year?.let { year -> latest["_year"] = year.toString() }
+                    item.releaseDate?.takeIf(String::isNotBlank)?.let { date -> latest["releaseDate"] = date }
+                    if (latest != originals) {
+                        edited[groupKey] = latest
+                        it[profileOriginals] = Json.encodeToString(latest)
+                    }
+                }
                 if (!item.musicbrainzReleaseId.isNullOrBlank()) it[musicbrainzReleaseId] = item.musicbrainzReleaseId
                 if (!item.musicbrainzReleaseGroupId.isNullOrBlank()) it[musicbrainzReleaseGroupId] = item.musicbrainzReleaseGroupId
                 it[updatedAt] = now
@@ -1143,6 +1176,7 @@ class ExposedLibraryCatalogRepository(
     private fun ResultRow.toAlbum(): AlbumRecord = AlbumRecord(
         id = this[AlbumsTable.id],
         title = this[AlbumsTable.title],
+        tagTitle = this[AlbumsTable.profileOriginals].profileValues()["title"],
         sortTitle = this[AlbumsTable.sortTitle],
         groupKey = this[AlbumsTable.groupKey],
         displayArtist = this[AlbumsTable.displayArtist],
@@ -1175,10 +1209,12 @@ class ExposedLibraryCatalogRepository(
 internal fun ResultRow.toArtist(): ArtistRecord = ArtistRecord(
     id = this[ArtistsTable.id],
     name = this[ArtistsTable.name],
+    tagName = this[ArtistsTable.profileOriginals].profileValues()["name"],
     normalizedName = this[ArtistsTable.normalizedName],
     sortName = this[ArtistsTable.sortName],
     artworkId = this[ArtistsTable.artworkId],
     biography = this[ArtistsTable.biography],
+    aliases = this[ArtistsTable.aliases].lines().filter(String::isNotBlank),
     musicbrainzId = this[ArtistsTable.musicbrainzId],
     albumCount = this[ArtistsTable.albumCount],
     trackCount = this[ArtistsTable.trackCount],
@@ -1212,31 +1248,58 @@ internal fun JdbcTransaction.refreshArtistArtworkForTracks(trackIds: Collection<
     }
 }
 
+// The legacy normalized_name column is unique. Identified artists use a separate key
+// so an untagged namesake can never inherit the first identified artist's credits.
+private fun NormalizedCreditInput.identityKey() = musicbrainzId?.let { "\u001fmbid:$it" } ?: normalizedName
+
 internal fun JdbcTransaction.getOrCreateArtist(
     cache: MutableMap<String, String>,
     credit: NormalizedCreditInput,
     now: Long,
-    ): String = cache.getOrPut(credit.normalizedName) {
-    val existing = ArtistsTable.selectAll()
-        .where { ArtistsTable.normalizedName eq credit.normalizedName }
-        .firstOrNull()
-        ?.get(ArtistsTable.id)
-    if (existing != null) {
-        existing
-    } else {
+    previousTrack: String? = null,
+): String {
+    val key = credit.identityKey()
+    return cache.getOrPut(key) {
+        val mbid = credit.musicbrainzId
+        val existing = ArtistsTable.select(ArtistsTable.id).where {
+            if (mbid == null) ArtistsTable.normalizedName eq key else ArtistsTable.musicbrainzId eq mbid
+        }.firstOrNull()
+        if (existing != null) return@getOrPut existing[ArtistsTable.id]
+
+        // Upgrade a pre-MBID row only when this very track already referenced it.
+        if (mbid != null && previousTrack != null) {
+            val previous = if (credit.role == CreditRole.ALBUM_ARTIST) {
+                val albums = TracksTable.select(TracksTable.albumId).where { TracksTable.id eq previousTrack }
+                AlbumArtistsTable.select(AlbumArtistsTable.artistId).where { AlbumArtistsTable.albumId inSubQuery albums }
+            } else TrackArtistsTable.select(TrackArtistsTable.artistId).where {
+                (TrackArtistsTable.trackId eq previousTrack) and (TrackArtistsTable.role eq credit.role.name)
+            }
+            val legacy = ArtistsTable.select(ArtistsTable.id).where {
+                (ArtistsTable.id inSubQuery previous) and (ArtistsTable.normalizedName eq credit.normalizedName) and
+                    ArtistsTable.musicbrainzId.isNull()
+            }.singleOrNull()?.get(ArtistsTable.id)
+            if (legacy != null) {
+                ArtistsTable.update({ ArtistsTable.id eq legacy }) {
+                    it[musicbrainzId] = mbid
+                    it[normalizedName] = key
+                }
+                cache.remove(credit.normalizedName)
+                return@getOrPut legacy
+            }
+        }
         val newId = UUID.randomUUID().toString()
         ArtistsTable.insert {
             it[id] = newId
             it[name] = credit.name
-            it[normalizedName] = credit.normalizedName
+            it[normalizedName] = key
             it[sortName] = credit.sortName
+            it[musicbrainzId] = mbid
             it[createdAt] = now
             it[updatedAt] = now
         }
         newId
     }
-    }
-
+}
 
 internal fun JdbcTransaction.refreshCatalogAggregates(usesFts: Boolean) {
     // Remove entities that are no longer referenced by any track row (including missing tracks in grace period).
