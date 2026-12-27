@@ -11,12 +11,12 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class EntityProfileTest {
-    private fun tags(disc: Int, release: String, artist: String): ByteArray {
+    private fun tags(disc: Int, release: String, artist: String, compilation: Boolean = true): ByteArray {
         fun frame(key: String, text: String): ByteArray {
             val data = byteArrayOf(3) + text.toByteArray()
             return key.toByteArray() + ByteBuffer.allocate(6).putInt(data.size).array() + data
         }
-        val body = frame("TCMP", "1") + frame("TPOS", "$disc/2") + frame("TPE2", "Various Artists") +
+        val body = frame("TCMP", if (compilation) "1" else "0") + frame("TPOS", "$disc/2") + frame("TPE2", "Various Artists") +
             frame("TXXX", "MusicBrainz Album Id\u0000$release") + frame("TXXX", "MusicBrainz Artist Id\u0000$artist")
         return "ID3".toByteArray() + byteArrayOf(3, 0, 0, 0, 0, (body.size shr 7).toByte(), (body.size and 127).toByte()) + body
     }
@@ -28,6 +28,42 @@ class EntityProfileTest {
             contentType(ContentType.Application.Json)
             setBody(data)
         }
+
+    @Test fun dearJubileeUsesLocalTagsAcrossDirectoriesAndLegacySplit() = withLibrary {
+        Files.delete(music.resolve("one.wav"))
+        val album = "Dear Jubilee -RADWIMPS TRIBUTE-"
+        val release = "b2e8015f-250a-4a0e-aa0d-15dd0bad341f"
+        val single = "88f7deea-505a-4a3c-ac9f-7b9d1d175d68"
+        val sharedArtistId = "cccccccc-1111-4111-8111-111111111111"
+        val first = Files.createDirectories(music.resolve("Compilations")).resolve("05.wav")
+        val second = Files.createDirectories(music.resolve("ヨルシカ")).resolve("10.wav")
+        val one = buildTestWav("有心論", "ずっと真夜中でいいのに。", album, "2025", "Pop", tags(1, release, sharedArtistId))
+        val two = buildTestWav("DARMA GRAND PRIX", "ヨルシカ", album, "2025", "Pop", tags(1, single, sharedArtistId, false))
+        Files.write(first, one)
+        Files.write(second, two)
+        scan()
+        val tracks = get<TrackPageResponse>("tracks").items
+        val original = assertNotNull(tracks.map { it.albumId }.distinct().single())
+        assertTrue(get<AlbumDetailResponse>("albums/$original").album.isCompilation)
+        assertNull(get<AlbumDetailResponse>("albums/$original").album.musicbrainzReleaseId)
+        val credits = tracks.map { get<TrackDetailResponse>("tracks/${it.id}").credits.single().artistId }
+        assertEquals(2, credits.distinct().size)
+        val legacy = java.util.UUID.randomUUID().toString()
+        execute("UPDATE albums SET group_key='old-release' WHERE id='$original'")
+        execute("""INSERT INTO albums(id,title,sort_title,group_key,display_artist,year,created_at,updated_at)
+            SELECT '$legacy',title,sort_title,'old-single',display_artist,year,created_at,updated_at FROM albums WHERE id='$original'""")
+        execute("UPDATE tracks SET album_id='$legacy' WHERE title='DARMA GRAND PRIX'")
+        assertEquals(HttpStatusCode.OK, send("favorites/album/$legacy", "{}").status)
+        repeat(2) {
+            scan(TriggerScanRequest(ScanType.FULL))
+            assertEquals(original, get<AlbumPageResponse>("albums").items.single().id)
+            assertEquals(original, get<FavoritesResponse>("favorites").albums.single().id)
+            assertEquals(2, get<AlbumDetailResponse>("albums/$original").tracks.size)
+            assertNull(get<AlbumDetailResponse>("albums/$original").album.musicbrainzReleaseId)
+        }
+        assertContentEquals(one, Files.readAllBytes(first))
+        assertContentEquals(two, Files.readAllBytes(second))
+    }
 
     @Test fun stalePreviewAndNewSourceDate() = withLibrary {
         scan()
@@ -58,7 +94,7 @@ class EntityProfileTest {
             mapOf("groupKey" to "merge")), HttpMethod.Patch).status)
     }
 
-    @Test fun identifyingAnExistingCreditKeepsItsIdAndSeparatesUnidentifiedNamesakes() = withLibrary {
+    @Test fun addingAnExternalIdDoesNotSplitOrReplaceAnEditedArtist() = withLibrary {
         scan()
         val existing = get<ArtistPageResponse>("artists").items.single()
         val path = "artists/${existing.id}/profile"
@@ -72,11 +108,35 @@ class EntityProfileTest {
         Files.write(music.resolve("unknown.wav"), buildTestWav("Unknown", "Artist One", "New", "2022", "Pop"))
         scan(TriggerScanRequest(ScanType.FULL))
         val artists = get<ArtistPageResponse>("artists").items
-        val identified = artists.single { it.musicbrainzId == singer }
+        val identified = artists.single { it.name == "Curated" }
         assertEquals(existing.id, identified.id)
         assertEquals("Curated", identified.name)
-        assertEquals(1, identified.trackCount)
-        assertNull(artists.single { it.name == "Artist One" }.musicbrainzId)
+        assertEquals(2, identified.trackCount)
+        assertTrue(artists.none { it.name == "Artist One" })
+    }
+
+    @Test fun legacyNamesakesKeepTheirLocalCreditsEvenIfIdsChange() = withLibrary {
+        val first = "aaaaaaaa-1111-4111-8111-111111111111"
+        val second = "bbbbbbbb-1111-4111-8111-111111111111"
+        fun write(title: String, name: String, artistId: String) {
+            Files.write(music.resolve("$title.wav"), buildTestWav(title, name, "Album", "2025", "Pop",
+                tags(1, first, artistId)))
+        }
+        write("one", "River", first)
+        write("two", "Stream", second)
+        scan()
+        val artists = get<ArtistPageResponse>("artists").items
+        val river = artists.single { it.name == "River" }
+        val stream = artists.single { it.name == "Stream" }
+        execute("""UPDATE artists SET normalized_name=char(31)||'mbid:'||musicbrainz_id, name='River'
+            WHERE id IN ('${river.id}', '${stream.id}')""")
+        write("one", "River", second)
+        write("two", "River", first)
+        repeat(2) {
+            scan(TriggerScanRequest(ScanType.FULL))
+            assertEquals("one", get<ArtistDetailResponse>("artists/${river.id}").tracks.single().title)
+            assertEquals("two", get<ArtistDetailResponse>("artists/${stream.id}").tracks.single().title)
+        }
     }
 
     @Test fun editionsNamesAndCollectionsSurviveProfileEdits() = withLibrary {
@@ -86,7 +146,7 @@ class EntityProfileTest {
         val twin = "dddddddd-1111-4111-8111-111111111111"
         val files = mapOf(
             "one.wav" to buildTestWav("First", "River", "Collection", "2020", "Pop", tags(1, release, singer)),
-            "two.wav" to buildTestWav("Second", "River", "Collection", "2020", "Pop", tags(2, release, twin)),
+            "two.wav" to buildTestWav("Second", "Stream", "Collection", "2020", "Pop", tags(2, release, twin)),
             "three.wav" to buildTestWav("Third", "River", "Collection", "2023", "Pop", tags(1, other, singer)),
             "duet.wav" to buildTestWav("Duet", "North;South", "Duets", "2024", "Pop"),
         )
@@ -102,6 +162,11 @@ class EntityProfileTest {
         val artist = get<ArtistPageResponse>("artists").items.single { it.musicbrainzId == singer }.id
         val otherArtist = get<ArtistPageResponse>("artists").items.single { it.musicbrainzId == twin }.id
         assertNotEquals(artist, otherArtist)
+        // Local profiles can have the same display name without merging their identities.
+        val twinPath = "artists/$otherArtist/profile"
+        val originalTwin = get<EntityProfile>(twinPath)
+        assertEquals(HttpStatusCode.OK, send(twinPath, ProfileEdit(originalTwin.revision, originalTwin.preview,
+            mapOf("name" to "River")), HttpMethod.Patch).status)
         val duet = get<TrackDetailResponse>("tracks/${tracks.getValue("Duet").id}")
         assertEquals(2, duet.credits.size)
         val playlist = send("playlists", CreatePlaylistRequest("Saved", trackIds = listOf(second.id, first.id)))
@@ -163,7 +228,7 @@ class EntityProfileTest {
             conn.createStatement().executeQuery("""SELECT event_type, COUNT(*) FROM auth_audit_logs
                 WHERE event_type IN ('ARTIST_PROFILE_UPDATED','ALBUM_PROFILE_UPDATED') AND success GROUP BY event_type""").use { rows ->
                 val events = buildMap { while (rows.next()) put(rows.getString(1), rows.getInt(2)) }
-                assertEquals(mapOf("ALBUM_PROFILE_UPDATED" to 2, "ARTIST_PROFILE_UPDATED" to 2), events)
+                assertEquals(mapOf("ALBUM_PROFILE_UPDATED" to 2, "ARTIST_PROFILE_UPDATED" to 3), events)
             }
         }
     }

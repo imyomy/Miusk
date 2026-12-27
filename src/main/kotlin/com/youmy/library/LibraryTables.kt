@@ -111,6 +111,8 @@ object TracksTable : Table("tracks") {
     val bpm = integer("bpm").nullable()
     val comment = text("comment").nullable()
     val grouping = varchar("grouping", 255).nullable()
+    val sourceReleaseId = varchar("source_release_id", 64).nullable()
+    val sourceReleaseGroupId = varchar("source_release_group_id", 64).nullable()
     val musicbrainzRecordingId = varchar("musicbrainz_recording_id", 64).nullable().index()
     val musicbrainzTrackId = varchar("musicbrainz_track_id", 64).nullable()
 

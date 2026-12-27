@@ -606,7 +606,7 @@ class LibraryScannerEngine(
                     albumArtist = rawAlbumArtistDisplay,
                     primaryArtist = splitTrackArtists.firstOrNull() ?: rawArtistDisplay.takeIf { a -> a.isNotBlank() },
                     isCompilation = tags.isCompilation,
-                    musicBrainzReleaseId = tags.musicBrainz.releaseId,
+                    year = tags.year,
                 )
             }
 

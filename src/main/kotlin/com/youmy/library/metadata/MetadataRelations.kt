@@ -43,7 +43,7 @@ internal fun NormalizedTrackInput.withRelations(values: JsonObject, previous: Re
         (albumDisplay != null || display == previous[TracksTable.displayArtist])
     val group = title?.let {
         if (sameAlbum) previousAlbum?.get(AlbumsTable.groupKey)
-        else ArtistNameSplitter.computeAlbumGroupKey(it, albumDisplay, artists.firstOrNull(), isCompilation, null)
+        else ArtistNameSplitter.computeAlbumGroupKey(it, albumDisplay, artists.firstOrNull(), isCompilation, year)
     }
     val replaceArtists = "artists" in locks && artists != trackArtists.filter { it.role == CreditRole.ARTIST }.map { it.name }
     val replaceAlbumArtists = "albumArtists" in locks && albumArtists != this.albumArtists.map { it.name }
@@ -53,7 +53,8 @@ internal fun NormalizedTrackInput.withRelations(values: JsonObject, previous: Re
             trackArtists.filter { it.role != CreditRole.ARTIST } else trackArtists,
         albumArtists = if (replaceAlbumArtists) albumArtists.credits(CreditRole.ALBUM_ARTIST) else this.albumArtists,
         albumTitle = title, albumSortTitle = title, albumGroupKey = group,
-        musicbrainzReleaseId = null, musicbrainzReleaseGroupId = null,
+        musicbrainzReleaseId = musicbrainzReleaseId.takeIf { group == albumGroupKey },
+        musicbrainzReleaseGroupId = musicbrainzReleaseGroupId.takeIf { group == albumGroupKey },
     )
 }
 
@@ -90,7 +91,7 @@ internal fun JdbcTransaction.updateRelations(
         val compilation = row.albumRow()?.get(AlbumsTable.isCompilation) ?: false
         val artistText = albumDisplay ?: if (compilation) "Various Artists" else display
         album = if (title == null) null else {
-            val group = ArtistNameSplitter.computeAlbumGroupKey(title, albumDisplay, artists.firstOrNull(), compilation, null)
+            val group = ArtistNameSplitter.computeAlbumGroupKey(title, albumDisplay, artists.firstOrNull(), compilation, row[TracksTable.year])
             val existing = AlbumsTable.selectAll().where {
                 if (targetId != null) AlbumsTable.id eq targetId else AlbumsTable.groupKey eq group
             }.singleOrNull()

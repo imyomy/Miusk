@@ -103,19 +103,16 @@ object ArtistNameSplitter {
         albumArtist: String?,
         primaryArtist: String?,
         isCompilation: Boolean,
-        musicBrainzReleaseId: String?,
+        year: Int?,
     ): String {
-        val seed = if (!musicBrainzReleaseId.isNullOrBlank()) {
-            "mb:${musicBrainzReleaseId.trim().lowercase()}"
-        } else {
-            val artistKey = when {
-                !albumArtist.isNullOrBlank() -> normalizeKey(albumArtist)
-                isCompilation -> "various artists"
-                !primaryArtist.isNullOrBlank() -> normalizeKey(primaryArtist)
-                else -> ""
-            }
-            "tag:${normalizeKey(albumTitle)}|$artistKey"
+        val artistKey = when {
+            !albumArtist.isNullOrBlank() -> normalizeKey(albumArtist)
+            isCompilation -> "various artists"
+            !primaryArtist.isNullOrBlank() -> normalizeKey(primaryArtist)
+            else -> ""
         }
+        val title = normalizeKey(albumTitle)
+        val seed = "local:${title.length}:$title:${artistKey.length}:$artistKey:${year ?: ""}"
         val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
         val sb = StringBuilder(digest.size * 2)
         for (b in digest) {
