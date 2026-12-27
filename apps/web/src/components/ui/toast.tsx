@@ -4,16 +4,15 @@ import { Toast } from "@base-ui/react/toast";
 import CircleAlertIcon from "~icons/material-symbols/error-outline-rounded";
 import CircleCheckIcon from "~icons/material-symbols/check-circle-outline-rounded";
 import InfoIcon from "~icons/material-symbols/info-outline-rounded";
-import LoaderCircleIcon from "~icons/material-symbols/progress-activity";
 import TriangleAlertIcon from "~icons/material-symbols/warning-outline-rounded";
 import type React from "react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 const TOAST_ICONS = {
   error: CircleAlertIcon,
   info: InfoIcon,
-  loading: LoaderCircleIcon,
   success: CircleCheckIcon,
   warning: TriangleAlertIcon,
 } as const;
@@ -74,15 +73,17 @@ function ToastBody({
 }: {
   toast: Pick<Toast.Root.ToastObject, "type" | "actionProps">;
 }): React.ReactElement {
+  const isLoading = toast.type === "loading";
   const type =
-    toast.type && toast.type in TOAST_ICONS
-      ? (toast.type as keyof typeof TOAST_ICONS)
+    toast.type && (isLoading || toast.type in TOAST_ICONS)
+      ? (toast.type as keyof typeof TOAST_ICON_CLASS_NAMES)
       : null;
-  const Icon = type ? TOAST_ICONS[type] : null;
+  const Icon =
+    type && type !== "loading" ? TOAST_ICONS[type] : null;
 
   return (
     <>
-      {type && Icon && (
+      {type && (
         <div
           className={cn(
             "flex size-9 shrink-0 items-center justify-center rounded-full",
@@ -90,10 +91,11 @@ function ToastBody({
           )}
           data-slot="toast-icon"
         >
-          <Icon
-            aria-hidden="true"
-            className={cn("size-5", type === "loading" && "animate-spin")}
-          />
+          {isLoading ? (
+            <Spinner aria-hidden="true" className="size-5" />
+          ) : (
+            Icon && <Icon aria-hidden="true" className="size-5" />
+          )}
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 first:ps-2">

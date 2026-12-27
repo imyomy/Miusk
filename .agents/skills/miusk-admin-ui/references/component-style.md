@@ -163,7 +163,7 @@
 
 目标是外观、变体和动效全部由项目自己定义，焦点管理、键盘操作和弹层定位等行为继续使用 Base UI。
 
-- 这是渐进过程，随用户的需要逐个改写。已自维护：`button`、`button-group`、`switch`、`input`、`input-group`、`select`、`kbd`、`command`、`empty`、`badge`、`segmented-list`、`table`、`sidebar`、`menu`、`color-picker`、`page-section`、`top-bar`、`toast`、`dialog`、`alert-dialog`、`drawer`、`alert`、`tooltip`、`popover`。其余沿用 coss，用到时再改。
+- 这是渐进过程，随用户的需要逐个改写。已自维护：`button`、`button-group`、`switch`、`checkbox`、`radio-group`、`slider`、`input`、`input-group`、`textarea`、`select`、`kbd`、`command`、`empty`、`badge`、`progress`、`meter`、`spinner`、`skeleton`、`segmented-list`、`table`、`sidebar`、`menu`、`color-picker`、`page-section`、`top-bar`、`toast`、`dialog`、`alert-dialog`、`drawer`、`alert`、`tooltip`、`popover`。其余沿用 coss，用到时再改。
 - 不主动一次性重写全部组件。改到某个页面时，只改写该页面用到且本文件已有规则的组件。
 - 已自维护的组件不再用 shadcn CLI 覆盖。直接改 `src/components/ui/` 中的文件，不在外面再包一层。
 

@@ -1,8 +1,8 @@
-import { Dialog } from '@base-ui/react/dialog'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
+import {Dialog} from '@base-ui/react/dialog'
+import {useEffect, useMemo, useRef, useState} from 'react'
+import {useQuery} from '@tanstack/react-query'
+import {useServerFn} from '@tanstack/react-start'
+import {formatLibraryError} from '@miusk/shared'
 import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded'
 import ExitFullscreenIcon from '~icons/material-symbols/fullscreen-exit-rounded'
 import MyLocationIcon from '~icons/material-symbols/my-location-rounded'
@@ -15,8 +15,8 @@ import {
 } from '@miusk/lyrics'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import LyricsIcon from '~icons/material-symbols/lyrics-outline-rounded'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import {Alert, AlertDescription} from '@/components/ui/alert'
+import {Button} from '@/components/ui/button'
 import {
   ConnectedButtonGroup,
   ConnectedButtonGroupItem,
@@ -37,15 +37,15 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { buildLyricsVariantLabels, formatLyricsMeta } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { getTrackLyricsFn } from '@/server/catalog.functions'
-import { ArtworkImage } from '@/features/music/artwork'
-import { PlaybackControls, PlaybackProgress } from './playback-controls'
-import { usePlayer } from './player-context'
+import {ScrollArea} from '@/components/ui/scroll-area'
+import {Skeleton} from '@/components/ui/skeleton'
+import {Tooltip, TooltipPopup, TooltipTrigger} from '@/components/ui/tooltip'
+import {buildLyricsVariantLabels, formatLyricsMeta} from '@/lib/format'
+import {cn} from '@/lib/utils'
+import {getTrackLyricsFn} from '@/server/catalog.functions'
+import {ArtworkImage} from '@/features/music/artwork'
+import {PlaybackControls, PlaybackProgress} from './playback-controls'
+import {usePlayer} from './player-context'
 
 interface LyricsDrawerProps {
   fullscreen: boolean
@@ -53,8 +53,8 @@ interface LyricsDrawerProps {
   onOpenChange: (open: boolean) => void
 }
 
-export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerProps) {
-  const { currentTrack, duration, seek, getAudioElement } = usePlayer()
+export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps) {
+  const {currentTrack, duration, seek, getAudioElement} = usePlayer()
   const fetchLyrics = useServerFn(getTrackLyricsFn)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
@@ -68,7 +68,7 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
     queryKey: ['track-lyrics', currentTrack?.id],
     queryFn: async () => {
       if (!currentTrack?.id) return []
-      const result = await fetchLyrics({ data: { id: currentTrack.id } })
+      const result = await fetchLyrics({data: {id: currentTrack.id}})
       if (!result.ok) {
         throw new Error(formatLibraryError(result.error))
       }
@@ -138,9 +138,9 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
   const variantMeta =
     activeVariant && parsed
       ? formatLyricsMeta(activeVariant, {
-          isWordSynced: parsed.isWordSynced,
-          offsetMs: parsed.offsetMs,
-        })
+        isWordSynced: parsed.isWordSynced,
+        offsetMs: parsed.offsetMs,
+      })
       : null
 
   const isSyncedView = Boolean(
@@ -181,9 +181,9 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
           onClick={() => expanded ? exitFullscreen() : setExpanded(true)}
         >
           {expanded ? (
-            <ExitFullscreenIcon className="size-6" />
+            <ExitFullscreenIcon className="size-6"/>
           ) : (
-            <FullscreenIcon className="size-6" />
+            <FullscreenIcon className="size-6"/>
           )}
         </Button>
       </div>
@@ -212,22 +212,22 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <LyricsIcon aria-hidden="true" />
+              <LyricsIcon aria-hidden="true"/>
             </EmptyMedia>
             <EmptyTitle>当前没有播放曲目</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : query.isLoading ? (
         <div className="flex flex-col gap-3 py-2">
-          <Skeleton className="h-7 w-4/5 rounded-xl" />
-          <Skeleton className="h-7 w-3/5 rounded-xl" />
-          <Skeleton className="h-7 w-11/12 rounded-xl" />
-          <Skeleton className="h-7 w-2/3 rounded-xl" />
-          <Skeleton className="h-7 w-3/4 rounded-xl" />
+          <Skeleton className="h-7 w-4/5 rounded-xl"/>
+          <Skeleton className="h-7 w-3/5 rounded-xl"/>
+          <Skeleton className="h-7 w-11/12 rounded-xl"/>
+          <Skeleton className="h-7 w-2/3 rounded-xl"/>
+          <Skeleton className="h-7 w-3/4 rounded-xl"/>
         </div>
       ) : query.isError ? (
         <Alert variant="error">
-          <AlertCircleIcon aria-hidden="true" />
+          <AlertCircleIcon aria-hidden="true"/>
           <AlertDescription>
             {query.error instanceof Error
               ? query.error.message
@@ -245,7 +245,7 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
               />
             )}
             <EmptyMedia variant="icon" className={expanded ? 'hidden lg:flex' : undefined}>
-              <LyricsIcon aria-hidden="true" />
+              <LyricsIcon aria-hidden="true"/>
             </EmptyMedia>
             <EmptyTitle>暂无歌词</EmptyTitle>
           </EmptyHeader>
@@ -261,7 +261,7 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
             onSeek={seek}
           />
         ) : (
-          <div className="min-h-0 flex-1 rounded-[20px] bg-background" />
+          <div className="min-h-0 flex-1 rounded-[20px] bg-background"/>
         )
       ) : (
         <ScrollArea
@@ -270,7 +270,7 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
           scrollFade
           className="lyrics-plain relative min-h-0 flex-1 touch-pan-y rounded-[20px] bg-background font-sans text-foreground text-sm leading-loose **:data-[slot=scroll-area-viewport]:touch-pan-y"
         >
-          <div className="whitespace-pre-wrap break-words px-4 py-4 in-[.lyrics-expanded]:px-0">
+          <div className="whitespace-pre-wrap wrap-break-word px-4 py-4 in-[.lyrics-expanded]:px-0">
             {parsed.plainText}
           </div>
         </ScrollArea>
@@ -297,7 +297,7 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
                 />
               }
             >
-              <MyLocationIcon aria-hidden="true" className="size-5" />
+              <MyLocationIcon aria-hidden="true" className="size-5"/>
             </TooltipTrigger>
             <TooltipPopup>定位当前行</TooltipPopup>
           </Tooltip>
@@ -312,11 +312,11 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
             variant={translations ? 'secondary' : 'ghost'}
             onClick={() => setTranslations((value) => !value)}
           >
-            <TranslateIcon aria-hidden="true" className="size-5" />
+            <TranslateIcon aria-hidden="true" className="size-5"/>
           </Button>
         )}
         {!expanded && (
-          <DrawerClose render={<Button type="button" variant="ghost" />}>
+          <DrawerClose render={<Button type="button" variant="ghost"/>}>
             关闭
           </DrawerClose>
         )}
@@ -333,18 +333,23 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
         }}
       >
         <Dialog.Portal>
-          <Dialog.Popup className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
-            <div className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-col gap-x-[7vw] lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
-              <header className="flex min-w-0 flex-col gap-2 pt-5 pb-2 lg:col-start-2 lg:flex-row-reverse lg:items-center">
+          <Dialog.Popup
+            className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
+            <div
+              className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-col gap-x-[7vw] lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+              <header
+                className="flex min-w-0 flex-col gap-2 pt-5 pb-2 lg:col-start-2 lg:flex-row-reverse lg:items-center">
                 {header}
               </header>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-1 lg:col-start-2 lg:row-start-2">
                 {panel}
               </div>
-              <footer className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-5">
+              <footer
+                className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-5">
                 {footer}
               </footer>
-              <div className="flex min-w-0 flex-col gap-1 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] lg:col-start-1 lg:row-span-full lg:justify-center lg:gap-3 lg:pb-0">
+              <div
+                className="flex min-w-0 flex-col gap-1 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] lg:col-start-1 lg:row-span-full lg:justify-center lg:gap-3 lg:pb-0">
                 {currentTrack && (
                   <div className="hidden min-w-0 flex-col lg:flex">
                     <ArtworkImage
@@ -360,8 +365,8 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
                     </div>
                   </div>
                 )}
-                <PlaybackProgress key={currentTrack?.id} />
-                <PlaybackControls />
+                <PlaybackProgress key={currentTrack?.id}/>
+                <PlaybackControls/>
               </div>
             </div>
           </Dialog.Popup>

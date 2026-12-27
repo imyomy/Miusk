@@ -2,7 +2,9 @@
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
+import * as m from "motion/react-m";
 import type React from "react";
+import { SPRING_FAST } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export function RadioGroup({
@@ -25,15 +27,36 @@ export function Radio({
   return (
     <RadioPrimitive.Root
       className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-input bg-background not-dark:bg-clip-padding shadow-xs/5 outline-none transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-full not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/48 data-disabled:cursor-not-allowed data-disabled:opacity-64 sm:size-4 dark:not-data-checked:bg-input/32 dark:aria-invalid:ring-destructive/24 dark:not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)] [[data-disabled],[data-checked],[aria-invalid]]:shadow-none",
+        "relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-muted-foreground/60 bg-transparent text-primary-foreground outline-none transition-[transform,background-color,border-color,box-shadow] duration-250 ease-spring motion-reduce:transition-colors pointer-coarse:after:absolute pointer-coarse:after:size-11 motion-safe:active:scale-92",
+        "not-aria-invalid:hover:border-primary/80 not-aria-invalid:hover:bg-primary/8 not-aria-invalid:hover:ring-4 not-aria-invalid:hover:ring-primary/12 not-aria-invalid:focus-visible:border-primary not-aria-invalid:focus-visible:ring-4 not-aria-invalid:focus-visible:ring-primary/24",
+        "not-aria-invalid:data-checked:border-primary not-aria-invalid:data-checked:bg-primary not-aria-invalid:data-checked:hover:border-primary/90 not-aria-invalid:data-checked:hover:bg-primary/90",
+        "aria-invalid:border-destructive aria-invalid:bg-destructive/8 aria-invalid:hover:ring-4 aria-invalid:hover:ring-destructive/14 aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-4 aria-invalid:focus-visible:ring-destructive/28 aria-invalid:data-checked:bg-destructive aria-invalid:data-checked:text-white dark:aria-invalid:data-checked:text-background",
+        "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       data-slot="radio"
       {...props}
     >
       <RadioPrimitive.Indicator
-        className="absolute -inset-px flex size-4.5 items-center justify-center rounded-full before:size-2 before:rounded-full before:bg-primary-foreground data-unchecked:hidden data-checked:bg-primary sm:size-4 sm:before:size-1.5"
+        className="pointer-events-none flex items-center justify-center"
         data-slot="radio-indicator"
+        keepMounted
+        render={(
+          indicatorProps: React.ComponentProps<"span">,
+          state: RadioPrimitive.Indicator.State,
+        ) => (
+          <span {...indicatorProps}>
+            <m.span
+              animate={{
+                opacity: state.checked ? 1 : 0,
+                scale: state.checked ? 1 : 0.35,
+              }}
+              className="size-2 rounded-full bg-current"
+              initial={false}
+              transition={SPRING_FAST}
+            />
+          </span>
+        )}
       />
     </RadioPrimitive.Root>
   );
