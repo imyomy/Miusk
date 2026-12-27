@@ -1,21 +1,16 @@
 import { Checkbox } from '@/components/ui/checkbox'
 import { useState } from 'react'
 import { hasPermission } from '@miusk/shared'
-import SaveIcon from '~icons/material-symbols/save-outline-rounded'
-import LyricsIcon from '~icons/material-symbols/lyrics-outline-rounded'
-import EditIcon from '~icons/material-symbols/edit-rounded'
-import EditNoteIcon from '~icons/material-symbols/edit-note-rounded'
-import { Link, useRouteContext } from '@tanstack/react-router'
+import { useRouteContext } from '@tanstack/react-router'
 import type { TrackResponse } from '@miusk/shared'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
 import GraphicEqIcon from '~icons/material-symbols/graphic-eq-rounded'
-import InfoOutlineIcon from '~icons/material-symbols/info-outline-rounded'
 import MoreHorizIcon from '~icons/material-symbols/more-horiz'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PlaylistAddIcon from '~icons/material-symbols/playlist-add-rounded'
+import QueueAddIcon from '~icons/material-symbols/add-to-queue-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
-import { AlbumIcon } from '@/components/icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
@@ -37,7 +32,6 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ArtworkImage } from './artwork'
-import { MediaDialog, type MediaSelection } from './media-dialog'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 import type { TrackSelection } from './track-actions'
@@ -49,7 +43,6 @@ interface TrackTableProps {
   mode?: 'cover' | 'trackNumber'
   showArtist?: boolean
   showYear?: boolean
-  showAlbumLink?: boolean
   onPlay?: (index: number) => void
   onInspectTrack: (trackId: string, index: number) => void
   onAddToPlaylist: (track: TrackResponse) => void
@@ -64,7 +57,6 @@ export function TrackTable({
   mode = 'cover',
   showArtist = true,
   showYear = false,
-  showAlbumLink = true,
   onPlay,
   onInspectTrack,
   onAddToPlaylist,
@@ -75,8 +67,6 @@ export function TrackTable({
     usePlayer()
 
   const { user } = useRouteContext({ from: '/_authenticated' })
-  const [media, setMedia] = useState<MediaSelection>()
-  const [editing, setEditing] = useState<TrackResponse | null>(null)
   const { ids: selected, select: setSelected } = selection
   const [batchOpen, setBatchOpen] = useState(false)
   const byId = new Map<string, TrackResponse>()
@@ -327,68 +317,19 @@ export function TrackTable({
                           <MoreHorizIcon aria-hidden="true" />
                         </MenuTrigger>
                         <MenuPopup align="end">
-                          <MenuItem onClick={play}>
-                            {isCurrentPlaying ? (
-                              <PauseIcon aria-hidden="true" />
-                            ) : (
-                              <PlayIcon aria-hidden="true" />
-                            )}
-                            {isCurrentPlaying ? '暂停' : '立即播放'}
-                          </MenuItem>
                           <MenuItem onClick={() => enqueueNext(track)}>
                             <QueueMusicIcon aria-hidden="true" />
                             下一首播放
                           </MenuItem>
                           <MenuItem onClick={() => appendToQueue(track)}>
-                            <PlaylistAddIcon aria-hidden="true" />
+                            <QueueAddIcon aria-hidden="true" />
                             加入队列
                           </MenuItem>
                           <MenuSeparator />
-                          <MenuItem onClick={() => onInspectTrack(track.id, index)}>
-                            <InfoOutlineIcon aria-hidden="true" />
-                            音频信息与标签
-                          </MenuItem>
-                          {canEdit && (
-                            <>
-                              <MenuItem onClick={() => setEditing(track)}>
-                                <EditIcon aria-hidden="true" />
-                                编辑标签
-                              </MenuItem>
-                              <MenuItem onClick={() => setMedia({ track, mode: 'cover' })}>
-                                <AlbumIcon aria-hidden="true" />
-                                管理封面
-                              </MenuItem>
-                              <MenuItem onClick={() => setMedia({ track, mode: 'lyrics' })}>
-                                <LyricsIcon aria-hidden="true" />
-                                编辑歌词
-                              </MenuItem>
-                              <MenuItem onClick={() => setMedia({ track, mode: 'writeback' })}>
-                                <SaveIcon aria-hidden="true" />
-                                写回文件
-                              </MenuItem>
-                              <MenuItem onClick={() => setSelected([track.id])}>
-                                <EditNoteIcon aria-hidden="true" />
-                                <span>批量编辑<span className="hidden @xs:inline">标签</span></span>
-                              </MenuItem>
-                            </>
-                          )}
                           <MenuItem onClick={() => onAddToPlaylist(track)}>
                             <PlaylistAddIcon aria-hidden="true" />
                             添加到歌单
                           </MenuItem>
-                          {showAlbumLink && track.albumId && (
-                            <MenuItem
-                              render={
-                                <Link
-                                  params={{ albumId: track.albumId }}
-                                  to="/albums/$albumId"
-                                />
-                              }
-                            >
-                              <AlbumIcon className="size-4" />
-                              查看专辑
-                            </MenuItem>
-                          )}
                           {onRemoveTrack && (
                             <>
                               <MenuSeparator />
@@ -425,8 +366,6 @@ export function TrackTable({
           onSaved={() => setSelected(null)}
         />
       )}
-      {media && <MediaDialog {...media} close={() => setMedia(undefined)} />}
-      {editing && <TrackTagDialog track={editing} onClose={() => setEditing(null)} />}
     </>
   )
 }

@@ -18,6 +18,7 @@ import type {
 import { ThemeToggleIcon } from '@/components/icons'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { CommandPalette } from '@/components/layout/command-palette'
+import type { CommandTrackItem } from '@/components/layout/command-palette-search'
 import { FullPageError } from '@/components/layout/route-fallbacks'
 import { TopBar } from '@/components/layout/top-bar'
 import type { TopBarParent } from '@/components/layout/top-bar'
@@ -29,6 +30,7 @@ import {
   TooltipPopup,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { TrackDetailDrawer } from '@/features/music/track-detail-drawer'
 import { GlobalPlayerBar } from '@/features/player/player-bar'
 import { PlayerProvider, usePlayer } from '@/features/player/player-context'
 import {
@@ -116,6 +118,8 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
   const { currentTrack } = usePlayer()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
+  const [preview, setPreview] = useState<CommandTrackItem | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -214,7 +218,19 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
         <GlobalPlayerBar user={user} />
       </SidebarInset>
 
+      <TrackDetailDrawer
+        trackId={preview?.track.id ?? null}
+        tracks={preview?.queue}
+        trackIndex={preview?.queueIndex}
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        user={user}
+      />
       <CommandPalette
+        onInspectTrack={(item) => {
+          setPreview(item)
+          setPreviewOpen(true)
+        }}
         onOpenChange={setCommandOpen}
         open={commandOpen}
         user={user}

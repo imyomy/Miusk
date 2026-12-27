@@ -1,13 +1,34 @@
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Dialog, DialogPopup, DialogTitle } from '../src/components/ui/dialog'
 import { CommandPalette } from '../src/components/layout/command-palette'
 
 window.starts = []
 let closes = 0
-createRoot(document.body).render(
-  <CommandPalette open user={{ permissions: ['LIBRARY_READ'] }} onOpenChange={open => { if (!open) closes++ }} />,
-)
+const previews = []
+let opens = 0
+const root = createRoot(document.body)
+function Fixture({ editing }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <CommandPalette open={open} onInspectTrack={item => previews.push(item.track.id)}
+        user={{ permissions: ['LIBRARY_READ'] }} onOpenChange={next => { if (next) { opens++; setOpen(true) } else closes++ }} />
+      {editing && <Dialog open><DialogPopup><DialogTitle>编辑歌词</DialogTitle><textarea /></DialogPopup></Dialog>}
+    </>
+  )
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function run() {
+  root.render(<Fixture editing />)
+  await wait(100)
+  const shortcut = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
+  shortcut()
+  if (opens) return 'opened over editor'
+  root.render(<Fixture editing={false} />)
+  await wait(100)
+  shortcut()
+  if (opens !== 1) return 'shortcut blocked after edit'
   await wait(100)
   const input = document.querySelector('input')
   const type = value => {
@@ -33,7 +54,10 @@ async function run() {
   await wait(50)
   enter(false)
   await wait(50)
-  return window.starts.join() === '6.2,6.2,0' ? 'passed' : 'starts-' + window.starts.join()
+  document.querySelector('mark').click()
+  await wait(50)
+  if (previews.join() !== 't,t' || closes !== 4) return 'preview-' + previews.join()
+  return window.starts.join() === '6.2,6.2' ? 'passed' : 'starts-' + window.starts.join()
 }
 run().then(result => { document.body.dataset.result = result })
   .catch(error => { document.body.dataset.result = error.message })

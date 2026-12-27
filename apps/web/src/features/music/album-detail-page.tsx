@@ -205,7 +205,6 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
                   onAddToPlaylist={openAddTrackToPlaylist}
                   onInspectTrack={openTrackDetail}
                   queueTracks={tracks}
-                  showAlbumLink={false}
                   showArtist={album.isCompilation}
                   tracks={discTracks}
                 />
@@ -220,7 +219,6 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
           onAddToPlaylist={openAddTrackToPlaylist}
           onInspectTrack={openTrackDetail}
           queueTracks={tracks}
-          showAlbumLink={false}
           showArtist={album.isCompilation}
           tracks={tracks}
         />

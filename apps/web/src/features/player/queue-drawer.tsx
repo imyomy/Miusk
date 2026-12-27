@@ -1,16 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CloseIcon from '~icons/material-symbols/close-rounded'
 import LocateIcon from '~icons/material-symbols/my-location-rounded'
+import RepeatIcon from '~icons/material-symbols/repeat-rounded'
+import RepeatOneIcon from '~icons/material-symbols/repeat-one-rounded'
 import SearchIcon from '~icons/material-symbols/search-rounded'
+import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
 import { Button } from '@/components/ui/button'
+import {
+  ConnectedButtonGroup,
+  ConnectedButtonGroupItem,
+} from '@/components/ui/button-group'
 import {
   Drawer, DrawerDescription, DrawerFooter, DrawerHeader,
   DrawerPanel, DrawerPopup, DrawerTitle,
 } from '@/components/ui/drawer'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { SegmentedList, SegmentedListActionItem } from '@/components/ui/segmented-list'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { ArtworkImage } from '../music/artwork'
 import { PaginationBar } from '../music/pagination-bar'
+import { isPlayMode } from './playback-mode'
 import { usePlayer } from './player-context'
 
 const pageSize = 50
@@ -20,7 +29,17 @@ export function QueueDrawer({ open, onOpenChange }: {
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { queue, currentIndex, jumpToIndex, removeFromQueue, clearQueue, isPlaying } = usePlayer()
+  const {
+    queue,
+    currentIndex,
+    playMode,
+    setPlayMode,
+    jumpToIndex,
+    removeFromQueue,
+    clearQueue,
+    isPlaying,
+  } = usePlayer()
+  const compact = useMediaQuery('(max-height: 500px)')
   const [text, setText] = useState('')
   const [page, setPage] = useState(() => pageOf(currentIndex))
   const [confirm, setConfirm] = useState(false)
@@ -53,13 +72,44 @@ export function QueueDrawer({ open, onOpenChange }: {
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} position="right">
-      <DrawerPopup showCloseButton variant="inset">
-        <DrawerHeader>
-          <DrawerTitle>播放队列</DrawerTitle>
-          <DrawerDescription className="tabular-nums">
-            当前第 {currentIndex + 1} 首
-            {query ? ` · 匹配 ${matches.length} 首` : matches.length <= pageSize && `，共 ${queue.length} 首`}
-          </DrawerDescription>
+      <DrawerPopup
+        showCloseButton
+        variant="inset"
+        className={compact ? '[&>button.absolute]:top-1' : undefined}
+      >
+        <DrawerHeader className={compact
+          ? 'max-h-[55dvh] shrink-0 touch-pan-y gap-1 overflow-y-auto py-1! [&>nav]:pt-0'
+          : undefined}
+        >
+          <div className={compact ? 'flex min-h-10 items-center gap-2 pe-10' : 'flex flex-col gap-2'}>
+            <DrawerTitle className="shrink-0">播放队列</DrawerTitle>
+            <DrawerDescription className="truncate tabular-nums">
+              当前第 {currentIndex + 1} 首
+              {query ? ` · 匹配 ${matches.length} 首` : matches.length <= pageSize && `，共 ${queue.length} 首`}
+            </DrawerDescription>
+          </div>
+          <ConnectedButtonGroup
+            aria-label="播放模式"
+            className="w-full"
+            onValueChange={(value) => {
+              if (isPlayMode(value)) setPlayMode(value)
+            }}
+            size="sm"
+            value={playMode}
+          >
+            <ConnectedButtonGroupItem className="gap-1 px-2 text-xs sm:gap-1.5 sm:px-3 sm:text-sm" value="repeat-all">
+              <RepeatIcon aria-hidden="true" />
+              列表循环
+            </ConnectedButtonGroupItem>
+            <ConnectedButtonGroupItem className="gap-1 px-2 text-xs sm:gap-1.5 sm:px-3 sm:text-sm" value="repeat-one">
+              <RepeatOneIcon aria-hidden="true" />
+              单曲循环
+            </ConnectedButtonGroupItem>
+            <ConnectedButtonGroupItem className="gap-1 px-2 text-xs sm:gap-1.5 sm:px-3 sm:text-sm" value="shuffle">
+              <ShuffleIcon aria-hidden="true" />
+              随机播放
+            </ConnectedButtonGroupItem>
+          </ConnectedButtonGroup>
           <div className="flex items-center gap-2">
             <InputGroup variant="pill">
               <InputGroupAddon align="inline-start"><SearchIcon /></InputGroupAddon>
@@ -106,8 +156,8 @@ export function QueueDrawer({ open, onOpenChange }: {
                   ref={active ? current : undefined}
                   selected={active}
                   onClick={() => jumpToIndex(index)}
-                  className="gap-3 pe-2 [&_.flex-1>span]:w-full [&_button[data-slot=segmented-list-action]]:w-full"
-                  icon={<ArtworkImage artworkId={item.artworkId} thumbnail className="size-9 rounded-[10px]" kind="track" />}
+                  className="gap-3 pe-2 [&>span:first-child]:size-9 [&_.flex-1>span]:w-full [&_button[data-slot=segmented-list-action]]:w-full"
+                  icon={<ArtworkImage artworkId={item.artworkId} thumbnail className="size-9 shrink-0 rounded-[10px]" kind="track" />}
                   title={<span className="block truncate">{item.title}</span>}
                   description={<span className="block truncate text-xs">{item.displayArtist}</span>}
                   trailing={
@@ -130,7 +180,9 @@ export function QueueDrawer({ open, onOpenChange }: {
             })}
           </SegmentedList>
         </DrawerPanel>
-        <DrawerFooter className="flex-row items-center justify-end">
+        <DrawerFooter className={compact
+          ? 'flex-row items-center justify-end pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]'
+          : 'flex-row items-center justify-end'}>
           {confirm && <Button onClick={() => setConfirm(false)} variant="ghost">取消</Button>}
           <Button
             onClick={() => confirm ? clearQueue() : setConfirm(true)}

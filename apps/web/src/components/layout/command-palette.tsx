@@ -64,6 +64,7 @@ import type {
   CommandActionItem,
   CommandPaletteGroup,
   CommandPaletteItem,
+  CommandTrackItem,
 } from './command-palette-search'
 import { CommandTrackResult } from './command-track-result'
 
@@ -78,12 +79,14 @@ function DarkThemeIcon(props: SVGProps<SVGSVGElement>) {
 interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onInspectTrack: (item: CommandTrackItem) => void
   user: UserProfileResponse
 }
 
 export function CommandPalette({
   open,
   onOpenChange,
+  onInspectTrack,
   user,
 }: CommandPaletteProps) {
   const router = useRouter()
@@ -118,6 +121,8 @@ export function CommandPalette({
         event.key.toLowerCase() === 'k'
       ) {
         event.preventDefault()
+        // Keep the current edit target and draft intact while a modal is open.
+        if (!open && document.querySelector('[data-slot="dialog-popup"][data-open]')) return
         onOpenChange(!open)
       }
     }
@@ -462,10 +467,11 @@ export function CommandPalette({
         item.onSelect()
         return
       case 'track':
-        playTrack(
-          item.track, item.queue, item.queueIndex,
-          seek ? playbackStart(item.metadata?.lyricsMatch?.startTimeMs) : 0,
-        )
+        if (seek) {
+          playTrack(item.track, item.queue, item.queueIndex, playbackStart(item.metadata?.lyricsMatch?.startTimeMs))
+        } else {
+          onInspectTrack(item)
+        }
         return
       case 'album':
         void router.navigate({
@@ -709,7 +715,7 @@ export function CommandPalette({
               <span className="flex items-center gap-1">
                 <Kbd>↵</Kbd>
                 <span className="ms-0.5">
-                  {highlighted?.kind === 'track' ? '播放' : highlighted?.kind === 'completion' ? '补全' : '打开'}
+                  {highlighted?.kind === 'track' ? '预览标签' : highlighted?.kind === 'completion' ? '补全' : '打开'}
                 </span>
               </span>
               {timedTrack && (

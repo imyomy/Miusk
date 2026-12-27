@@ -5,6 +5,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError, hasPermission } from '@miusk/shared'
 import type { TrackResponse, UserProfileResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
+import EditIcon from '~icons/material-symbols/edit-rounded'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PlaylistAddIcon from '~icons/material-symbols/playlist-add-rounded'
@@ -18,9 +19,7 @@ import {
 } from '@/components/ui/button-group'
 import {
   Drawer,
-  DrawerClose,
   DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerPanel,
   DrawerPopup,
@@ -31,6 +30,8 @@ import {
   SegmentedListActionItem,
   SegmentedListItem,
 } from '@/components/ui/segmented-list'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { Skeleton } from '@/components/ui/skeleton'
 import { parseLyrics } from '@miusk/lyrics'
 import { usePlayer } from '@/features/player/player-context'
@@ -53,6 +54,7 @@ import {
 import { getTrackDetailFn } from '@/server/catalog.functions'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
+import { MediaDialog, type MediaSelection } from './media-dialog'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 
@@ -77,7 +79,8 @@ export function TrackDetailDrawer({
 }: TrackDetailDrawerProps) {
   const fetchDetail = useServerFn(getTrackDetailFn)
   const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
-  const [editing, setEditing] = useState(false)
+  const canEdit = hasPermission(user, 'METADATA_EDIT')
+  const [editor, setEditor] = useState<'tags' | MediaSelection['mode'] | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
   const [selectedLyricsId, setSelectedLyricsId] = useState<string | null>(null)
 
@@ -155,18 +158,46 @@ export function TrackDetailDrawer({
             {track ? (
               <>
                 <div className="flex items-center gap-3.5 pe-8">
-                  <ArtworkImage
-                    artworkId={track.artworkId}
-                    className="size-16 rounded-[14px]"
-                    kind="track"
-                  />
+                  <div className="relative shrink-0">
+                    <ArtworkImage
+                      artworkId={track.artworkId}
+                      className="size-16 rounded-[14px]"
+                      kind="track"
+                    />
+                    {canEdit && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          aria-label="管理封面"
+                          className="absolute inset-0 flex cursor-pointer items-end justify-end rounded-[14px] outline-none hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => setEditor('cover')}
+                        >
+                          <span className="m-1 grid size-6 place-items-center rounded-full bg-black/65 text-white">
+                            <EditIcon aria-hidden="true" className="size-3.5" />
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipPopup>管理封面</TooltipPopup>
+                      </Tooltip>
+                    )}
+                  </div>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <DrawerTitle className="line-clamp-2 text-lg [overflow-wrap:anywhere]">
                       {track.title}
                     </DrawerTitle>
                     <DrawerDescription className="truncate">
                       {track.displayArtist}
-                      {detail.album ? ` · ${detail.album.title}` : ''}
+                      {detail.album && (
+                        <>
+                          {' · '}
+                          <Link
+                            className="underline-offset-4 hover:underline focus-visible:underline"
+                            onClick={() => onOpenChange(false)}
+                            params={{ albumId: detail.album.id }}
+                            to="/albums/$albumId"
+                          >
+                            {detail.album.title}
+                          </Link>
+                        </>
+                      )}
                     </DrawerDescription>
                   </div>
                 </div>
@@ -237,9 +268,14 @@ export function TrackDetailDrawer({
               <>
                 {/* 基础标签 */}
                 <section className="flex flex-col gap-2">
-                  <h3 className="px-1 font-medium text-muted-foreground text-xs">
-                    基础标签
-                  </h3>
+                  <div className="flex items-center justify-between gap-2 ps-1">
+                    <h3 className="font-medium text-muted-foreground text-xs">基础标签</h3>
+                    {canEdit && (
+                      <Button variant="ghost" size="xs" onClick={() => setEditor('tags')}>
+                        编辑标签
+                      </Button>
+                    )}
+                  </div>
                   <SegmentedList className="[overflow-wrap:anywhere] [&>li>div:has(>div+div)]:grid [&>li>div:has(>div+div)]:grid-cols-[max-content_minmax(0,1fr)] [&>li>div>div:first-child]:min-w-0 [&>li>div>div+div]:justify-end [&>li>div>div+div]:text-end">
                     <SegmentedListItem title="标题" trailing={track.title} />
                     <SegmentedListItem
@@ -338,6 +374,70 @@ export function TrackDetailDrawer({
                     )}
                   </SegmentedList>
                 </section>
+
+                {(activeLyrics || canEdit) && (
+                  <section className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 ps-1">
+                      <h3 className="font-medium text-muted-foreground text-xs">歌词</h3>
+                      {canEdit && (
+                        <Button variant="ghost" size="xs" onClick={() => setEditor('lyrics')}>
+                          {lyricsEntries.some(entry => entry.item.isPrimary) ? '编辑歌词' : '添加歌词'}
+                        </Button>
+                      )}
+                    </div>
+                    {activeLyrics && (
+                      <span className="px-1 font-mono text-muted-foreground text-xs">
+                        {formatLyricsMeta(activeLyrics.item, {
+                          isWordSynced: activeLyrics.parsed.isWordSynced,
+                          offsetMs: activeLyrics.parsed.offsetMs,
+                        })}
+                      </span>
+                    )}
+                    {activeLyrics && lyricsEntries.length > 1 && (
+                      <ConnectedButtonGroup
+                        aria-label="歌词版本"
+                        className="max-w-full self-start overflow-x-auto"
+                        onValueChange={(nextValue) => {
+                          if (typeof nextValue === 'string') {
+                            setSelectedLyricsId(nextValue)
+                          }
+                        }}
+                        size="sm"
+                        value={activeLyrics.item.id}
+                      >
+                        {lyricsEntries.map((entry, index) => (
+                          <ConnectedButtonGroupItem
+                            key={entry.item.id}
+                            value={entry.item.id}
+                          >
+                            {lyricsVariantLabels[index]}
+                          </ConnectedButtonGroupItem>
+                        ))}
+                      </ConnectedButtonGroup>
+                    )}
+                    {activeLyrics ? (
+                      <ScrollArea
+                        overscrollContain
+                        scrollFade
+                        className="relative h-auto max-h-64 w-full rounded-[20px] bg-background **:data-[slot=scroll-area-viewport]:h-auto **:data-[slot=scroll-area-viewport]:max-h-64"
+                      >
+                        <pre className="whitespace-pre-wrap break-words px-4 py-3.5 font-sans text-foreground text-sm leading-relaxed">
+                          {activeLyrics.parsed.isSynced
+                            ? activeLyrics.parsed.lines
+                                .map((line) =>
+                                  line.translation
+                                    ? `${line.text}\n${line.translation}`
+                                    : line.text,
+                                )
+                                .join('\n')
+                            : activeLyrics.parsed.plainText}
+                        </pre>
+                      </ScrollArea>
+                    ) : (
+                      <p className="px-1 text-sm text-muted-foreground">暂无歌词</p>
+                    )}
+                  </section>
+                )}
 
                 {/* 演职人员 */}
                 {detail.credits.length > 0 && (
@@ -475,9 +575,14 @@ export function TrackDetailDrawer({
 
                 {/* 文件与元数据 */}
                 <section className="flex flex-col gap-2">
-                  <h3 className="px-1 font-medium text-muted-foreground text-xs">
-                    文件与元数据
-                  </h3>
+                  <div className="flex items-center justify-between gap-2 ps-1">
+                    <h3 className="font-medium text-muted-foreground text-xs">文件与元数据</h3>
+                    {canEdit && (
+                      <Button variant="ghost" size="xs" onClick={() => setEditor('writeback')}>
+                        写回文件
+                      </Button>
+                    )}
+                  </div>
                   <SegmentedList>
                     <SegmentedListItem
                       description={
@@ -552,87 +657,16 @@ export function TrackDetailDrawer({
                     />
                   </SegmentedList>
                 </section>
-
-                {/* 歌词预览 */}
-                {activeLyrics && (
-                  <section className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2 px-1">
-                      <h3 className="font-medium text-muted-foreground text-xs">
-                        歌词预览
-                      </h3>
-                      <span className="font-mono text-muted-foreground text-xs">
-                        {formatLyricsMeta(activeLyrics.item, {
-                          isWordSynced: activeLyrics.parsed.isWordSynced,
-                          offsetMs: activeLyrics.parsed.offsetMs,
-                        })}
-                      </span>
-                    </div>
-                    {lyricsEntries.length > 1 && (
-                      <ConnectedButtonGroup
-                        aria-label="歌词版本"
-                        className="max-w-full self-start overflow-x-auto"
-                        onValueChange={(nextValue) => {
-                          if (typeof nextValue === 'string') {
-                            setSelectedLyricsId(nextValue)
-                          }
-                        }}
-                        size="sm"
-                        value={activeLyrics.item.id}
-                      >
-                        {lyricsEntries.map((entry, index) => (
-                          <ConnectedButtonGroupItem
-                            key={entry.item.id}
-                            value={entry.item.id}
-                          >
-                            {lyricsVariantLabels[index]}
-                          </ConnectedButtonGroupItem>
-                        ))}
-                      </ConnectedButtonGroup>
-                    )}
-                    <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-[20px] bg-background px-4 py-3.5 font-sans text-foreground text-sm leading-relaxed">
-                      {activeLyrics.parsed.isSynced
-                        ? activeLyrics.parsed.lines
-                            .map((line) =>
-                              line.translation
-                                ? `${line.text}\n${line.translation}`
-                                : line.text,
-                            )
-                            .join('\n')
-                        : activeLyrics.parsed.plainText}
-                    </pre>
-                  </section>
-                )}
               </>
             ) : null}
           </DrawerPanel>
-
-          <DrawerFooter>
-            {detail?.album && (
-              <Button
-                render={
-                  <Link
-                    onClick={() => onOpenChange(false)}
-                    params={{ albumId: detail.album.id }}
-                    to="/albums/$albumId"
-                  />
-                }
-                variant="secondary"
-              >
-                打开专辑
-              </Button>
-            )}
-            {track && hasPermission(user, 'METADATA_EDIT') && (
-              <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
-                编辑标签
-              </Button>
-            )}
-            <DrawerClose render={<Button type="button" variant="ghost" />}>
-              关闭
-            </DrawerClose>
-          </DrawerFooter>
         </DrawerPopup>
       </Drawer>
-      {editing && track && <TrackTagDialog track={track} onClose={() => setEditing(false)} />}
+      {canEdit && track && editor && (
+        editor === 'tags'
+          ? <TrackTagDialog track={track} onClose={() => setEditor(null)} />
+          : <MediaDialog mode={editor} track={track} close={() => setEditor(null)} />
+      )}
 
       {track && (
         <AddToPlaylistDialog

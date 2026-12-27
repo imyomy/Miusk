@@ -37,6 +37,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { buildLyricsVariantLabels, formatLyricsMeta } from '@/lib/format'
@@ -263,12 +264,16 @@ export function LyricsDrawer({ open, fullscreen, onOpenChange }: LyricsDrawerPro
           <div className="min-h-0 flex-1 rounded-[20px] bg-background" />
         )
       ) : (
-        <div
+        <ScrollArea
           data-base-ui-swipe-ignore
-          className="lyrics-plain flex-1 touch-pan-y overflow-y-auto whitespace-pre-wrap break-words rounded-[20px] bg-background px-4 py-4 font-sans text-foreground text-sm leading-loose"
+          overscrollContain
+          scrollFade
+          className="lyrics-plain relative min-h-0 flex-1 touch-pan-y rounded-[20px] bg-background font-sans text-foreground text-sm leading-loose **:data-[slot=scroll-area-viewport]:touch-pan-y"
         >
-          {parsed.plainText}
-        </div>
+          <div className="whitespace-pre-wrap break-words px-4 py-4 in-[.lyrics-expanded]:px-0">
+            {parsed.plainText}
+          </div>
+        </ScrollArea>
       )}
     </>
   )

@@ -19,12 +19,15 @@
 
 **写页面前先查 [“用哪个组件”](../../.agents/skills/miusk-admin-ui/references/component-style.md#用哪个组件)**：分区用 `PageSection`，设置项用 `SegmentedList`，数据用 `Table variant="segmented"`，单选用 `ConnectedButtonGroup`，颜色用 `ColorPicker`。
 
-最容易做错的四点：
+最容易做错的五点：
 
 1. **页面要饱满**：不允许一整页只有一小块 Card 有内容、其余全空。去掉边框但内容仍缩在一角，同样不合格。能铺满页面的容器可以使用。
 2. **替用户做决定**：指删去“从图片取色”这类意义不明的功能，不是删减现有功能。用途清楚的功能必须保留，想删去指导未点名的功能先问用户。
 3. **说明只删废话**：删去复述标题的句子和技术术语，有用的说明直接显示，不藏进 Tooltip。
 4. **切换控件不位移**：侧边栏切换按钮等控件在切换前后停在同一屏幕位置。
+5. **操作就近放置**。新增操作优先放到对应内容或工具栏旁，避免在行尾「⋯」菜单重复已有入口。批量操作放在列表工具栏。
+   - 曲目行尾菜单只保留「下一首播放」「加入队列」「添加到歌单」，可编辑的歌单另提供「移出歌单」。
+   - 点击曲目行或选择搜索结果打开详情侧栏，点击列表封面或音轨号播放或暂停。在侧栏点击专辑名进入专辑，点击封面管理图片。编辑标签、编辑或添加歌词、写回文件分别放在「基础标签」「歌词」「文件与元数据」分区。
 
 当前导航与权限约定见 [navigation-ia.md](../../.agents/skills/miusk-admin-ui/references/navigation-ia.md)。实现页面时，按实际需要查阅 [visual-system.md](../../.agents/skills/miusk-admin-ui/references/visual-system.md) 与 [page-archetypes.md](../../.agents/skills/miusk-admin-ui/references/page-archetypes.md)。
 

@@ -3,6 +3,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { parseLyrics } from '@miusk/lyrics'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import { saveLyricsFn } from '@/server/catalog.functions'
 import type { EditorProps } from './media-dialog'
@@ -45,9 +46,20 @@ export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
         <label htmlFor="lyrics-content" className="text-sm">主歌词</label>
         <Button variant="secondary" size="sm" onClick={() => picker.current?.click()}>导入 LRC</Button>
       </div>
-      <Textarea id="lyrics-content" className="h-[38dvh] resize-y leading-6"
-        placeholder="输入歌词或粘贴 LRC" value={text}
-        onChange={(e) => { setText(e.target.value); setError('') }} />
+      <ScrollArea
+        overscrollContain
+        scrollbarGutter
+        className="relative h-[38dvh] w-full rounded-[14px] border border-transparent bg-secondary text-sm leading-5.5 transition-[border-color,background-color,box-shadow] duration-200 hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] has-focus-visible:border-primary has-focus-visible:bg-card has-focus-visible:ring-2 has-focus-visible:ring-primary/20 has-disabled:pointer-events-none has-disabled:opacity-50 **:data-[slot=scroll-area-content]:flex **:data-[slot=scroll-area-content]:min-h-full **:data-[slot=scroll-area-content]:flex-col **:data-[slot=scroll-area-viewport]:focus-visible:ring-0 **:data-[slot=scroll-area-viewport]:focus-visible:ring-offset-0"
+      >
+        <Textarea
+          id="lyrics-content"
+          unstyled
+          className="grid flex-1"
+          placeholder="输入歌词或粘贴 LRC"
+          value={text}
+          onChange={(e) => { setText(e.target.value); setError('') }}
+        />
+      </ScrollArea>
       {synced && (
         <label className="grid grid-cols-[1fr_7rem] items-center gap-2 text-sm">
           时间偏移（毫秒）
