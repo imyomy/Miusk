@@ -322,3 +322,27 @@ describe('findActiveLyricIndex', () => {
     expect(findActiveLyricIndex(lines, 12000)).toBe(2)
   })
 })
+
+test('timed blanks clear open lines before offset and never replace real text', () => {
+  const parsed = parseLyrics([
+    '[offset:500]',
+    '[00:05][00:06]',
+    '[00:01]',
+    '[00:01]First',
+    '[00:01]译文',
+    '[00:08]Second[00:10]',
+    '[00:09]',
+  ].join('\n'))
+  expect(parsed.lines).toEqual([
+    { timeMs: 500, text: 'First', translation: '译文', endTimeMs: 4500 },
+    { timeMs: 7500, text: 'Second', endTimeMs: 9500 },
+  ])
+  expect(parsed.plainText).toBe('First\n译文\nSecond')
+  expect(parseLyrics('[00:10]\n[00:20]').isSynced).toBe(false)
+})
+
+test('recognizes a single timed word and ignores blanks before its onset', () => {
+  const parsed = parseLyrics('[00:01]<00:03>Yeah\n[00:02]\n[00:04]')
+  expect(parsed.isWordSynced).toBe(true)
+  expect(parsed.lines[0].endTimeMs).toBe(4000)
+})

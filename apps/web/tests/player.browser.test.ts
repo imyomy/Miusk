@@ -31,7 +31,8 @@ test.skipIf(!chrome)('player transitions and delayed lyrics binding in Chromium'
       }],
     })
     const html = join(dir, 'index.html')
-    await Bun.write(html, '<body><script src="player.fixture.js"></script></body>')
+    const css = await Bun.file(join(import.meta.dir, '../../../packages/lyrics/src/style.css')).text()
+    await Bun.write(html, `<!doctype html><meta charset="utf-8"><style>${css} .miusk-lc { height: 160px; }</style><body><script src="player.fixture.js"></script></body>`)
     const result = Bun.spawnSync([
       chrome!, '--headless', '--disable-background-networking',
       `--user-data-dir=${dir}/profile`, '--virtual-time-budget=3000',

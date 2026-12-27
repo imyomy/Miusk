@@ -249,10 +249,7 @@ export function subscribeAudioClock(
   }
 
   const handleVisibilityChange = () => {
-    if (doc?.hidden) {
-      stopLoop()
-      return
-    }
+    // Freeze WAAPI effects as well as the frame loop on background tabs.
     sync(true)
   }
 
