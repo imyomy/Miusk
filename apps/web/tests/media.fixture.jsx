@@ -5,16 +5,18 @@ import { MediaDialog } from '../src/features/music/media-dialog'
 const root = createRoot(document.body.appendChild(document.createElement('main')))
 const track = { id: 'a', relativePath: 'song.mp3', title: 'Song', displayArtist: 'Artist' }
 const wait = () => new Promise(resolve => setTimeout(resolve, 50))
-async function open(mode) {
+let sequence = 0
+async function open(mode, media = {}) {
+  window.media = media
   window.saved = null
   root.render(
     <QueryClientProvider client={new QueryClient()}>
-      <MediaDialog key={mode} mode={mode} track={track} close={() => {}} />
+      <MediaDialog key={++sequence} mode={mode} track={track} close={() => {}} />
     </QueryClientProvider>,
   )
   for (let n = 0; n < 30; n++) {
     await wait()
-    if (document.querySelector('fieldset')) return
+    if (media.writebackStatus === 'READ_ONLY' ? document.body.innerText.includes('只读') : document.querySelector('fieldset')) return
   }
   throw new Error('No editor for ' + mode)
 }
@@ -47,14 +49,27 @@ async function run() {
   await click('fieldset > button:last-child')
   if (window.saved?.content !== '[offset:100]\n[00:01.00]test') throw new Error('lyrics offset')
 
+  if (!window.toast.title.includes('保存到曲库')) throw new Error('lyrics toast')
+  await open('writeback', { writebackStatus: 'READ_ONLY' })
+  if (document.querySelector('fieldset')) throw new Error('readonly submission')
   await open('writeback')
   const switches = document.querySelectorAll('[role=switch]')
   if (switches.length !== 2 || [...switches].some(el => el.getAttribute('aria-checked') !== 'false'))
     throw new Error('media must be opt-in')
+  await click('fieldset [data-slot=dialog-footer] button')
+  if (window.saved?.fields.join() !== 'title' || !window.toast.description.includes('.miusk-1.bak'))
+    throw new Error('text only writeback')
   await click('[role=switch]')
   await click('fieldset [data-slot=dialog-footer] button')
   if (window.saved?.fields.join() !== 'title,artworkId' || window.saved.revision !== 1)
     throw new Error('writeback selection')
+  for (const [key, message] of [['conflict', '重新加载'], ['recovery', '.miusk-123.bak'], ['readonly', '可写'], ['failure', '写回失败']]) {
+    await open('writeback')
+    window.failure = window.errors[key]
+    await click('fieldset [data-slot=dialog-footer] button')
+    if (!document.body.innerText.includes(message)) throw new Error(key)
+    if (key !== 'failure' && document.querySelector('fieldset')) throw new Error('unsafe retry ' + key)
+  }
   document.body.dataset.result = 'passed'
 }
 run().catch(error => { document.body.dataset.result = error.message })

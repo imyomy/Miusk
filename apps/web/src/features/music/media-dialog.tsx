@@ -34,6 +34,7 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [blocked, setBlocked] = useState(false)
   const query = useQuery({
     queryKey: ['track-media', track.id],
     queryFn: async () => {
@@ -49,15 +50,22 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
     setPending(true)
     try {
       const result = await save()
-      if (!result.ok) return setError(formatLibraryError(result.error))
+      if (!result.ok) {
+        if (mode === 'writeback' && ['TAG_RECOVERY_REQUIRED', 'TAG_READ_ONLY', 'TAG_FILE_CHANGED', 'METADATA_VERSION_CONFLICT'].includes(result.error.code)) {
+          setBlocked(true)
+          void client.invalidateQueries({ queryKey: ['track-detail'] })
+        }
+        return setError(formatLibraryError(result.error))
+      }
       close()
       toastManager.add('backup' in result.data
         ? { type: 'success', title: '标签已写回', description: '同目录备份 ' + result.data.backup }
-        : { type: 'success', title: mode === 'cover' ? '封面已更新' : '歌词已更新' })
+        : { type: 'success', title: mode === 'cover' ? '封面已保存到曲库' : '歌词已保存到曲库' })
       void client.invalidateQueries()
       void router.invalidate()
     } catch {
-      setError('保存失败，请重试')
+      setError(mode === 'writeback' ? '未能确认写回结果，请重新打开核对文件状态' : '保存失败，请重试')
+      if (mode === 'writeback') setBlocked(true)
     } finally {
       setPending(false)
     }
@@ -70,7 +78,7 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
           <DialogDescription className="truncate">{track.title} · {track.displayArtist}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {mode === 'writeback' && track.writebackStatus === 'READ_ONLY' ? (
+          {blocked ? null : mode === 'writeback' && query.data?.writebackStatus === 'READ_ONLY' ? (
             <p className="text-sm">当前曲库为只读，无法写回文件。</p>
           ) : mode === 'writeback' && !/\.(flac|mp3|wav|wave)$/i.test(track.relativePath) ? (
             <p className="text-sm">目前支持写回标准 FLAC、MP3 和 RIFF WAV 文件。</p>

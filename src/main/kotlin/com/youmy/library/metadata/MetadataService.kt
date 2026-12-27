@@ -117,11 +117,9 @@ class MetadataService(internal val db: DatabaseManager) {
         if (patch.targetAlbumId != null || relationFields.any { it != "artworkId" && values[it] != state.values[it] }) {
             updateRelations(row, state.values, values, patch.targetAlbumId, this@MetadataService.db.isSqlite)
         }
-        val readonly = MusicLibrariesTable.select(MusicLibrariesTable.isReadonly)
-            .where { MusicLibrariesTable.id eq row[TracksTable.libraryId] }.single()[MusicLibrariesTable.isReadonly]
         TracksTable.update({ TracksTable.id eq id }) {
             values.writeTo(it)
-            next.save(it, if (readonly) WritebackStatus.READ_ONLY else WritebackStatus.SYNCED)
+            next.save(it, row.writebackState(next).status)
             it[updatedAt] = System.currentTimeMillis()
         }
         val album = row[TracksTable.albumId]

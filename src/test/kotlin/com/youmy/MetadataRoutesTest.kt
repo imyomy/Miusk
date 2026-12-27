@@ -249,6 +249,6 @@ class MetadataRoutesTest {
         DatabaseFactory.init(cfg, *AllLibraryTables).use { db ->
             assertEquals(saved, MetadataService(db).get(track.id))
         }
-        assertEquals(WritebackStatus.LIBRARY_ONLY, get<TrackDetailResponse>("tracks/${track.id}").track.writebackStatus)
+        assertEquals(WritebackStatus.PENDING_WRITE, get<TrackDetailResponse>("tracks/${track.id}").track.writebackStatus)
     }
 }

@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { formatLibraryError } from '@miusk/shared'
+import { mediaSample, errors } from './media.samples'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +8,13 @@ import { pathToFileURL } from 'node:url'
 
 const chrome = process.env.CHROME_BIN ??
   ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+
+test('shared writeback responses keep conflicts and recovery instructions distinct', () => {
+  expect(formatLibraryError(errors.conflict)).toContain('重新加载')
+  expect(formatLibraryError(errors.recovery)).toContain('.miusk-123.bak')
+  expect(formatLibraryError(errors.failure)).toContain('写回失败')
+  expect(formatLibraryError(errors.readonly)).toContain('可写')
+})
 
 test.skipIf(!chrome)('album removal, LRC import and optional media writeback', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-media-'))
@@ -25,14 +34,15 @@ test.skipIf(!chrome)('album removal, LRC import and optional media writeback', a
               export default () => null
               export const useRouter = () => ({ invalidate() {} })
               export const useServerFn = fn => fn
-              export const toastManager = { add() {} }
+              export const toastManager = { add(toast) { window.toast = toast } }
+              window.errors = ${JSON.stringify(errors)}
               export const loadMediaFn = async () => ({ ok: true, data: {
-                revision: 1, lyrics: '', artworkId: 'cover', albumRevisions: { a: 1, b: 2 },
-                pendingTags: ['title', 'artworkId', 'lyrics'],
+                ...${JSON.stringify(mediaSample)}, ...window.media,
               } })
               const save = async ({ data }) => {
                 window.saved = data
-                return { ok: true, data: {} }
+                if (window.failure) return { ok: false, error: window.failure }
+                return { ok: true, data: data.fields ? { backup: '.miusk-1.bak' } : {} }
               }
               export { save as saveCoverFn, save as saveLyricsFn, save as writeTagsFn }
             `,

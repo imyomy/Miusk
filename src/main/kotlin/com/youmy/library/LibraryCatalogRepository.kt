@@ -215,15 +215,30 @@ class ExposedLibraryCatalogRepository(
                 }.distinct()
 
                 val existingRowId = existingId(item)
+                val scannedLyricsSources = listOf(LyricsSourceType.EMBEDDED.name, LyricsSourceType.SIDECAR_LRC.name)
+                val preservedLyrics = if (existingRowId == null) emptyList() else
+                    LyricsTable.select(LyricsTable.isPrimary, LyricsTable.sourceType, LyricsTable.content)
+                        .where { (LyricsTable.trackId eq existingRowId) and (LyricsTable.sourceType notInList scannedLyricsSources) }
+                        .toList()
+                val hasPreservedPrimary = preservedLyrics.any { it[LyricsTable.isPrimary] }
                 val trackId: String
                 if (existingRowId != null) {
                     trackId = existingRowId
+                    val pendingLyrics = preservedLyrics.pendingLyrics(item.lyrics.asSequence()
+                        .filter { it.sourceType == LyricsSourceType.EMBEDDED }.map { it.content })
                     TracksTable.update({ TracksTable.id eq trackId }) {
                         applyTrackColumns(it, libraryId, item, albumId, now, isInsert = false)
                         it[metadataRevision] = TracksTable.metadataRevision + 1L
-                        merged[trackId]?.let { (values, state) ->
-                            values.writeTo(it)
-                            state.save(it, item.writebackStatus)
+                        if (preservedLyrics.isNotEmpty()) it[hasLyrics] = true
+                        val metadata = merged[trackId]
+                        if (metadata != null || pendingLyrics) {
+                            val status = metadata?.second.writeback(
+                                item.writebackStatus == WritebackStatus.READ_ONLY, item.hasEmbeddedCover, pendingLyrics,
+                            ).status
+                            if (metadata != null) {
+                                metadata.first.writeTo(it)
+                                metadata.second.save(it, status)
+                            } else it[writebackStatus] = status.name
                         }
                     }
                     updatedIds += trackId
@@ -255,15 +270,9 @@ class ExposedLibraryCatalogRepository(
                     }
                 }
 
-                val scannedLyricsSources = listOf(LyricsSourceType.EMBEDDED.name, LyricsSourceType.SIDECAR_LRC.name)
                 LyricsTable.deleteWhere {
                     (LyricsTable.trackId eq trackId) and (LyricsTable.sourceType inList scannedLyricsSources)
                 }
-                val preservedLyrics = LyricsTable.select(LyricsTable.isPrimary)
-                    .where { (LyricsTable.trackId eq trackId) and (LyricsTable.sourceType notInList scannedLyricsSources) }
-                    .toList()
-                val hasPreservedLyrics = preservedLyrics.isNotEmpty()
-                val hasPreservedPrimary = preservedLyrics.any { it[LyricsTable.isPrimary] }
                 if (item.lyrics.isNotEmpty()) {
                     LyricsTable.batchInsert(item.lyrics, shouldReturnGeneratedValues = false) { lyr ->
                         this[LyricsTable.id] = UUID.randomUUID().toString()
@@ -278,12 +287,6 @@ class ExposedLibraryCatalogRepository(
                         this[LyricsTable.updatedAt] = now
                     }
                 }
-                if (hasPreservedLyrics && item.lyrics.isEmpty()) {
-                    TracksTable.update({ TracksTable.id eq trackId }) {
-                        it[hasLyrics] = true
-                    }
-                }
-
                 if (!item.musicbrainzRecordingId.isNullOrBlank()) {
                     upsertExternalLink(
                         entityType = ExternalEntityType.TRACK,
@@ -380,7 +383,9 @@ class ExposedLibraryCatalogRepository(
 
 
     override suspend fun getTrackById(id: String): TrackRecord? = db.dbRead {
-        TracksTable.selectAll().where { TracksTable.id eq id }.firstOrNull()?.toTrack()
+        TracksTable.selectAll().where { TracksTable.id eq id }.firstOrNull()?.let { row ->
+            row.toTrack().copy(writebackStatus = row.writebackState().status)
+        }
     }
 
     override suspend fun getAlbumById(id: String): AlbumRecord? = db.dbRead {

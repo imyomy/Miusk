@@ -230,7 +230,7 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
       onClose()
       onSaved?.()
       toastManager.add({
-        title: batch ? `已更新 ${Object.keys(patches).length} 首曲目` : '标签已保存',
+        title: batch ? `已将 ${Object.keys(patches).length} 首曲目的标签保存到曲库` : '标签已保存到曲库',
         type: 'success',
       })
       void client.invalidateQueries({ queryKey: ['track-detail'] })

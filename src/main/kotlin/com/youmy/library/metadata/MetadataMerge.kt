@@ -16,6 +16,29 @@ internal data class FieldOverride(
     val derivedFrom: String? = null,
 )
 
+internal data class WritebackState(val status: WritebackStatus, val pending: Set<String>)
+
+internal fun MetadataState?.writeback(readonly: Boolean, embeddedCover: Boolean, pendingLyrics: Boolean): WritebackState {
+    val overrides = this?.overrides.orEmpty()
+    val fields = buildSet {
+        for ((key, field) in overrides) {
+            if (key.startsWith("custom.")) continue
+            // A sidecar can supply the displayed artwork without any picture in the audio.
+            if (key == "artworkId" && !embeddedCover) {
+                if (field.value != JsonNull) add(key)
+            } else if (field.value != field.file) add(key)
+        }
+        if (pendingLyrics) add("lyrics")
+    }
+    val status = when {
+        readonly -> WritebackStatus.READ_ONLY
+        fields.isNotEmpty() -> WritebackStatus.PENDING_WRITE
+        overrides.values.any { it.value != it.file } -> WritebackStatus.LIBRARY_ONLY
+        else -> WritebackStatus.SYNCED
+    }
+    return WritebackState(status, fields)
+}
+
 internal data class MetadataState(
     val locks: Set<String>,
     val overrides: Map<String, FieldOverride>,
@@ -27,7 +50,7 @@ internal data class MetadataState(
         row[TracksTable.metadataRevision],
     )
 
-    fun save(stmt: UpdateBuilder<*>, fileStatus: WritebackStatus) {
+    fun save(stmt: UpdateBuilder<*>, status: WritebackStatus) {
         stmt[TracksTable.lockedFields] = Json.encodeToString(locks.sorted())
         stmt[TracksTable.metadataOverrides] = Json.encodeToString(overrides)
         stmt[TracksTable.metadataRevision] = revision
@@ -36,11 +59,7 @@ internal data class MetadataState(
             overrides.values.any { it.source == MetadataSource.PLUGIN_SCRAPE } -> MetadataSource.PLUGIN_SCRAPE
             else -> MetadataSource.FILE_TAG
         }.name
-        stmt[TracksTable.writebackStatus] = when {
-            fileStatus != WritebackStatus.SYNCED -> fileStatus
-            overrides.values.any { it.value != it.file } -> WritebackStatus.LIBRARY_ONLY
-            else -> WritebackStatus.SYNCED
-        }.name
+        stmt[TracksTable.writebackStatus] = status.name
     }
 
     fun response(current: JsonObject): TrackMetadata {

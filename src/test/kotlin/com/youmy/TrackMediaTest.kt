@@ -34,6 +34,116 @@ class TrackMediaTest {
         ImageIO.write(BufferedImage(size, size, BufferedImage.TYPE_INT_RGB), "png", it)
     }.let { Base64.getEncoder().encodeToString(it.toByteArray()) }
 
+    private suspend fun LibraryFixture.write(path: String, media: TrackMedia, fields: Set<String> = media.pendingTags) =
+        client.post("/api/v1/$path/writeback") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(WritebackRequest(media.revision, fields))
+        }
+
+    private suspend fun LibraryFixture.checkStatus(path: String, expected: WritebackStatus, fields: Set<String>) {
+        val media = get<TrackMedia>("$path/media")
+        assertEquals(fields, media.pendingTags)
+        assertEquals(expected, media.writebackStatus)
+        assertEquals(expected, get<TrackDetailResponse>(path).track.writebackStatus)
+        assertEquals(expected, get<TrackPageResponse>("tracks").items.single().writebackStatus)
+    }
+
+    @Test
+    fun libraryOnlyAndReadonlyLyrics() = withLibrary {
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val path = "tracks/$id"
+        val original = Files.readAllBytes(music.resolve("one.wav"))
+        val result = client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":0,"changes":{"custom.Note":["local"]}}""")
+        }.body<TrackMetadata>()
+        checkStatus(path, WritebackStatus.LIBRARY_ONLY, emptySet())
+        execute("UPDATE music_libraries SET is_readonly=1")
+        val media = save("$id/lyrics", LyricsEdit(result.revision, "manual")).body<TrackMedia>()
+        assertEquals(HttpStatusCode.Forbidden, write(path, media).status)
+        checkStatus(path, WritebackStatus.READ_ONLY, setOf("lyrics"))
+        scan(TriggerScanRequest(ScanType.FULL))
+        checkStatus(path, WritebackStatus.READ_ONLY, setOf("lyrics"))
+        assertContentEquals(original, Files.readAllBytes(music.resolve("one.wav")))
+    }
+
+    @Test
+    fun textOnlyWriteKeepsEmbeddedMediaAndPendingReplacements() = withLibrary {
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val path = "tracks/$id"
+        val cover = save("$id/cover", CoverEdit(0, image = png(2))).body<TrackMedia>()
+        val first = save("$id/lyrics", LyricsEdit(cover.revision, "original")).body<TrackMedia>()
+        assertEquals(HttpStatusCode.OK, write(path, first).status)
+        val synced = get<TrackMedia>("$path/media")
+        assertEquals(HttpStatusCode.Conflict, write(path, synced, setOf("lyrics")).status)
+        val replaced = save("$id/cover", CoverEdit(synced.revision, image = png(3))).body<TrackMedia>()
+        val lyrics = save("$id/lyrics", LyricsEdit(replaced.revision, "replacement")).body<TrackMedia>()
+        val result = client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":${lyrics.revision},"changes":{"bpm":92}}""")
+        }
+        assertEquals(HttpStatusCode.OK, result.status)
+        val media = get<TrackMedia>("$path/media")
+        assertEquals(HttpStatusCode.OK, write(path, media, setOf("bpm")).status)
+        val tags = com.youmy.tagger.MiuskTagger.read(music.resolve("one.wav")).tags
+        assertEquals(92, tags.bpm)
+        assertEquals("original", tags.lyrics.single().text)
+        assertEquals(2, tags.pictures.single().width)
+        checkStatus(path, WritebackStatus.PENDING_WRITE, setOf("lyrics", "artworkId"))
+        scan(TriggerScanRequest(ScanType.FULL))
+        checkStatus(path, WritebackStatus.PENDING_WRITE, setOf("lyrics", "artworkId"))
+    }
+
+    @Test
+    fun embeddedCoverMatchesFileAcrossScans() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val path = "tracks/${track.id}"
+        val file = music.resolve(track.relativePath)
+        assertFalse(track.hasEmbeddedCover)
+        for (adding in listOf(true, false)) {
+            val revision = get<TrackMedia>("$path/media").revision
+            val edit = if (adding) CoverEdit(revision, image = png(4)) else CoverEdit(revision, remove = true)
+            val media = save("${track.id}/cover", edit).body<TrackMedia>()
+            assertEquals(setOf("artworkId"), media.pendingTags)
+            assertEquals(HttpStatusCode.OK, write(path, media).status)
+            assertEquals(adding, com.youmy.tagger.MiuskTagger.read(file).tags.pictures.isNotEmpty())
+            for (mode in listOf(null, ScanType.INCREMENTAL, ScanType.FULL)) {
+                if (mode != null) scan(TriggerScanRequest(mode))
+                val detail = get<TrackDetailResponse>(path)
+                assertEquals(adding, detail.track.hasEmbeddedCover, "scan=$mode")
+                assertEquals(media.artworkId, detail.album?.artworkId)
+                assertEquals(WritebackStatus.SYNCED, detail.track.writebackStatus)
+                assertTrue(get<TrackMedia>("$path/media").pendingTags.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun embeddedCoverTakesPriorityOverEarlierAlbumTrack() = withLibrary {
+        Files.copy(music.resolve("one.wav"), music.resolve("two.wav"))
+        scan()
+        val (first, second) = get<TrackPageResponse>("tracks").items.sortedBy { it.id }
+        val fallback = save("${first.id}/cover", CoverEdit(0, image = png(1))).body<TrackMedia>()
+        val cover = save("${second.id}/cover", CoverEdit(0, image = png(2))).body<TrackMedia>()
+        suspend fun albumCover() = get<AlbumDetailResponse>("albums/${first.albumId}").album.artworkId
+        assertEquals(fallback.artworkId, albumCover())
+        val path = "tracks/${second.id}"
+        assertEquals(HttpStatusCode.OK, write(path, cover).status)
+        assertEquals(cover.artworkId, albumCover())
+        scan(TriggerScanRequest(ScanType.FULL))
+        assertEquals(cover.artworkId, albumCover())
+        val revision = get<TrackMedia>("$path/media").revision
+        val removed = save("${second.id}/cover", CoverEdit(revision, remove = true)).body<TrackMedia>()
+        assertEquals(HttpStatusCode.OK, write(path, removed).status)
+        assertEquals(fallback.artworkId, albumCover())
+    }
+
     @Test
     fun albumCovers() = withLibrary {
         Files.copy(music.resolve("one.wav"), music.resolve("two.wav"))
@@ -141,7 +251,14 @@ class TrackMediaTest {
         assertEquals(2, variants.size)
         assertEquals(text, variants.single { it.isPrimary }.content)
         assertTrue(variants.first().isSynced)
-        assertEquals(text, get<TrackMedia>("tracks/$id/media").lyrics)
+        val media = get<TrackMedia>("tracks/$id/media")
+        assertEquals(text, media.lyrics)
+        checkStatus("tracks/$id", WritebackStatus.PENDING_WRITE, setOf("lyrics"))
+        assertEquals(HttpStatusCode.OK, write("tracks/$id", media).status)
+        checkStatus("tracks/$id", WritebackStatus.SYNCED, emptySet())
+        scan(TriggerScanRequest(ScanType.FULL))
+        checkStatus("tracks/$id", WritebackStatus.SYNCED, emptySet())
+        assertEquals("[00:01.00]Original", Files.readString(music.resolve("one.lrc")))
     }
 
     @Test

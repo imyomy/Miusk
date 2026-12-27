@@ -20,10 +20,6 @@ internal data class WritebackRequest(val revision: Long, val fields: Set<String>
 @Serializable
 internal data class WritebackResult(val backup: String)
 
-internal fun MetadataState.pendingTags() = overrides.filter { (key, field) ->
-    !key.startsWith("custom.") && field.value != field.file
-}.keys
-
 private data class Target(val path: Path, val size: Long, val modified: Long, val hash: String) {
     fun checkSource() {
         if (path.toRealPath() != path || Files.size(path) != size ||
@@ -34,9 +30,8 @@ private data class Target(val path: Path, val size: Long, val modified: Long, va
 
 private fun ResultRow.target(): Target {
     val libraryId = this[TracksTable.libraryId]
-    val library = MusicLibrariesTable.selectAll().where { MusicLibrariesTable.id eq libraryId }.single()
-    if (library[MusicLibrariesTable.isReadonly] || !library[MusicLibrariesTable.isEnabled] ||
-        library[MusicLibrariesTable.sourceType] != "LOCAL_FS" || this[TracksTable.storageType] != "LOCAL")
+    val library = libraryRow()
+    if (readonly(library))
         throw ForbiddenException("Library is not writable", "TAG_READ_ONLY")
     if (ScanJobsTable.select(ScanJobsTable.id).where {
             ((ScanJobsTable.libraryId eq libraryId) or ScanJobsTable.libraryId.isNull()) and
@@ -63,10 +58,10 @@ private fun ArtworkStore.picture(id: String): EmbeddedPicture {
         width = art[ArtworksTable.width], height = art[ArtworksTable.height])
 }
 
-private fun MetadataState.patch(id: String, fields: Set<String>, store: ArtworkStore): TagWritePatch {
+private fun MetadataState.patch(id: String, fields: Set<String>, pending: Set<String>, store: ArtworkStore): TagWritePatch {
     // Media replacement is opt-in. Never serialize scanner defaults or unrelated custom fields.
-    checkRevision(fields.isNotEmpty() && fields - setOf("lyrics", "artworkId") == pendingTags() - "artworkId" &&
-        ("artworkId" !in fields || "artworkId" in pendingTags()))
+    checkRevision(fields.isNotEmpty() && pending.containsAll(fields) &&
+        fields.containsAll(pending - setOf("lyrics", "artworkId")))
     val values = JsonObject(overrides.filterKeys { it in fields }.mapValues { it.value.value })
     fun string(key: String) = if (key in values) values.text(key).orEmpty() else null
     fun names(key: String) = values[key]?.jsonArray?.map { it.jsonPrimitive.content }
@@ -116,7 +111,8 @@ internal suspend fun MetadataService.writeback(id: String, request: WritebackReq
             val (target, patch) = db.dbRead {
                 val row = load(id)
                 checkRevision(row[TracksTable.metadataRevision] == request.revision)
-                row.target() to MetadataState(row).patch(id, request.fields, store)
+                val state = MetadataState(row)
+                row.target() to state.patch(id, request.fields, row.writebackState(state, readonly = false).pending, store)
             }
             target.checkSource()
             SafeTagWriter.prepare(target.path, patch).use { write ->
@@ -138,14 +134,19 @@ internal suspend fun MetadataService.writeback(id: String, request: WritebackReq
                                 overrides = state.overrides.mapValues { (key, value) ->
                                     if (key in request.fields) value.copy(file = value.value) else value
                                 })
+                            patch.lyrics?.single()?.let { replaceEmbeddedLyrics(id, it) }
+                            val embedded = patch.pictures?.isNotEmpty() ?: row[TracksTable.hasEmbeddedCover]
+                            val status = next.writeback(false, embedded, lyricVariants(id).pendingLyrics()).status
                             TracksTable.update({ TracksTable.id eq id }) {
-                                next.save(it, WritebackStatus.SYNCED)
+                                next.save(it, status)
+                                it[hasEmbeddedCover] = embedded
+                                it[lastWrittenAt] = System.currentTimeMillis()
                                 it[fileSize] = size
                                 it[fileMtimeMs] = Files.getLastModifiedTime(target.path).toMillis()
                                 it[fileQuickHash] = hash
                                 it[updatedAt] = System.currentTimeMillis()
                             }
-                            patch.lyrics?.single()?.let { replaceEmbeddedLyrics(id, it) }
+                            if (patch.pictures != null) row[TracksTable.albumId]?.let { refreshAlbumOrder(it) }
                             audit(actor, "TAGS_WRITTEN", "$id backup=$backup fields=" + request.fields.joinToString())
                         }
                     } catch (e: Throwable) {

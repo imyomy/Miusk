@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
+import kotlin.sequences.Sequence
 import java.util.Base64
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
@@ -19,6 +20,7 @@ internal data class TrackMedia(
     val artworkId: String?,
     val lyrics: String,
     val pendingTags: Set<String>,
+    val writebackStatus: WritebackStatus,
     val albumRevisions: Map<String, Long>,
 )
 
@@ -38,16 +40,37 @@ private fun ResultRow.albumRevisions(): Map<String, Long> {
         .associate { it[TracksTable.id] to it[TracksTable.metadataRevision] }
 }
 
+internal fun lyricVariants(id: String) = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
+    .orderBy(LyricsTable.isPrimary, SortOrder.DESC).toList()
+
+internal fun List<ResultRow>.pendingLyrics(embedded: Sequence<String> = asSequence()
+    .filter { it[LyricsTable.sourceType] == LyricsSourceType.EMBEDDED.name }
+    .map { it[LyricsTable.content] },
+): Boolean {
+    val manual = firstOrNull { it[LyricsTable.isPrimary] && it[LyricsTable.sourceType] == LyricsSourceType.MANUAL.name }
+        ?: return false
+    return manual[LyricsTable.content].trim() !in embedded
+}
+
+internal fun ResultRow.libraryRow(): ResultRow = MusicLibrariesTable.selectAll()
+    .where { MusicLibrariesTable.id eq this@libraryRow[TracksTable.libraryId] }.single()
+
+internal fun ResultRow.readonly(library: ResultRow = libraryRow()) =
+    library[MusicLibrariesTable.isReadonly] || !library[MusicLibrariesTable.isEnabled] ||
+        library[MusicLibrariesTable.sourceType] != "LOCAL_FS" || this[TracksTable.storageType] != "LOCAL"
+
+internal fun ResultRow.writebackState(
+    state: MetadataState = MetadataState(this),
+    variants: List<ResultRow> = if (this[TracksTable.hasLyrics]) lyricVariants(this[TracksTable.id]) else emptyList(),
+    readonly: Boolean = readonly(),
+) = state.writeback(readonly, this[TracksTable.hasEmbeddedCover], variants.pendingLyrics())
+
 internal suspend fun MetadataService.media(id: String) = db.dbRead {
     val row = load(id)
-    val variants = LyricsTable.selectAll().where { LyricsTable.trackId eq id }
-        .orderBy(LyricsTable.isPrimary, SortOrder.DESC).toList()
+    val variants = lyricVariants(id)
     val lyrics = variants.firstOrNull()?.get(LyricsTable.content).orEmpty()
-    val pending = MetadataState(row).pendingTags().toMutableSet()
-    if (variants.firstOrNull()?.get(LyricsTable.sourceType) == LyricsSourceType.MANUAL.name &&
-        variants.none { it[LyricsTable.sourceType] == LyricsSourceType.EMBEDDED.name && it[LyricsTable.content] == lyrics.trim() })
-        pending += "lyrics"
-    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, pending, row.albumRevisions())
+    val state = row.writebackState(variants = variants)
+    TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, state.pending, state.status, row.albumRevisions())
 }
 
 internal fun checkRevision(matches: Boolean) {
@@ -94,8 +117,7 @@ internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: A
         val targets = edit.albumRevisions?.also {
             checkRevision(id in it && it == row.albumRevisions())
         } ?: mapOf(id to edit.revision)
-        val readonly = MusicLibrariesTable.select(MusicLibrariesTable.id)
-            .where { MusicLibrariesTable.isReadonly eq true }.map { it[MusicLibrariesTable.id] }.toSet()
+        val libraries = MusicLibrariesTable.selectAll().associateBy { it[MusicLibrariesTable.id] }
         for ((target, revision) in targets) {
             val item = load(target)
             val patch = if (cover == null) MetadataPatch(revision, clear = setOf("artworkId"))
@@ -106,7 +128,8 @@ internal suspend fun MetadataService.cover(id: String, edit: CoverEdit, store: A
             TracksTable.update({ TracksTable.id eq target }) {
                 it[artworkId] = cover
                 it[updatedAt] = System.currentTimeMillis()
-                next.save(it, if (item[TracksTable.libraryId] in readonly) WritebackStatus.READ_ONLY else WritebackStatus.SYNCED)
+                val readonly = item.readonly(libraries.getValue(item[TracksTable.libraryId]))
+                next.save(it, item.writebackState(next, readonly = readonly).status)
             }
         }
         row[TracksTable.albumId]?.let { refreshAlbumOrder(it) }
@@ -126,7 +149,8 @@ internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, ac
     if (text.isBlank() || '\u0000' in text || text.toByteArray().size > 1024 * 1024) invalid("Invalid lyrics")
     val synced = timedLyrics.containsMatchIn(text)
     db.dbWrite {
-        checkRevision(load(id)[TracksTable.metadataRevision] == edit.revision)
+        val row = load(id)
+        checkRevision(row[TracksTable.metadataRevision] == edit.revision)
         LyricsTable.deleteWhere {
             (LyricsTable.trackId eq id) and (LyricsTable.sourceType eq LyricsSourceType.MANUAL.name)
         }
@@ -144,6 +168,7 @@ internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, ac
         }
         TracksTable.update({ TracksTable.id eq id }) {
             it[hasLyrics] = true
+            it[writebackStatus] = row.writebackState(variants = lyricVariants(id)).status.name
             it[metadataRevision] = edit.revision + 1
             it[updatedAt] = now
         }
