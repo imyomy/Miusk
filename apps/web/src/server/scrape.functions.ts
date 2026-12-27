@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import type {
   MetadataProviders,
+  PluginCatalogPreview,
   TrackMatch,
   ResolvedMatch,
   MatchPreview,
@@ -17,6 +18,28 @@ export const listProvidersFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
     runAuthed(() =>
       authenticatedKtorFetch<MetadataProviders>(data.manage ? settings : '/api/v1/metadata/providers'),
+    ),
+  )
+
+export const readPluginCatalogFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => z.object({ url: z.string().trim().min(1).max(2048) }).parse(input))
+  .handler(async ({ data }): Promise<ApiResult<PluginCatalogPreview>> =>
+    runAuthed(() =>
+      authenticatedKtorFetch<PluginCatalogPreview>(`${settings}/catalog`, {
+        method: 'POST',
+        body: data,
+        timeoutMs: 12000,
+      }),
+    ),
+  )
+
+export const installPluginsFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) =>
+    z.object({ catalogId: z.string().uuid(), ids: z.array(z.string()).min(1).max(32) }).parse(input),
+  )
+  .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
+    runAuthed(() =>
+      authenticatedKtorFetch<MetadataProviders>(`${settings}/install`, { method: 'POST', body: data }),
     ),
   )
 

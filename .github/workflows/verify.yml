@@ -34,7 +34,6 @@ jobs:
           bun install --frozen-lockfile
           bun run build:web
           apps/web/node_modules/.bin/tsc -p packages/shared/tsconfig.json
-          apps/web/node_modules/.bin/tsc -p packages/metadata-plugins/tsconfig.json
           bun run typecheck:web
       - name: Test Web, media writeback, player and lyrics
         run: |

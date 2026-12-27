@@ -46,7 +46,7 @@ class ScrapingTest {
         DatabaseFactory.init(config, *AllLibraryTables).use { db ->
             val meta = MetadataService(db)
             val service = ScrapingService(meta, ArtworkStore(db, music.parent.resolve("cache").toString()),
-                listOf(FixtureProvider("a"), FixtureProvider("b")))
+                listOf(FixtureProvider("a"), FixtureProvider("b")), music.parent.resolve("plugins"))
             val actor = UserPrincipal("1", "admin", UserRole.ADMIN, UserRole.ADMIN.permissions, "session")
             val owner = Owner(actor.userId, track, meta.get(track).revision)
             suspend fun fetch(source: String, who: Owner = owner): String {
@@ -91,7 +91,7 @@ class ScrapingTest {
             assertFails { service.apply(last, failure.previewId, actor) }
             assertEquals(before, meta.get(track))
             assertTrue(meta.media(track).lyrics.endsWith("Test a"))
-            service.configure(ProviderSettings(setOf("b"), "b"), actor)
+            service.registry.configure(ProviderSettings(setOf("b"), "b"), actor)
             assertFailsWith<ConflictException> { service.apply(last, stale.previewId, actor) }
             assertEquals(last.revision, meta.get(track).revision)
         }
@@ -109,15 +109,50 @@ class ScrapingTest {
             contentType(ContentType.Application.Json)
             setBody(value)
         }
-        val settings = ProviderSettings(setOf("qq"), "qq")
+        assertTrue(get<Providers>("metadata/providers").sources.isEmpty())
+        val path = "/api/v1/libraries/settings/metadata-providers"
+        suspend fun catalog(bearer: String) = client.post("$path/catalog") {
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            contentType(ContentType.Application.Json)
+            setBody(CatalogRequest("local://miusk-plugins"))
+        }
+        assertEquals(HttpStatusCode.Forbidden, catalog(listener.accessToken).status)
+        assertEquals(HttpStatusCode.BadRequest, catalog(token).status)
+        val file = Files.createDirectories(music.parent.resolve("plugins")).resolve("catalog.json")
+        Files.writeString(file, fixtureCatalog)
+        suspend fun install(key: String, ids: Set<String>, bearer: String = token) = client.post("$path/install") {
+            header(HttpHeaders.Authorization, "Bearer $bearer")
+            contentType(ContentType.Application.Json)
+            setBody(InstallRequest(key, ids))
+        }
+        val preview = catalog(token).body<CatalogPreview>()
+        assertEquals(listOf("first", "second"), preview.plugins.map { it.id })
+        Files.delete(file)
+        val settings = ProviderSettings(setOf("first"), "first")
+        assertEquals(HttpStatusCode.Forbidden, install(preview.catalogId, settings.enabledIds, listener.accessToken).status)
+        assertEquals(HttpStatusCode.BadRequest, install(preview.catalogId, setOf("unknown")).status)
+        val installed = install(preview.catalogId, settings.enabledIds).body<Providers>()
+        assertEquals("first", installed.sources.single().id)
+        assertEquals(settings.enabledIds, installed.settings.enabledIds)
+        assertEquals(HttpStatusCode.Conflict, install(preview.catalogId, settings.enabledIds).status)
         assertEquals(HttpStatusCode.Forbidden, configure(settings, listener.accessToken).status)
-        assertEquals(HttpStatusCode.BadRequest, configure(settings.copy(defaultId = "netease"), token).status)
+        assertEquals(HttpStatusCode.BadRequest, configure(settings.copy(defaultId = "second"), token).status)
         assertEquals(HttpStatusCode.OK, configure(settings, token).status)
-        assertEquals("qq", get<Providers>("metadata/providers").sources.single().id)
+        assertEquals("first", get<Providers>("metadata/providers").sources.single().id)
+        Files.writeString(file, fixtureCatalog)
+        val next = catalog(token).body<CatalogPreview>()
+        val updated = install(next.catalogId, setOf("second")).body<Providers>()
+        assertEquals("first", updated.settings.defaultId)
+        assertEquals(setOf("first", "second"), updated.settings.enabledIds)
+        assertEquals(HttpStatusCode.OK, configure(settings, token).status)
+        val reinstall = catalog(token).body<CatalogPreview>()
+        val kept = install(reinstall.catalogId, setOf("first", "second")).body<Providers>()
+        assertEquals(settings, kept.settings)
+        assertEquals(2, kept.sources.size)
         suspend fun query(bearer: String) = client.post("/api/v1/tracks/$track/scrape/search") {
             header(HttpHeaders.Authorization, "Bearer $bearer")
             contentType(ContentType.Application.Json)
-            setBody(Search("netease", "test", 0))
+            setBody(Search("second", "test", 0))
         }
         assertEquals(HttpStatusCode.Forbidden, query(listener.accessToken).status)
         assertEquals(HttpStatusCode.Conflict, query(token).status)

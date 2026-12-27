@@ -1,8 +1,20 @@
 # Miusk 在线元数据插件设计 · v1
 
-首期内置 QQ 音乐和网易云音乐，支持单曲手动刮削。
+Miusk 不预装音乐源。首期 QQ 音乐和网易云音乐由独立仓库 `miusk-plugins` 提供，支持单曲手动刮削。
 
 **插件只负责从一个平台取回候选和内容。** Miusk 负责展示版本差异、组合字段、检查权限和保存。第三个源应当只需增加一个插件包，宿主、数据库和 Web 不增加平台分支。
+
+## 从仓库安装
+
+1. 在「曲库 → 曲库目录 → 在线元数据」打开「从仓库安装插件」，粘贴发布者提供的 `catalog.json` 直链，点击「读取仓库」。
+2. 核对名称、版本和网络访问范围，选中一个或多个插件并安装。新插件自动启用，不指定默认来源。再次安装同一 ID 会替换代码，包括换回旧版本，并保留启停状态与默认选择。
+3. 插件脚本和清单保存在曲库数据库中。重启不访问仓库，不自动更新。目录更新后需重新粘贴链接。旧版随包的音乐源需要重新安装。
+
+本地验证可将独立仓库的 `catalog.json` 复制到服务器 `MIUSK_PLUGINS_DIR`（默认 `./volumes/plugins`），使用 `local://miusk-plugins` 读取。只允许受信任的管理员写入该目录。这里也接受自行构建的未签名目录，客户端无法指定其他文件路径。
+
+### 目录格式与信任范围
+
+[目录读取器](../src/main/kotlin/com/youmy/library/scraping/PluginCatalog.kt) 接受 GitHub Pages 和 `raw.githubusercontent.com` 上的 HTTPS 直链，文件名必须为 `catalog.json`，不跟随重定向。最大 2 MiB，最多 32 个插件。外层 JSON 的 `payload` 是 UTF-8 JSON 字符串，包含 `version: 1` 和 `plugins` 数组。每项含 `manifest` 和 `source`。远程目录必须提供对原始 payload 字符串的 Ed25519 签名（Base64），使用[发布公钥](../src/main/resources/plugin-publisher.pub)验证。只向客户端返回清单和十分钟有效的目录 ID，安装复用该管理员预览过的内容。
 
 ## 一次手动刮削
 
@@ -27,29 +39,13 @@
 
 ## 统一契约与运行时
 
-- 在 [packages/metadata-plugins](../packages/metadata-plugins) 下添加与源 ID 同名的目录，包含 `manifest.json` 和 `index.ts`。清单字段参考 [QQ 音乐](../packages/metadata-plugins/qq/manifest.json)。宿主从随包清单读取 ID、名称、版本、能力及允许访问的 HTTPS 主机。每个源单独声明网络范围。
-- 插件通过 [SDK](../packages/metadata-plugins/sdk.ts) 的 `register` 注册同步方法。`search` 接收关键词和从 1 开始的页码，每次最多返回 10 条。`resolve` 按已选歌曲补标签与封面地址。`lyrics` 按同一版本获取主歌词，缺失返回 null。时长单位为毫秒，平台 ID 使用字符串，艺术家和流派使用数组。
+- 在独立仓库内，每个源有与 ID 同名的目录，包含 `manifest.json` 和 `index.ts`。清单声明名称、版本、能力及允许访问的 HTTPS 主机。
+- 插件通过独立仓库中 `sdk.ts` 的 `register` 注册同步方法。`search` 接收关键词和从 1 开始的页码，每次最多返回 10 条。`resolve` 按已选歌曲补标签与封面地址。`lyrics` 按同一版本获取主歌词，缺失返回 null。时长单位为毫秒，平台 ID 使用字符串，艺术家和流派使用数组。
 - [Kotlin Provider](../src/main/kotlin/com/youmy/library/scraping/Provider.kt) 定义了 JS 和原生实现共用的接口。平台适配器负责单位和字段映射，宿主用白名单及现有标签校验器清理无效值。详情只用有效字段覆盖搜索摘要。插件不能指定本地实体、锁、写回或清空操作。
-- Gradle 的 `buildMetadataPlugins` 任务通过 Bun 将各源打成单文件 IIFE。脚本和清单索引随 Fat JAR 分发。运行时无 Bun、Node 或 JNI 依赖。只加载内置可信脚本，未开放可写目录的脚本安装。
+- 插件仓库通过 Bun 将各源打成单文件 IIFE。宿主构建和运行均无需 Bun、Node 或 JNI。
 - [RhinoProvider](../src/main/kotlin/com/youmy/library/scraping/RhinoProvider.kt) 使用 Rhino 1.9.3 解释模式，每个源延迟编译并复用 Script，每次调用新建 Context 与安全标准作用域，关闭 Java 类访问。字符串桥接只提供 HTTP 文本与 Base64 文本解码。请在 Rhino 中验证实际构建产物，尤其是循环内的常量声明，不能仅依赖 Bun 运行结果。
 - [HTTP 宿主](../src/main/kotlin/com/youmy/library/scraping/ProviderHttp.kt) 使用 OkHttp，禁用重定向和代理，限制 HTTPS 主机和端口，在连接时过滤回环、私网和链路本地地址。每个源最多并发两次调用，每次最多三次请求、约 8 秒。HTTP 429 后该源冷却 30 秒。文本响应最多 2 MiB，封面最多 8 MiB，主歌词最多 1 MiB。
-- 这套执行限制只用于项目内置代码。第三方脚本需要另行评估隔离和授权。首期不接入账号登录、自动全库刮削、逐字歌词转换或平台长期绑定。
-
-## 两个平台如何接入
-
-本节依据本地克隆的 [Lyrico-Plugins 4a5c511](https://github.com/Replica0110/Lyrico-Plugins/tree/4a5c51182451553c88da9908d8510f9e8394114b) 核对外部调用与响应结构。以下路径只存在于各自插件中，均需持续验证。首期独立实现，不分发参考仓库的代码、图标或插件包。
-
-| 步骤 | QQ 音乐 | 网易云音乐 |
-| --- | --- | --- |
-| 搜索 | GET `shc.y.qq.com/soso/fcgi-bin/client_search_cp`，传 `w/p/n/new_json=1`，读取 `data.song.list`。展开 `grp` 中的其他版本，按歌曲 ID 去重 | POST `music.163.com/api/cloudsearch/pc`，表单传 `s/type=1/offset/limit`，读取 `result.songs`。偏移为 `(page - 1) * pageSize` |
-| 临时标识 | `id` 为歌曲数字 ID 字符串，`ref` 携带歌曲 MID 和专辑 MID | `id` 为歌曲 ID 字符串，`ref` 携带专辑 ID |
-| 标签 | `singer[].name`、`album.name`、`time_public`、`index_album`。非负 `index_cd` 加一，`interval` 秒转毫秒 | 兼容 `ar/artists`、`al/album`、`dt/duration` 毫秒、`no` 和 `cd`。将 “01” 转成 1，无法确定的编号省略。发行时间按平台日期语义转换 |
-| 补详情 | 通过 `u.y.qq.com/cgi-bin/musicu.fcg` 合并请求 `get_song_detail_yqq` 和 `GetAlbumDetail`，补流派和专辑艺术家 | 通过 `/api/v3/song/detail` 按 ID 补缺，必要时用 `/api/v1/album/{id}` 查专辑艺术家。响应 ID 必须吻合 |
-| 封面 | 根据专辑 MID 生成 `y.gtimg.cn` 图片地址，缺失时尝试单曲图 | 取专辑 `picUrl`，校验具体 CDN 主机，不能取图时保留标签 |
-| 歌词 | 按歌曲数字 ID 调用 `GetPlayLyricInfo`，支持普通 Base64 文本 LRC | 按歌曲 ID 请求 `/api/song/lyric/v1`，读取 `lrc.lyric` |
-| 降级 | 缺 MID 时跳过对应详情，保留已有歌曲信息 | 无专辑、无日期仍能预览有效歌词。无 LRC 时单独标记该项不可用 |
-
-参考位置为 [QQ 搜索及字段](https://github.com/Replica0110/Lyrico-Plugins/blob/4a5c51182451553c88da9908d8510f9e8394114b/qq/source.js#L34-L110)、[QQ 详情](https://github.com/Replica0110/Lyrico-Plugins/blob/4a5c51182451553c88da9908d8510f9e8394114b/qq/lib/02_metadata.js#L104-L155)、[网易云搜索](https://github.com/Replica0110/Lyrico-Plugins/blob/4a5c51182451553c88da9908d8510f9e8394114b/netease/source.js#L486-L539)和[网易云详情](https://github.com/Replica0110/Lyrico-Plugins/blob/4a5c51182451553c88da9908d8510f9e8394114b/netease/source.js#L305-L361)。
+- 仅安装可信代码。Rhino 与宿主共用 JVM，不提供进程级资源隔离。首期不接入账号登录、自动全库刮削、逐字歌词转换或平台长期绑定。
 
 ## 宿主接口和保存
 
@@ -59,6 +55,8 @@
 | --- | --- |
 | `GET /metadata/providers` | 获取已启用的来源和默认值 |
 | `GET/PUT /libraries/settings/metadata-providers` | 管理全局来源设置，更新时清空临时结果 |
+| `POST /libraries/settings/metadata-providers/catalog` | 输入 url，返回 catalogId 与插件清单，要求 PLUGINS_MANAGE |
+| `POST /libraries/settings/metadata-providers/install` | 输入 catalogId 与 ids，按所选 ID 安装，要求 PLUGINS_MANAGE |
 | `POST /tracks/{id}/scrape/search` | 输入 providerId、keyword、page、revision，按源返回候选摘要和 candidateId |
 | `POST /tracks/{id}/scrape/resolve` | 输入 candidateId 和 revision，并行查详情、歌词，校验封面，返回 resultId、内容及失败项 |
 | `GET /tracks/{id}/scrape/covers/{key}?revision=…` | 使用 resultId 获取当前用户选中版本的封面 |
@@ -75,8 +73,7 @@
 
 ```sh
 sh gradlew test buildFatJar
-apps/web/node_modules/.bin/tsc -p packages/metadata-plugins/tsconfig.json
-MIUSK_TEST_PROVIDERS=1 sh gradlew :test --tests '*ProviderSmokeTest' --rerun-tasks
+MIUSK_TEST_CATALOG="$PWD/../miusk-plugins/catalog.json" sh gradlew :test --tests '*ProviderSmokeTest' --rerun-tasks
 ```
 
-[插件测试](../src/test/kotlin/com/youmy/ProviderSmokeTest.kt) 默认使用固定响应。[曲库测试](../src/test/kotlin/com/youmy/ScrapingTest.kt) 覆盖来源权限、过期与容量限制、双源混选、重复提交、全量重扫、来源停用和索引故障回滚。
+[插件测试](../src/test/kotlin/com/youmy/ProviderSmokeTest.kt) 默认使用带签名的测试插件。[曲库测试](../src/test/kotlin/com/youmy/ScrapingTest.kt) 覆盖来源权限、过期与容量限制、双源混选、重复提交、全量重扫、来源停用和索引故障回滚。

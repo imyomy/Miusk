@@ -2,16 +2,24 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError, type ProviderSettings } from '@miusk/shared'
+import AddIcon from '~icons/material-symbols/add-rounded'
 import { PageSection } from '@/components/layout/page-section'
-import { SegmentedList, SegmentedListItem, SegmentedListSwitchItem } from '@/components/ui/segmented-list'
+import {
+  SegmentedList,
+  SegmentedListActionItem,
+  SegmentedListItem,
+  SegmentedListSwitchItem,
+} from '@/components/ui/segmented-list'
 import { ConnectedButtonGroup, ConnectedButtonGroupItem } from '@/components/ui/button-group'
 import { toastManager } from '@/components/ui/toast'
 import { configureProvidersFn, listProvidersFn } from '@/server/scrape.functions'
+import { PluginCatalogDialog } from './plugin-catalog-dialog'
 
 export function MetadataSources() {
   const list = useServerFn(listProvidersFn)
   const save = useServerFn(configureProvidersFn)
   const client = useQueryClient()
+  const [adding, setAdding] = useState(false)
   const [pending, setPending] = useState(false)
   const query = useQuery({
     queryKey: ['metadata-sources'],
@@ -42,13 +50,18 @@ export function MetadataSources() {
   return (
     <PageSection
       title="在线元数据"
-      description="手动匹配时，默认来源会预选未锁定的标签。封面和歌词需单独选择。"
+      description={
+        sources.length
+          ? '默认来源会预选未锁定的标签。封面和歌词需单独选择。'
+          : '粘贴仓库链接，选择要用于曲目匹配的音乐源。'
+      }
     >
       <SegmentedList>
         {sources.map((source) => (
           <SegmentedListSwitchItem
             key={source.id}
             title={source.name}
+            description={source.version}
             checked={enabledIds.includes(source.id)}
             disabled={pending}
             onCheckedChange={(enabled) =>
@@ -84,7 +97,14 @@ export function MetadataSources() {
             }
           />
         )}
+        <SegmentedListActionItem
+          title="从仓库安装插件"
+          icon={<AddIcon />}
+          disabled={pending}
+          onClick={() => setAdding(true)}
+        />
       </SegmentedList>
+      {adding && <PluginCatalogDialog sources={sources} close={() => setAdding(false)} />}
     </PageSection>
   )
 }

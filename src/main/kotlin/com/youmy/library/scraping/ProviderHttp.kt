@@ -8,7 +8,7 @@ import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
-// Only bundled manifests can grant hosts. Validate the same addresses OkHttp connects to.
+// Only trusted manifests can grant hosts. Validate the same addresses OkHttp connects to.
 private val client by lazy {
     OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)

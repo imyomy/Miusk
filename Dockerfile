@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.5.0 AS bun
-
 FROM eclipse-temurin:21-jdk AS builder
 
 WORKDIR /workspace
@@ -10,8 +8,6 @@ COPY gradle ./gradle
 
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY packages/metadata-plugins ./packages/metadata-plugins
 COPY src ./src
 COPY miusk-tagger ./miusk-tagger
 

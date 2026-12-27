@@ -2,53 +2,43 @@ package com.youmy
 
 import com.youmy.library.scraping.*
 import kotlinx.coroutines.runBlocking
-import com.youmy.library.metadata.number
-import com.youmy.library.metadata.text
 import com.youmy.common.ApiException
+import com.youmy.common.ValidationException
 import com.youmy.library.metadata.checkedCover
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.*
 
+internal val fixtureCatalog = requireNotNull(ProviderSmokeTest::class.java.getResource("/fixture-catalog.json")).readText()
+
 class ProviderSmokeTest {
-    @Test fun offlineBundles() = runBlocking {
-        val providers = bundledProviders { _, url, body, _, _ ->
-            when {
-                "client_search_cp" in url -> {
-                    assertTrue("p=2" in url)
-                    """{"code":0,"data":{"song":{"list":[{"title":"Song","id":42,"mid":"a","album":{"mid":"x"},"interval":180,"index_cd":0,"grp":[{"title":"Live","id":43}]}]}}}"""
-                }
-                "GetPlayLyricInfo" in body -> """{"code":0,"lyric":{"code":0,"data":{"lyric":"YWJj","crypt":0}}}"""
-                "musicu.fcg" in url -> """{"code":0,"song":{"data":{"info":{"genre":{"content":[{"value":"Pop"}]}}}}}"""
-                "cloudsearch" in url -> {
-                    assertTrue("offset=10" in body)
-                    """{"code":200,"result":{"songs":[{"name":"Song","id":42,"dt":180000,"cd":"01"}]}}"""
-                }
-                "song/detail" in url -> """{"code":200,"songs":[{"name":"Song","id":42,"al":{"id":5}}]}"""
-                "album/5" in url -> """{"code":200,"album":{"id":5,"artists":[{"name":"Singer"}]}}"""
-                "lyric/v1" in url -> """{"code":200,"lrc":{"lyric":"abc"}}"""
-                else -> error("Unexpected request")
-            }
-        }
-        assertEquals(setOf("qq", "netease"), providers.map { it.manifest.id }.toSet())
-        for (provider in providers) {
-            val options = provider.search(Query("hello", 2, 10))
-            val first = options.first()
-            assertEquals("Song", first.tags.text("title"))
-            assertEquals(180000L, first.durationMs)
-            assertEquals(1, first.tags.number("discNumber"))
-            val details = provider.resolve(first)
-            if (provider.manifest.id == "qq") {
-                assertEquals("Live", options.last().tags.text("title"))
-                assertTrue("genres" in details.tags)
-            } else assertTrue("albumArtists" in details.tags)
-            assertEquals("abc", provider.lyrics(first))
-            assertFailsWith<ApiException> { provider.cover("http://127.0.0.1/x") }
+    @Test fun catalogLinks() {
+        assertEquals("raw.githubusercontent.com", catalogHost("https://raw.githubusercontent.com/sample/repo/main/catalog.json"))
+        assertEquals("sample.github.io", catalogHost("https://sample.github.io/repo/catalog.json"))
+        for (url in listOf("file:///catalog.json", "local://../catalog.json", "https://127.0.0.1/catalog.json",
+            "http://sample.github.io/catalog.json", "https://sample.github.io:9000/catalog.json",
+            "https://sample.github.io@localhost/catalog.json", "https://sample.github.io.example.com/catalog.json",
+            "https://sample.github.io/catalog.json?x=1", "https://sample.github.io/payload.js")) {
+            assertFailsWith<IllegalArgumentException>(url) { catalogHost(url) }
         }
     }
 
+    @Test fun verifyAndRun() = runBlocking {
+        val source = decodeCatalog(fixtureCatalog.encodeToByteArray(), false).plugins.first().provider()
+        assertEquals("1", source.search(Query("hello", 1, 10)).single().id)
+        assertFailsWith<ApiException> { source.cover("http://127.0.0.1/x") }
+        val altered = fixtureCatalog.replace("first", "other")
+        assertFailsWith<ValidationException> { decodeCatalog(altered.encodeToByteArray(), false) }
+        val unsigned = fixtureCatalog.substringBefore(",\"signature\"") + "}"
+        assertFailsWith<ValidationException> { decodeCatalog(unsigned.encodeToByteArray(), false) }
+        assertEquals(2, decodeCatalog(unsigned.encodeToByteArray(), true).plugins.size)
+    }
+
     @Test fun live() = runBlocking {
-        // Opt in explicitly. Default CI only runs deterministic fixtures.
-        org.junit.Assume.assumeTrue(System.getenv("MIUSK_TEST_PROVIDERS") == "1")
-        for (source in bundledProviders()) {
+        val file = System.getenv("MIUSK_TEST_CATALOG")
+        org.junit.Assume.assumeTrue(!file.isNullOrBlank())
+        for (bundle in decodeCatalog(Files.readAllBytes(Path.of(file)), false).plugins) {
+            val source = bundle.provider()
             val songs = source.search(Query("海阔天空 Beyond", 1, 10))
             assertTrue(songs.distinctBy { it.id }.size > 1)
             val first = songs.first()

@@ -69,6 +69,7 @@ internal fun withLibrary(block: suspend LibraryFixture.() -> Unit) = withTempDat
     val music = Files.createDirectories(temp.resolve("music"))
     Files.write(music.resolve("one.wav"), buildTestWav("First song", "Artist One", "Album One", "2020", "Pop"))
     val config = mapOf(
+        "miusk.paths.pluginsDir" to temp.resolve("plugins").toString(),
         "miusk.paths.musicDir" to music.toString(),
         "miusk.paths.cacheDir" to temp.resolve("cache").toString(),
     )

@@ -11,13 +11,19 @@ private fun ApplicationCall.owner(revision: Long) = Owner(currentUser().userId, 
 
 internal fun Route.scrapingRoutes(service: ScrapingService) {
     requirePermissions(Permission.PLUGINS_MANAGE) {
-        get("/libraries/settings/metadata-providers") { call.respond(service.providers(true)) }
+        post("/libraries/settings/metadata-providers/catalog") {
+            call.respond(service.registry.catalog(call.receive(), call.currentUser()))
+        }
+        post("/libraries/settings/metadata-providers/install") {
+            call.respond(service.registry.install(call.receive(), call.currentUser()))
+        }
+        get("/libraries/settings/metadata-providers") { call.respond(service.registry.providers(true)) }
         put("/libraries/settings/metadata-providers") {
-            call.respond(service.configure(call.receive(), call.currentUser()))
+            call.respond(service.registry.configure(call.receive(), call.currentUser()))
         }
     }
     requirePermissions(Permission.METADATA_EDIT) {
-        get("/metadata/providers") { call.respond(service.providers(false)) }
+        get("/metadata/providers") { call.respond(service.registry.providers(false)) }
         route("/tracks/{id}/scrape") {
             post("/search") {
                 val request = call.receive<Search>()

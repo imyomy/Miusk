@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
-internal data class ProviderInfo(val id: String, val name: String, val capabilities: Set<String>)
+internal data class ProviderInfo(val id: String, val name: String, val version: String, val capabilities: Set<String>)
 
 @Serializable
 internal data class ProviderSettings(val enabledIds: Set<String>, val defaultId: String? = null)

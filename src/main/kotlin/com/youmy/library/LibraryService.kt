@@ -36,6 +36,7 @@ data class ResolvedArtwork(
 
 class LibraryService(
     val metadata: MetadataService,
+    val pluginsDir: Path,
     private val libraryRepository: LibraryRepository,
     private val settingsRepository: LibrarySettingsRepository,
     private val catalogRepository: LibraryCatalogRepository,

@@ -86,6 +86,7 @@ fun Application.module() {
     )
     val libraryService = LibraryService(
         metadata = MetadataService(databaseManager),
+        pluginsDir = java.nio.file.Path.of(appConfig.paths.pluginsDir),
         libraryRepository = libraryRepository,
         settingsRepository = librarySettingsRepository,
         catalogRepository = libraryCatalogRepository,

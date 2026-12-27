@@ -42,7 +42,7 @@ private val sseJson = Json {
 fun Route.configureLibraryRoutes(libraryService: LibraryService) {
     route("/api/v1") {
         metadataRoutes(libraryService.metadata, libraryService.artworkStore)
-        scrapingRoutes(ScrapingService(libraryService.metadata, libraryService.artworkStore))
+        scrapingRoutes(ScrapingService(libraryService.metadata, libraryService.artworkStore, pluginsDir = libraryService.pluginsDir))
         requirePermissions(Permission.LIBRARY_READ) {
             /**
              * Returns aggregate music library statistics and active scan count.

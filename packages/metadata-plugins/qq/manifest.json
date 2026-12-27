@@ -1,5 +1,0 @@
-{
-  "id": "qq", "name": "QQ 音乐", "apiVersion": 1, "version": "1.0.0",
-  "capabilities": ["track", "lyrics", "cover"],
-  "hosts": ["shc.y.qq.com", "u.y.qq.com", "y.gtimg.cn"]
-}

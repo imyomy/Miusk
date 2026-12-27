@@ -383,6 +383,8 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   SCAN_NOT_RUNNING: '当前没有正在进行的扫描任务',
   SCAN_JOB_NOT_FOUND: '未找到指定的扫描任务',
   METADATA_VERSION_CONFLICT: '元数据已更新，请重新加载后再保存',
+  CATALOG_INVALID: '无法读取插件目录，请检查链接或目录文件',
+  CATALOG_UNTRUSTED: '插件目录签名无效，请向发布者核对链接',
   SCRAPE_EXPIRED: '结果已失效，请重新搜索',
   PROVIDER_FAILED: '音乐源暂时不可用，请重试',
   PROVIDER_DENIED: '音乐源拒绝了本次访问',
@@ -528,6 +530,12 @@ export interface MetadataProvider {
   id: string
   name: string
   capabilities: string[]
+  version: string
+}
+
+export interface PluginCatalogPreview {
+  catalogId: string
+  plugins: (MetadataProvider & { apiVersion: number; hosts: string[] })[]
 }
 
 export interface ProviderSettings {

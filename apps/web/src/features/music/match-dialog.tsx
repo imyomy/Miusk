@@ -98,7 +98,7 @@ export function MatchDialog({ track, close }: { track: TrackResponse; close: () 
           ) : !context ? (
             '加载中…'
           ) : !context.sources.length ? (
-            '请先在曲库管理中启用在线来源。'
+            '暂无可用来源。请管理员在「曲库目录 → 在线元数据」安装并启用插件。'
           ) : (
             <form
               className="space-y-3"

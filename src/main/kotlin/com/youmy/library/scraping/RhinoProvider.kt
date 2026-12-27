@@ -10,31 +10,13 @@ import java.io.InterruptedIOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-private fun resource(name: String) = RhinoProvider::class.java.getResourceAsStream("/metadata-plugins/$name")!!
-    .bufferedReader().use { it.readText() }
-
-internal fun bundledProviders(transport: ProviderTransport = liveTransport): List<MetadataProvider> {
-    val manifests = Json.decodeFromString<List<Manifest>>(resource("index.json"))
-    require(manifests.distinctBy { it.id }.size == manifests.size)
-    return manifests.map {
-        require(it.apiVersion == 1 && "track" in it.capabilities && it.hosts.isNotEmpty())
-        RhinoProvider(it, transport) { resource(it.id + ".js") }
-    }
-}
-
-internal typealias ProviderTransport = (ProviderHttp, String, String, String, String) -> String
-
-private val liveTransport: ProviderTransport = { http, url, body, type, referer ->
-    http.fetch(url, body, type, referer).decodeToString()
-}
-
 internal class RhinoProvider(
-    override val manifest: Manifest, private val transport: ProviderTransport = liveTransport, source: () -> String,
+    override val manifest: Manifest, source: String,
 ) : MetadataProvider {
     private val slots = Semaphore(2)
     @Volatile private var resumeAt = System.nanoTime()
     private val script by lazy {
-        context(ProviderHttp(emptySet())).use { it.compileString(source(), manifest.id, 1, null) }
+        context(ProviderHttp(emptySet())).use { it.compileString(source, manifest.id, 1, null) }
     }
 
     private fun context(http: ProviderHttp): Context = object : ContextFactory() {
@@ -68,6 +50,15 @@ internal class RhinoProvider(
         } ?: providerFailure("PROVIDER_TIMEOUT")
     }
 
+    fun validate() {
+        val compiled = script
+        context(ProviderHttp(emptySet())).use { cx ->
+            val scope = cx.initSafeStandardObjects()
+            compiled.exec(cx, scope, scope)
+            require(ScriptableObject.getProperty(scope, "invoke") is org.mozilla.javascript.Function)
+        }
+    }
+
     private suspend fun invoke(method: String, input: String): String = execute { http ->
         val compiled = script
         context(http).use { cx ->
@@ -78,7 +69,7 @@ internal class RhinoProvider(
                         fn(args.map { it.toString() })
                 })
             }
-            expose("requestText") { transport(http, it[0], it[1], it[2], it[3]) }
+            expose("requestText") { http.fetch(it[0], it[1], it[2], it[3]).decodeToString() }
             expose("decodeText") { Base64.getDecoder().decode(it.single()).decodeToString(throwOnInvalidSequence = true) }
             compiled.exec(cx, scope, scope)
             val invoke = ScriptableObject.getProperty(scope, "invoke") as org.mozilla.javascript.Function
