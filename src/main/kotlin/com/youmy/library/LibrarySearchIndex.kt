@@ -13,6 +13,9 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.sql.Types
 
 interface LibrarySearchIndex {
+    suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int): List<SearchHit> =
+        search(query, type, limit)
+    suspend fun suggestions(field: String, limit: Int): List<String> = emptyList()
     suspend fun initSchema()
     suspend fun rebuild()
     suspend fun search(query: String, entityType: SearchEntityType? = null, limit: Int = 50): List<SearchHit>
@@ -58,10 +61,17 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
             SELECT id, title, display_artist AS subtitle, title || ' ' || sort_title || ' ' || display_artist
                 || ' ' || COALESCE(display_album_artist, '') || ' ' || COALESCE((
                     SELECT title FROM albums WHERE albums.id = tracks.album_id
+                ), '') || ' ' || COALESCE(year,'') || ' ' || COALESCE(grouping,'')
+                || ' ' || COALESCE(disc_subtitle,'') || ' ' || COALESCE((
+                    SELECT group_concat(g.name, ' ') FROM track_genres tg JOIN genres g ON g.id=tg.genre_id
+                    WHERE tg.track_id=tracks.id
+                ), '') || ' ' || COALESCE((
+                    SELECT group_concat(atom, ' ') FROM json_tree(tracks.custom_fields) WHERE type='text'
                 ), '') AS search_text
             FROM tracks WHERE missing_since IS NULL
         """.trimIndent()
     }
+    val conn = connection.connection as java.sql.Connection
     if (ids == null) {
         exec("INSERT OR IGNORE INTO library_search_docs(entity_type, entity_id) SELECT '${type.name}', id FROM ($idSource)")
         exec(
@@ -73,9 +83,9 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
                 ON d.entity_type = '${type.name}' AND d.entity_id = documents.id
             """.trimIndent(),
         )
+        if (type == SearchEntityType.TRACK) conn.syncLyrics()
         return
     }
-    val conn = connection.connection as java.sql.Connection
     for (chunk in ids.chunked(500)) {
         val placeholders = chunk.joinToString(",") { "?" }
         val statements = listOf(
@@ -102,12 +112,14 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
             WHERE documents.id IN ($placeholders)
             """.trimIndent(),
         )
+        if (type == SearchEntityType.TRACK) conn.clearLyrics(chunk)
         for (sql in statements) {
             conn.prepareStatement(sql).use { statement ->
                 chunk.forEachIndexed { index, id -> statement.setString(index + 1, id) }
                 statement.executeUpdate()
             }
         }
+        if (type == SearchEntityType.TRACK) conn.syncLyrics(chunk)
     }
 }
 
@@ -116,11 +128,12 @@ class SqliteFts5SearchIndex(
 ) : LibrarySearchIndex {
     override suspend fun initSchema() {
         db.dbWrite {
-            createIndexTables()
             val conn = connection.connection as java.sql.Connection
+            val upgraded = conn.queryLong("SELECT COUNT(*) FROM sqlite_master WHERE name='library_lyrics_fts'") == 0L
+            createIndexTables()
             val docCount = conn.queryLong("SELECT COUNT(*) FROM library_search_docs")
             val ftsCount = conn.queryLong("SELECT COUNT(*) FROM library_search_fts")
-            if (docCount == 0L && ftsCount > 0L) {
+            if (upgraded || (docCount == 0L && ftsCount > 0L)) {
                 rebuildInTransaction()
             }
         }
@@ -132,6 +145,7 @@ class SqliteFts5SearchIndex(
         }
 
     private fun JdbcTransaction.createIndexTables() {
+        exec("CREATE VIRTUAL TABLE IF NOT EXISTS library_lyrics_fts USING fts5(body, tokenize='ascii')")
         exec(
             """
             CREATE TABLE IF NOT EXISTS library_search_docs (
@@ -158,6 +172,7 @@ class SqliteFts5SearchIndex(
 
     private fun JdbcTransaction.rebuildInTransaction() {
         exec("DELETE FROM library_search_fts")
+        exec("DELETE FROM library_lyrics_fts")
         exec("DELETE FROM library_search_docs")
         for (type in SearchEntityType.entries) syncSearchIndex(type)
     }
@@ -166,6 +181,43 @@ class SqliteFts5SearchIndex(
         db.dbWrite {
             createIndexTables()
             rebuildInTransaction()
+        }
+    }
+
+    override suspend fun suggestions(field: String, limit: Int): List<String> = db.dbRead {
+        val sql = when (field) {
+            "genre", "流派" -> """SELECT g.name FROM genres g JOIN track_genres tg ON tg.genre_id=g.id
+                JOIN tracks t ON t.id=tg.track_id WHERE t.missing_since IS NULL GROUP BY g.name"""
+            "format", "格式" -> """SELECT format FROM (
+                SELECT id, upper(codec) AS format FROM tracks WHERE missing_since IS NULL
+                UNION SELECT id, upper(container_format) FROM tracks WHERE missing_since IS NULL
+                ) WHERE format NOT IN ('', 'UNKNOWN') GROUP BY format"""
+            else -> return@dbRead emptyList()
+        }
+        (connection.connection as java.sql.Connection).prepareStatement("$sql ORDER BY count(*) DESC, 1 LIMIT ?").use { stmt ->
+            stmt.setInt(1, limit)
+            stmt.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+        }
+    }
+
+    override suspend fun catalogSearch(query: String, type: SearchEntityType?, limit: Int): List<SearchHit> {
+        if (type != null && type != SearchEntityType.TRACK) return search(query, type, limit)
+        val terms = parseSearchTerms(sanitizeSearchQuery(query))
+        if (terms.isEmpty()) return emptyList()
+        val tracks = db.dbRead { (connection.connection as java.sql.Connection).searchTracks(terms, limit) }
+        if (type != null || terms.any { it.field != null }) return tracks
+        val plain = terms.joinToString(" ") { it.value }
+        val albums = search(plain, SearchEntityType.ALBUM, limit)
+        val artists = search(plain, SearchEntityType.ARTIST, limit)
+        // Give every section room before filling unused slots with additional tracks.
+        val sections = listOf(tracks, albums, artists)
+        return buildList {
+            for (i in 0 until limit) {
+                for (section in sections) {
+                    section.getOrNull(i)?.let { add(it) }
+                    if (size == limit) return@buildList
+                }
+            }
         }
     }
 

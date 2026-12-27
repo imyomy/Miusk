@@ -324,13 +324,19 @@ class LibraryService(
         if (trimmed.isEmpty()) {
             return SearchResponse(query = "", artists = emptyList(), albums = emptyList(), tracks = emptyList())
         }
-        val hits = searchIndex.search(trimmed, entityType, limit.coerceIn(1, 100))
+        val safeLimit = limit.coerceIn(1, 100)
+        if (entityType == null && (trimmed.endsWith(':') || trimmed.endsWith('：'))) {
+            val field = trimmed.dropLast(1).substringAfterLast(' ').lowercase()
+            return SearchResponse(trimmed, emptyList(), emptyList(), emptyList(), suggestions = searchIndex.suggestions(field, safeLimit))
+        }
+        val hits = searchIndex.catalogSearch(trimmed, entityType, safeLimit)
         val artistIds = hits.filter { it.entityType == SearchEntityType.ARTIST }.map { it.entityId }.distinct()
         val albumIds = hits.filter { it.entityType == SearchEntityType.ALBUM }.map { it.entityId }.distinct()
         val trackIds = hits.filter { it.entityType == SearchEntityType.TRACK }.map { it.entityId }.distinct()
 
         return SearchResponse(
             query = trimmed,
+            trackMetadata = hits.mapNotNull { hit -> hit.metadata?.let { hit.entityId to it } }.toMap(),
             artists = catalogRepository.getArtistsByIds(artistIds).map { it.toResponse() },
             albums = catalogRepository.getAlbumsByIds(albumIds).map { it.toResponse() },
             tracks = catalogRepository.getTracksByIds(trackIds).map { it.toResponse() },

@@ -44,8 +44,17 @@ function check(condition, message) {
 render(false)
 const a = { id: 'a', durationMs: 20000, title: 'A', displayArtist: '', streamUrl: '' }
 const b = { ...a, id: 'b' }
-flushSync(() => player.playQueue([a, a, b]))
 const media = document.querySelector('audio')
+flushSync(() => player.playTrack(b, [a, b], 1, 6))
+Object.defineProperty(media, 'readyState', { configurable: true, value: 1 })
+flushSync(() => media.dispatchEvent(new Event('loadedmetadata')))
+check(media.currentTime === 6 && player.currentTime === 6, 'lyric seek lost on load')
+flushSync(() => player.playTrack(b, [a, b], 1, 9))
+check(media.currentTime === 9, 'same-track lyric seek failed')
+flushSync(() => player.playTrack(b, [a, b], 1, 0))
+check(media.currentTime === 0, 'normal selection did not restart')
+delete media.readyState
+flushSync(() => player.playQueue([a, a, b]))
 flushSync(() => player.seek(15))
 const before = plays
 flushSync(() => media.dispatchEvent(new Event('ended')))

@@ -9,6 +9,8 @@ import {
   INITIAL_CATALOG_SEARCH_STATE,
   buildCatalogResultGroups,
   buildCommandPaletteGroups,
+  completions,
+  playbackStart,
   formatAlbumSubtitle,
   formatArtistSubtitle,
   formatTrackSubtitle,
@@ -286,4 +288,13 @@ describe('matchesCommandPaletteItem & value extraction', () => {
     })[0]?.items[0]
     expect(getCommandPaletteItemValue(trackItem)).toBe('夜曲')
   })
+})
+
+test('field completion preserves previous filters and quotes multiword values', () => {
+  expect(completions('周杰伦 ：歌').map(item => item.value)).toEqual(['周杰伦 lyrics:', '周杰伦 title:'])
+  expect(completions('genre:', ['Jazz Pop'])[0].value).toBe('genre:"Jazz Pop"')
+  expect(completions('artist:Jay :lyr')[0].value).toBe('artist:Jay lyrics:')
+  expect(playbackStart(11000)).toBe(8)
+  expect(playbackStart(1000)).toBe(0)
+  expect(formatTrackSubtitle(makeTrack(), '十一月的萧邦')).toBe('周杰伦 · 十一月的萧邦 · 2005')
 })

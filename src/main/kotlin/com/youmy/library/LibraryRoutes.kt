@@ -188,7 +188,7 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
             }
 
             /**
-             * Performs full-text search (FTS5 trigram with LIKE fallback for 1-2 character terms).
+             * Searches the catalog, including track metadata and active lyrics on SQLite. Supports field:value filters.
              */
             get("/search") {
                 val query = call.request.queryParameters["q"].orEmpty()

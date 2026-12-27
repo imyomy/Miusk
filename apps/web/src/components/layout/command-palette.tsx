@@ -50,6 +50,8 @@ import {
   COMMAND_SEARCH_REQUEST_LIMIT,
   INITIAL_CATALOG_SEARCH_STATE,
   buildCommandPaletteGroups,
+  completions,
+  playbackStart,
   getCommandPaletteItemValue,
   isCommandPaletteItem,
   matchesCommandPaletteItem,
@@ -62,6 +64,7 @@ import type {
   CommandPaletteGroup,
   CommandPaletteItem,
 } from './command-palette-search'
+import { CommandTrackResult } from './command-track-result'
 
 function LightThemeIcon(props: SVGProps<SVGSVGElement>) {
   return <ThemeToggleIcon {...props} mode="light" />
@@ -94,9 +97,7 @@ export function CommandPalette({
   const [searchState, setSearchState] = useState<CatalogSearchState>(
     INITIAL_CATALOG_SEARCH_STATE,
   )
-  const [highlightedKind, setHighlightedKind] = useState<
-    CommandPaletteItem['kind'] | null
-  >(null)
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const requestSeqRef = useRef(0)
 
   const canReadLibrary = hasPermission(user, 'LIBRARY_READ')
@@ -107,6 +108,7 @@ export function CommandPalette({
     hasRole(user, 'ADMIN') && hasPermission(user, 'USERS_MANAGE')
 
   const normalizedQuery = normalizeCommandQuery(query)
+  const fieldMenu = canReadLibrary && /(^|\s)[:：][^\s:：]*$/.test(normalizedQuery)
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -129,11 +131,11 @@ export function CommandPalette({
       requestSeqRef.current += 1
       setQuery('')
       setSearchState(INITIAL_CATALOG_SEARCH_STATE)
-      setHighlightedKind(null)
+      setHighlightedId(null)
       return
     }
 
-    if (!canReadLibrary || !normalizedQuery) {
+    if (!canReadLibrary || !normalizedQuery || fieldMenu) {
       requestSeqRef.current += 1
       setSearchState(INITIAL_CATALOG_SEARCH_STATE)
       return
@@ -191,7 +193,7 @@ export function CommandPalette({
       window.clearTimeout(timerId)
       requestSeqRef.current += 1
     }
-  }, [open, canReadLibrary, normalizedQuery, retryCount])
+  }, [open, canReadLibrary, normalizedQuery, retryCount, fieldMenu])
 
   const staticGroups = useMemo<CommandPaletteGroup[]>(() => {
     const navigationItems: CommandActionItem[] = [
@@ -390,27 +392,40 @@ export function CommandPalette({
   const searchView = resolveCatalogSearchView(
     searchState,
     normalizedQuery,
-    canReadLibrary,
+    canReadLibrary && !fieldMenu,
   )
 
-  const groups = useMemo(
-    () =>
-      buildCommandPaletteGroups({
-        normalizedQuery,
-        staticGroups,
-        catalogResult: searchView.data,
-      }),
-    [normalizedQuery, staticGroups, searchView.data],
-  )
+  const groups = useMemo<CommandPaletteGroup[]>(() => {
+    if (fieldMenu || searchView.data?.suggestions?.length) {
+      const items = completions(normalizedQuery, searchView.data?.suggestions)
+      return items.length ? [{ id: 'fields', value: fieldMenu ? '搜索字段' : '候选值', items }] : []
+    }
+    return buildCommandPaletteGroups({
+      normalizedQuery,
+      staticGroups,
+      catalogResult: searchView.data,
+    })
+  }, [normalizedQuery, staticGroups, searchView.data, fieldMenu])
 
-  const handleSelect = (item: CommandPaletteItem) => {
+  const highlighted = groups.flatMap(group => group.items).find(item => item.id === highlightedId)
+  const timedTrack = highlighted?.kind === 'track' && highlighted.metadata?.lyricsMatch?.startTimeMs != null
+    ? highlighted : null
+
+  const handleSelect = (item: CommandPaletteItem, seek = false) => {
+    if (item.kind === 'completion') {
+      setQuery(item.value)
+      return
+    }
     onOpenChange(false)
     switch (item.kind) {
       case 'command':
         item.onSelect()
         return
       case 'track':
-        playTrack(item.track, item.queue, item.queueIndex)
+        playTrack(
+          item.track, item.queue, item.queueIndex,
+          seek ? playbackStart(item.metadata?.lyricsMatch?.startTimeMs) : 0,
+        )
         return
       case 'album':
         void router.navigate({
@@ -429,15 +444,22 @@ export function CommandPalette({
 
   return (
     <CommandDialog onOpenChange={onOpenChange} open={open}>
-      <CommandDialogPopup className="max-h-[min(30rem,75dvh)]">
+      <CommandDialogPopup
+        className="max-h-[min(30rem,75dvh)]"
+        onKeyDownCapture={(event) => {
+          if (timedTrack && event.shiftKey && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            event.stopPropagation()
+            handleSelect(timedTrack, true)
+          }
+        }}
+      >
         <Command
           filter={matchesCommandPaletteItem}
           items={groups}
           itemToStringValue={getCommandPaletteItemValue}
           onItemHighlighted={(highlighted) => {
-            setHighlightedKind(
-              isCommandPaletteItem(highlighted) ? highlighted.kind : null,
-            )
+            setHighlightedId(isCommandPaletteItem(highlighted) ? highlighted.id : null)
           }}
           onValueChange={(nextValue, eventDetails) => {
             if (eventDetails.reason === 'item-press') return
@@ -447,10 +469,10 @@ export function CommandPalette({
         >
           <CommandInput
             aria-label={
-              canReadLibrary ? '搜索曲目、专辑、艺术家或命令' : '搜索命令'
+              canReadLibrary ? '搜索曲目、歌词、专辑、艺术家或命令' : '搜索命令'
             }
             clearProps={{ 'aria-label': '清空搜索' }}
-            placeholder="搜索"
+            placeholder={canReadLibrary ? '搜索音乐、歌词或命令，输入 : 选择字段' : '搜索命令'}
             showClear
             {...(searchView.isSearching
               ? { startAddon: <Spinner className="size-4" /> }
@@ -491,6 +513,15 @@ export function CommandPalette({
                       <CommandGroupLabel>{group.value}</CommandGroupLabel>
                       <CommandCollection>
                         {(item: CommandPaletteItem) => {
+                          if (item.kind === 'completion') {
+                            return (
+                              <CommandItem key={item.id} value={item} onClick={() => handleSelect(item)}>
+                                <span className="truncate">{item.label}</span>
+                                <span className="ms-auto text-xs opacity-75">{item.hint}</span>
+                              </CommandItem>
+                            )
+                          }
+
                           if (item.kind === 'command') {
                             const Icon = item.icon
                             return (
@@ -522,21 +553,12 @@ export function CommandPalette({
                                   kind="track"
                                   thumbnail
                                 />
-                                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                  <span
-                                    className="truncate font-medium leading-snug"
-                                    title={item.label}
-                                  >
-                                    {item.label}
-                                  </span>
-                                  <span
-                                    className="truncate font-normal text-muted-foreground text-xs leading-snug group-data-highlighted:text-selected-foreground/75"
-                                    title={item.subtitle}
-                                  >
-                                    {item.subtitle}
-                                  </span>
-                                </span>
-                                <span className="ms-auto flex shrink-0 items-center gap-1 font-normal text-muted-foreground text-xs tabular-nums group-data-highlighted:text-selected-foreground/75">
+                                <CommandTrackResult
+                                  item={item}
+                                  query={normalizedQuery}
+                                  onSeek={() => handleSelect(item, true)}
+                                />
+                                <span className="ms-auto flex shrink-0 items-center gap-1 self-start pt-0.5 font-normal text-muted-foreground text-xs tabular-nums group-data-highlighted:text-selected-foreground/75">
                                   {isCurrent && (
                                     <PlayIcon
                                       aria-hidden="true"
@@ -640,9 +662,14 @@ export function CommandPalette({
               <span className="flex items-center gap-1">
                 <Kbd>↵</Kbd>
                 <span className="ms-0.5">
-                  {highlightedKind === 'track' ? '播放' : '打开'}
+                  {highlighted?.kind === 'track' ? '播放' : highlighted?.kind === 'completion' ? '补全' : '打开'}
                 </span>
               </span>
+              {timedTrack && (
+                <span className="hidden items-center gap-1 sm:flex">
+                  <Kbd>⇧</Kbd><Kbd>↵</Kbd> 从歌词处播放
+                </span>
+              )}
             </div>
             <span className="flex items-center gap-1">
               <Kbd>Esc</Kbd>

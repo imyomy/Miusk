@@ -146,6 +146,11 @@ internal suspend fun MetadataService.saveLyrics(id: String, edit: LyricsEdit, ac
             it[metadataRevision] = edit.revision + 1
             it[updatedAt] = now
         }
+        if (this@saveLyrics.db.isSqlite) {
+            val conn = connection.connection as java.sql.Connection
+            conn.clearLyrics(listOf(id))
+            conn.syncLyrics(listOf(id))
+        }
         audit(actor, "LYRICS_UPDATED", id)
     }
     return media(id)

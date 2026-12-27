@@ -65,6 +65,31 @@ class TrackMediaTest {
     }
 
     @Test
+    fun searchLyricsAcrossLinesAndReplaceWithoutRescan() = withLibrary {
+        Files.writeString(music.resolve("one.lrc"),
+            "[ti:HiddenHeader]\n[offset:500]\n[00:08.10]<00:08.10>下，<00:08.40>雨\n[00:11]天晴\n[00:14]Ｈello world")
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        suspend fun search(q: String) = get<SearchResponse>("search?q=$q")
+        val result = search("artist:Artist+歌词：下雨天")
+        assertEquals(track.id, result.tracks.single().id)
+        val match = assertNotNull(result.trackMetadata[track.id]?.lyricsMatch)
+        assertEquals(7600L, match.startTimeMs)
+        assertEquals("下，雨 / 天", match.highlights.single().let { match.snippet.substring(it.start, it.end) })
+        assertTrue(search("HiddenHeader").tracks.isEmpty())
+        assertEquals(track.id, search("下雨").tracks.single().id)
+        assertTrue(search("雨").tracks.isEmpty())
+        assertEquals(track.id, search("lyrics:雨").tracks.single().id)
+        assertEquals(track.id, search("lyrics:%22hello+world%22").tracks.single().id)
+        assertEquals(HttpStatusCode.OK, save("${track.id}/lyrics", LyricsEdit(0, "Replacement")).status)
+        assertTrue(search("下雨").tracks.isEmpty())
+        assertNull(search("Replacement").trackMetadata.getValue(track.id).lyricsMatch!!.startTimeMs)
+        scan(TriggerScanRequest(ScanType.FULL))
+        assertTrue(search("下雨").tracks.isEmpty())
+        assertEquals(track.id, search("lyrics:Replacement").tracks.single().id)
+    }
+
+    @Test
     fun primaryLyricsSurviveRescan() = withLibrary {
         Files.writeString(music.resolve("one.lrc"), "[00:01.00]Original")
         scan()

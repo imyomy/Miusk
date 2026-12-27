@@ -504,6 +504,25 @@ class LibraryRoutesTest {
     }
 
     @Test
+    fun `title outranks lyrics and rebuild preserves a single result per track`() = withLibrary {
+        Files.writeString(music.resolve("one.lrc"), "[00:05]Winter sun")
+        Files.write(music.resolve("two.wav"), buildTestWav("Winter", "Artist", "Collection", "2022", "Rock"))
+        Files.writeString(music.resolve("two.lrc"), "[00:01]Winter\n[00:02]Winter")
+        scan()
+        repeat(2) {
+            val result = get<SearchResponse>("search?q=Winter")
+            assertEquals(listOf("Winter", "First song"), result.tracks.map { it.title })
+            assertEquals(1000L, result.trackMetadata.getValue(result.tracks.first().id).lyricsMatch?.startTimeMs)
+            assertEquals(HttpStatusCode.OK, client.post("/api/v1/library/search/rebuild") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }.status)
+        }
+        Files.delete(music.resolve("one.lrc"))
+        scan()
+        assertEquals("Winter", get<SearchResponse>("search?q=lyrics:Winter").tracks.single().title)
+    }
+
+    @Test
     fun `search escapes LIKE wildcards and supports multi-token cross-field queries`() = withLibrary {
         scan()
         assertTrue(get<SearchResponse>("search?q=%25").tracks.isEmpty())

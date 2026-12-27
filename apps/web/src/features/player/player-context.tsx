@@ -54,6 +54,7 @@ export interface PlayerContextValue {
     track: TrackResponse,
     nextQueue?: TrackResponse[],
     startIndex?: number,
+    startSeconds?: number,
   ) => void
   playCatalog: (request: CatalogQueue) => Promise<void>
   playQueue: (tracks: TrackResponse[], startIndex?: number) => void
@@ -290,10 +291,10 @@ export function PlayerProvider({
         audio.src = nextSrc
       } else {
         pendingRestoreRef.current = null
-        pendingSeekRef.current = null
+        if (pendingSeekRef.current?.trackId !== currentTrack.id) pendingSeekRef.current = null
         isPassiveRestoreLoadRef.current = false
         scrobbledTrackIdRef.current = null
-        setCurrentTime(0)
+        setCurrentTime(pendingSeekRef.current?.time ?? 0)
         setDuration(
           currentTrack.durationMs > 0 ? currentTrack.durationMs / 1000 : 0,
         )
@@ -340,15 +341,19 @@ export function PlayerProvider({
     }
   }, [hydrated, persistCursorNow])
 
-  const replayCurrentTrack = useCallback((autoplay = true) => {
+  const replayCurrentTrack = useCallback((autoplay = true, startSeconds = 0) => {
     const audio = audioRef.current
     if (!audio) return
     pendingSeekRef.current = null
     isPassiveRestoreLoadRef.current = false
     scrobbledTrackIdRef.current = null
-    audio.currentTime = 0
-    setCurrentTime(0)
-    persistCursorNow(0)
+    if (audio.readyState < 1 && currentTrackIdRef.current) {
+      pendingSeekRef.current = { trackId: currentTrackIdRef.current, time: startSeconds }
+    } else {
+      audio.currentTime = startSeconds
+    }
+    setCurrentTime(startSeconds)
+    persistCursorNow(startSeconds)
     if (!autoplay) return
     void audio.play().catch((err: unknown) => {
       if (err instanceof DOMException && err.name === 'AbortError') return
@@ -363,7 +368,7 @@ export function PlayerProvider({
   useEffect(() => () => { catalogRequest.current = null }, [])
 
   const playQueue = useCallback(
-    (tracks: TrackResponse[], startIndex = 0) => {
+    (tracks: TrackResponse[], startIndex = 0, startSeconds?: number) => {
       if (tracks.length === 0) return
       catalogRequest.current = null
       queuedNext.current = 0
@@ -382,7 +387,7 @@ export function PlayerProvider({
         if (audio.error) {
           audio.load()
         }
-        if (audio.paused && safeIndex === currentIndexRef.current) {
+        if (startSeconds == null && audio.paused && safeIndex === currentIndexRef.current) {
           persistCursorNow()
           if (audio.readyState < 3) {
             setIsLoading(true)
@@ -393,12 +398,12 @@ export function PlayerProvider({
             setIsPlaying(false)
           })
         } else {
-          replayCurrentTrack()
+          replayCurrentTrack(true, startSeconds)
         }
         return
       }
 
-      pendingSeekRef.current = null
+      pendingSeekRef.current = startSeconds ? { trackId: target.id, time: startSeconds } : null
       shouldAutoplayRef.current = true
       setQueue(tracks)
       setCurrentIndex(safeIndex)
@@ -432,16 +437,16 @@ export function PlayerProvider({
   }, [playQueue])
 
   const playTrack = useCallback(
-    (track: TrackResponse, nextQueue?: TrackResponse[], startIndex?: number) => {
+    (track: TrackResponse, nextQueue?: TrackResponse[], startIndex?: number, startSeconds?: number) => {
       if (nextQueue && nextQueue.length > 0) {
         const idx =
           startIndex !== undefined
             ? startIndex
             : nextQueue.findIndex((item) => item.id === track.id)
-        playQueue(nextQueue, idx >= 0 ? idx : 0)
+        playQueue(nextQueue, idx >= 0 ? idx : 0, startSeconds)
         return
       }
-      playQueue([track], 0)
+      playQueue([track], 0, startSeconds)
     },
     [playQueue],
   )

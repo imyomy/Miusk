@@ -293,11 +293,24 @@ data class ArtistPageResponse(
 )
 
 @Serializable
+data class SearchFieldMatch(val field: String, val value: String)
+
+@Serializable
+data class TrackSearchMetadata(
+    val albumTitle: String?,
+    val genres: List<String>,
+    val matches: List<SearchFieldMatch>,
+    val lyricsMatch: LyricsSearchMatch?,
+)
+
+@Serializable
 data class SearchResponse(
     val query: String,
     val artists: List<ArtistResponse>,
     val albums: List<AlbumResponse>,
     val tracks: List<TrackResponse>,
+    val trackMetadata: Map<String, TrackSearchMetadata> = emptyMap(),
+    val suggestions: List<String> = emptyList(),
 )
 
 fun MusicLibrary.toResponse(trackCount: Long, isScanning: Boolean): LibraryResponse = LibraryResponse(

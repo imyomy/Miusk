@@ -336,7 +336,24 @@ export interface ArtistPageResponse {
   offset: number
 }
 
+export interface LyricsSearchMatch {
+  lyricsId: string
+  language: string
+  snippet: string
+  startTimeMs?: number | null
+  highlights: { start: number; end: number }[]
+}
+
+export interface TrackSearchMetadata {
+  albumTitle?: string | null
+  genres: string[]
+  matches: { field: string; value: string }[]
+  lyricsMatch?: LyricsSearchMatch | null
+}
+
 export interface SearchResponse {
+  trackMetadata?: Record<string, TrackSearchMetadata>
+  suggestions?: string[]
   query: string
   artists: ArtistResponse[]
   albums: AlbumResponse[]

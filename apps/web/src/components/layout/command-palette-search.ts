@@ -4,6 +4,7 @@ import type {
   ArtistResponse,
   SearchResponse,
   TrackResponse,
+  TrackSearchMetadata,
 } from '@miusk/shared'
 import { formatTrackDuration } from '@/lib/format'
 
@@ -25,6 +26,7 @@ export interface CommandTrackItem {
   id: string
   label: string
   subtitle: string
+  metadata?: TrackSearchMetadata
   durationLabel: string
   track: TrackResponse
   queue: TrackResponse[]
@@ -47,7 +49,43 @@ export interface CommandArtistItem {
   artist: ArtistResponse
 }
 
+export interface SearchCompletion {
+  kind: 'completion'
+  id: string
+  label: string
+  value: string
+  hint: string
+}
+
+export const searchFields: Record<string, string> = {
+  lyrics: '歌词', title: '歌名', artist: '艺术家', album: '专辑', genre: '流派',
+  year: '年份', format: '格式', bpm: 'BPM', albumartist: '专辑艺术家',
+  grouping: '分组', disc: '唱片副标题', sort: '排序名称', comment: '注释',
+}
+
+export function completions(query: string, suggestions?: string[]): SearchCompletion[] {
+  const match = /(^|\s)[:：]([^\s:：]*)$/.exec(query)
+  if (match) {
+    const prefix = query.slice(0, match.index) + match[1]
+    const filter = match[2].toLowerCase()
+    return Object.entries(searchFields)
+      .filter(([name, label]) => name.startsWith(filter) || label.toLowerCase().includes(filter))
+      .map(([name, label]) => ({
+        kind: 'completion', label, id: 'field:' + name, hint: name + ':', value: prefix + name + ':',
+      }))
+  }
+  return (suggestions ?? []).map((label) => ({
+    kind: 'completion', id: 'value:' + label, label, hint: '',
+    value: query + (/\s/.test(label) ? '"' + label + '"' : label),
+  }))
+}
+
+export function playbackStart(startMs?: number | null) {
+  return Math.max(0, (startMs ?? 0) - 3000) / 1000
+}
+
 export type CommandPaletteItem =
+  | SearchCompletion
   | CommandActionItem
   | CommandTrackItem
   | CommandAlbumItem
@@ -105,9 +143,9 @@ export function resolveCatalogSearchView(
   return { isSearching: false, error: null, data: null }
 }
 
-export function formatTrackSubtitle(track: TrackResponse): string {
+export function formatTrackSubtitle(track: TrackResponse, albumTitle?: string | null): string {
   const artist = track.displayArtist.trim() || '未知艺术家'
-  return track.year != null ? `${artist} · ${track.year}` : artist
+  return [artist, albumTitle?.trim(), track.year].filter(Boolean).join(' · ')
 }
 
 export function formatAlbumSubtitle(album: AlbumResponse): string {
@@ -138,7 +176,8 @@ export function buildCatalogResultGroups(
         kind: 'track',
         id: `track:${track.id}`,
         label: track.title,
-        subtitle: formatTrackSubtitle(track),
+        subtitle: formatTrackSubtitle(track, result.trackMetadata?.[track.id]?.albumTitle),
+        metadata: result.trackMetadata?.[track.id],
         durationLabel: formatTrackDuration(track.durationMs),
         track,
         queue: tracks,

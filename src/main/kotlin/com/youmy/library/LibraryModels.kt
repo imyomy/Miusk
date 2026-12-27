@@ -410,6 +410,7 @@ data class SearchHit(
     val entityId: String,
     val title: String,
     val subtitle: String,
+    val metadata: TrackSearchMetadata? = null,
 )
 
 data class PageResult<T>(
