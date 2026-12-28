@@ -121,7 +121,6 @@ export function PluginCatalogDialog({
                             (current.version === plugin.version
                               ? ' · 已安装'
                               : ` · 已安装 ${current.version}`)}
-                          <span className="block break-words">可访问 {plugin.hosts.join('、')}</span>
                         </>
                       }
                       checked={ids.includes(plugin.id)}

@@ -22,7 +22,7 @@ internal fun MetadataState?.writeback(readonly: Boolean, embeddedCover: Boolean,
     val overrides = this?.overrides.orEmpty()
     val fields = buildSet {
         for ((key, field) in overrides) {
-            if (key.startsWith("custom.")) continue
+            if (key.startsWith("custom.") || key == "musicbrainzRecordingId") continue
             // A sidecar can supply the displayed artwork without any picture in the audio.
             if (key == "artworkId" && !embeddedCover) {
                 if (field.value != JsonNull) add(key)
@@ -87,6 +87,7 @@ internal fun ResultRow.currentValues(genres: List<String>): JsonObject = buildJs
     put("releaseDate", this@currentValues[TracksTable.releaseDate])
     put("bpm", this@currentValues[TracksTable.bpm])
     put("grouping", this@currentValues[TracksTable.grouping])
+    put("musicbrainzRecordingId", this@currentValues[TracksTable.musicbrainzRecordingId])
     put("comment", this@currentValues[TracksTable.comment])
     put("genres", JsonArray(genres.map(::JsonPrimitive)))
     Json.parseToJsonElement(this@currentValues[TracksTable.customFields]).jsonObject.forEach { (key, value) ->
@@ -112,6 +113,7 @@ internal fun JsonObject.writeTo(stmt: UpdateBuilder<*>) {
     stmt[TracksTable.releaseDate] = text("releaseDate")
     stmt[TracksTable.bpm] = number("bpm")
     stmt[TracksTable.grouping] = text("grouping")
+    stmt[TracksTable.musicbrainzRecordingId] = text("musicbrainzRecordingId")
     stmt[TracksTable.comment] = text("comment")
     stmt[TracksTable.customFields] = JsonObject(filter { it.key.startsWith("custom.") && it.value != JsonNull }
         .mapKeys { it.key.removePrefix("custom.") }).toString()
@@ -207,6 +209,7 @@ internal fun MetadataState.rescan(
         put("releaseDate", item.releaseDate)
         put("bpm", item.bpm)
         put("grouping", item.grouping)
+        put("musicbrainzRecordingId", item.musicbrainzRecordingId)
         put("comment", item.comment)
         put("genres", JsonArray(item.genres.map { JsonPrimitive(it.first) }))
     }

@@ -52,7 +52,7 @@ export function MetadataSources() {
       title="在线元数据"
       description={
         sources.length
-          ? '默认来源会预选未锁定的标签。封面和歌词需单独选择。'
+          ? '默认来源在单曲搜索中优先展示，批量匹配时优先尝试。'
           : '粘贴仓库链接，选择要用于曲目匹配的音乐源。'
       }
     >
@@ -85,7 +85,7 @@ export function MetadataSources() {
                 value={defaultId ?? 'none'}
                 onValueChange={(id) => void update({ enabledIds, defaultId: id === 'none' ? null : id })}
               >
-                <ConnectedButtonGroupItem value="none">不预选</ConnectedButtonGroupItem>
+                <ConnectedButtonGroupItem value="none">未指定</ConnectedButtonGroupItem>
                 {sources
                   .filter((s) => enabledIds.includes(s.id))
                   .map((s) => (

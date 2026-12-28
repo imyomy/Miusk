@@ -46,6 +46,45 @@ class MetadataRoutesTest {
         }
 
     @Test
+    fun `clearing a recording also removes its link and survives a rescan until restored`() = withLibrary {
+        val recording = "3575eb1a-c51d-41d0-9efe-f48a6e39df8d"
+        val payload = "http://musicbrainz.org\u0000$recording".toByteArray()
+        val frame = "UFID".toByteArray() + byteArrayOf(0, 0, 0, payload.size.toByte(), 0, 0) + payload
+        val id3 = "ID3".toByteArray() + byteArrayOf(3, 0, 0, 0, 0, 0, frame.size.toByte()) + frame
+        val file = music.resolve("one.wav")
+        val original = buildTestWav("Song", "Artist", "Album", "2020", "Pop", id3)
+        Files.write(file, original)
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        assertEquals(recording, track.musicbrainzRecordingId)
+        val path = "tracks/" + track.id + "/metadata"
+        fun link() = java.sql.DriverManager.getConnection("jdbc:sqlite:${music.parent.resolve("data/miusk.db")}").use { db ->
+            db.createStatement().use { stmt ->
+                val row = stmt.executeQuery("SELECT external_id FROM external_metadata_links WHERE entity_id = '${track.id}' AND provider_id = 'musicbrainz'")
+                if (row.next()) row.getString(1) else null
+            }
+        }
+        assertEquals(recording, link())
+        val key = "musicbrainzRecordingId"
+        val state = edit(path, """{"revision":0,"clear":["$key"]}""").body<TrackMetadata>()
+        assertTrue(key in state.lockedFields)
+        assertEquals(null, link())
+        scan(TriggerScanRequest(ScanType.FULL))
+        val after = get<TrackMetadata>(path)
+        assertEquals(JsonNull, after.values[key])
+        assertEquals(JsonPrimitive(recording), after.fileValues[key])
+        assertEquals(null, link())
+        val cleared = get<TrackPageResponse>("tracks").items.single()
+        assertEquals(null, cleared.musicbrainzRecordingId)
+        assertEquals(WritebackStatus.LIBRARY_ONLY, cleared.writebackStatus)
+        val restored = edit(path, """{"revision":${after.revision},"restore":["$key"]}""").body<TrackMetadata>()
+        assertEquals(JsonPrimitive(recording), restored.values[key])
+        assertTrue(key !in restored.lockedFields)
+        assertEquals(recording, link())
+        assertTrue(original.contentEquals(Files.readAllBytes(file)))
+    }
+
+    @Test
     fun `metadata edits protect fields through rescans and moves and restore latest tags`() = withLibrary {
         scan()
         val track = get<TrackPageResponse>("tracks").items.single()

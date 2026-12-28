@@ -51,7 +51,8 @@ data class MetadataPatch(
         val groups = listOf(changes.keys, clear, lock, unlock, restore)
         val all = groups.flatten()
         if (all.isEmpty() || all.size > 512 || all.distinct().size != all.size) invalid("Empty or conflicting operations")
-        all.forEach(::checkField)
+        // The file's recording identity can be suppressed or restored, never supplied by a provider.
+        all.filterNot { it == "musicbrainzRecordingId" && (it in clear || it in restore) }.forEach(::checkField)
         return all.toSet()
     }
 }

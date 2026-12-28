@@ -16,7 +16,7 @@ private const val INSTALLED = "metadata_plugins"
 
 internal class ProviderRegistry(
     private val metadata: MetadataService, providers: List<MetadataProvider>,
-    private val directory: Path, private val cache: ScrapeCache,
+    private val directory: Path, private val cache: ScrapeCache, private val plans: ScrapeCache,
 ) {
     private val native = providers.associateBy { it.manifest.id }
     private data class Snapshot(val encoded: String, val sources: Map<String, MetadataProvider>)
@@ -69,6 +69,7 @@ internal class ProviderRegistry(
             write(SETTINGS, Json.encodeToString(value))
             metadata.audit(actor, "METADATA_PROVIDERS_UPDATED", value.enabledIds.joinToString())
             cache.clear()
+            plans.clear()
         }
         return providers(true)
     }
@@ -110,6 +111,7 @@ internal class ProviderRegistry(
             write(SETTINGS, Json.encodeToString(current.copy(enabledIds = enabled)))
             metadata.audit(actor, "METADATA_PLUGINS_INSTALLED", selected.joinToString { "${it.manifest.id}@${it.manifest.version}" })
             cache.clear()
+            plans.clear()
         }
         return providers(true)
     }

@@ -466,7 +466,7 @@ export type MetadataField =
   | 'artists' | 'albumTitle' | 'albumArtists' | 'artworkId'
   | 'title' | 'sortTitle' | 'genres' | 'trackNumber' | 'trackTotal'
   | 'discNumber' | 'discTotal' | 'discSubtitle' | 'year' | 'originalYear'
-  | 'releaseDate' | 'bpm' | 'grouping' | 'comment' | `custom.${string}`
+  | 'releaseDate' | 'bpm' | 'grouping' | 'comment' | 'musicbrainzRecordingId' | `custom.${string}`
 
 export type ScrapingMode = 'DISABLED' | 'FILL_MISSING' | 'PREFER_FILE' | 'PREFER_ONLINE'
 
@@ -495,7 +495,7 @@ export interface MetadataPatch {
   restore?: MetadataField[]
 }
 
-export type WritebackField = Exclude<MetadataField, `custom.${string}`> | 'lyrics'
+export type WritebackField = Exclude<MetadataField, `custom.${string}` | 'musicbrainzRecordingId'> | 'lyrics'
 export interface WritebackRequest { revision: number; fields: WritebackField[] }
 export interface WritebackResult { backup: string }
 
@@ -549,6 +549,7 @@ export interface MetadataProviders {
 }
 
 export interface TrackMatch {
+  cover: boolean
   candidateId: string
   tags: MetadataValues
   durationMs: number | null
@@ -566,4 +567,18 @@ export interface ResolvedMatch {
 export interface MatchPreview {
   previewId: string
   changes: MetadataValues & { lyrics?: boolean }
+}
+
+export type BatchMatchRule = 'FILL' | 'OVERWRITE'
+export type BatchMatchFields = Partial<Record<MetadataField | 'lyrics', BatchMatchRule>>
+
+export interface BatchMatchResult {
+  status: 'READY' | 'SKIPPED' | 'UNMATCHED' | 'AMBIGUOUS' | 'UNCHANGED' | 'UNAVAILABLE'
+  revision: number
+  previewId: string | null
+  candidate: MetadataValues | null
+  before: MetadataValues
+  coverDigest?: string | null
+  changes: MatchPreview['changes']
+  lyrics: string | null
 }

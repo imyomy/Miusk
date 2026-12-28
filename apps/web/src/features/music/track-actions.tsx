@@ -12,11 +12,11 @@ import { usePlayer } from '@/features/player/player-context'
 import { shuffleTracks } from './track-row-utils'
 
 export function useTrackSelection(scope: string) {
-  const [state, setState] = useState<{ scope: string; ids: string[] } | null>(null)
+  const [state, setState] = useState<{ scope: string; tracks: TrackResponse[] } | null>(null)
   if (state && state.scope !== scope) setState(null)
   return {
-    ids: state?.ids ?? null,
-    select: (ids: string[] | null) => setState(ids ? { scope, ids } : null),
+    tracks: state?.tracks ?? null,
+    select: (tracks: TrackResponse[] | null) => setState(tracks ? { scope, tracks } : null),
   }
 }
 
@@ -25,8 +25,8 @@ export type TrackSelection = ReturnType<typeof useTrackSelection>
 export function SelectTracksButton({ selection }: { selection: TrackSelection }) {
   const { user } = useRouteContext({ from: '/_authenticated' })
   if (!hasPermission(user, 'METADATA_EDIT')) return null
-  const active = !!selection.ids
-  const label = active ? '取消多选' : '批量编辑标签'
+  const active = !!selection.tracks
+  const label = active ? '取消多选' : '多选曲目'
   return (
     <Tooltip>
       <TooltipTrigger render={
@@ -39,8 +39,7 @@ export function SelectTracksButton({ selection }: { selection: TrackSelection })
         />
       }>
         <SelectIcon aria-hidden="true" className="size-5" />
-        <span className="hidden @min-[22rem]:inline @xl:hidden">多选</span>
-        <span className="hidden @xl:inline">批量编辑</span>
+        <span className="hidden @min-[22rem]:inline">多选</span>
       </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>

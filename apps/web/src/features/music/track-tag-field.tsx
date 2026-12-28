@@ -44,7 +44,9 @@ export function TrackTagField({
     mixed && typeof op === 'object' && !op.text
       ? '将清空'
       : mixed
-        ? '多个值，留空保留原值'
+        ? numericLimit(name) || name === 'releaseDate'
+          ? '多个值'
+          : '多个值，留空保留原值'
         : artist
           ? name === 'artists'
             ? '多位艺术家用分号分隔'
@@ -83,7 +85,7 @@ export function TrackTagField({
   }
   return (
     <Field className="min-w-0 gap-1 [&>span:has(:read-only:is(input,textarea))]:opacity-70">
-      <div className="flex w-full items-center justify-between gap-1">
+      <div className="flex w-full flex-wrap items-center justify-between gap-1">
         <FieldLabel className="min-w-0 [overflow-wrap:anywhere]" htmlFor={id}>
           {label}
         </FieldLabel>

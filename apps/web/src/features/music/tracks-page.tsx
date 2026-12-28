@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type {
   GenreResponse,
@@ -9,7 +9,10 @@ import type {
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError } from '@miusk/shared'
 import { queryTracksFn } from '@/server/catalog.functions'
-import { shuffleTracks } from './track-row-utils'
+import { toastManager } from '@/components/ui/toast'
+import { collectTracks, shuffleTracks } from './track-row-utils'
+import SelectAllIcon from '~icons/material-symbols/select-all-rounded'
+import DeselectIcon from '~icons/material-symbols/deselect-rounded'
 import { TrackIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import {
@@ -72,7 +75,18 @@ export function TracksPage({
   user,
 }: TracksPageProps) {
   const navigate = useNavigate({ from: '/tracks' })
-  const selection = useTrackSelection(JSON.stringify(search))
+  const selectionScope = JSON.stringify({ ...search, page: undefined })
+  const selection = useTrackSelection(selectionScope)
+  const collecting = useRef<AbortController | null>(null)
+  const [selectingAll, setSelectingAll] = useState(false)
+  const selecting = selection.tracks !== null
+  useEffect(() => {
+    setSelectingAll(false)
+    return () => {
+      collecting.current?.abort()
+      collecting.current = null
+    }
+  }, [selectionScope, selecting])
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
@@ -143,6 +157,40 @@ export function TracksPage({
 
   const displayedTotal = scope === 'favorites' ? displayedTracks.length : total
 
+  async function loadPage(offset: number, limit: number, signal?: AbortSignal) {
+    const result = await queryTracks({
+      data: {
+        q: search.q,
+        libraryId: search.libraryId,
+        genreId: search.genreId,
+        sort, order, limit, offset,
+      },
+      signal,
+    })
+    if (!result.ok) throw Error(formatLibraryError(result.error))
+    return result.data
+  }
+
+  const allSelected = selection.tracks?.length === total
+  const SelectionIcon = allSelected ? DeselectIcon : SelectAllIcon
+  const selectAll = async () => {
+    if (collecting.current) return
+    const controller = new AbortController()
+    collecting.current = controller
+    setSelectingAll(true)
+    try {
+      const all = await collectTracks(total, loadPage, controller.signal)
+      if (!controller.signal.aborted) selection.select(all)
+    } catch (error) {
+      if (!controller.signal.aborted) toastManager.add({ type: 'error', title: (error as Error).message })
+    } finally {
+      if (collecting.current === controller) {
+        collecting.current = null
+        setSelectingAll(false)
+      }
+    }
+  }
+
   const playResults = async (shuffle: boolean, index = 0) => {
     if (scope === 'favorites' || total === tracks.length) {
       playQueue(shuffle ? shuffleTracks(displayedTracks) : displayedTracks, index)
@@ -156,18 +204,7 @@ export function TracksPage({
         start,
         initial: tracks[start - (page - 1) * TRACKS_PAGE_SIZE],
         shuffle,
-        page: async (offset, limit) => {
-          const result = await queryTracks({
-            data: {
-              q: search.q,
-              libraryId: search.libraryId,
-              genreId: search.genreId,
-              sort, order, limit, offset,
-            },
-          })
-          if (!result.ok) throw new Error(formatLibraryError(result.error))
-          return result.data.items
-        },
+        page: async (offset, limit) => (await loadPage(offset, limit)).items,
       })
     } finally {
       setLoading(null)
@@ -238,12 +275,29 @@ export function TracksPage({
           {!!displayedTracks.length && (
             <SelectTracksButton selection={selection} />
           )}
-          <PlayButtons
-            tracks={displayedTracks}
-            loading={loading}
-            disabled={scope === 'favorites' && isError}
-            onPlay={(shuffle) => void playResults(shuffle)}
-          />
+          {selection.tracks && scope === 'all' && total > tracks.length ? (
+            <Button
+              variant="secondary"
+              className="gap-1.5 @max-xl:px-3"
+              loading={selectingAll}
+              onClick={() => allSelected ? selection.select([]) : void selectAll()}
+            >
+              <SelectionIcon aria-hidden="true" className="size-5" />
+              {allSelected ? '清空选择' : hasFilters ? '全选筛选结果' : '全选曲库'}
+              {!allSelected && (
+                <span className="hidden text-xs tabular-nums text-muted-foreground @xl:inline">
+                  {total.toLocaleString('zh-CN')} 首
+                </span>
+              )}
+            </Button>
+          ) : (
+            <PlayButtons
+              tracks={displayedTracks}
+              loading={loading}
+              disabled={scope === 'favorites' && isError}
+              onPlay={(shuffle) => void playResults(shuffle)}
+            />
+          )}
         </div>
       </BrowseToolbar>
 
@@ -293,7 +347,8 @@ export function TracksPage({
       ) : (
         <TrackTable
           selection={selection}
-          key={JSON.stringify(search)}
+          key={selectionScope}
+          selectingAll={selectingAll}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
           onPlay={playAt}

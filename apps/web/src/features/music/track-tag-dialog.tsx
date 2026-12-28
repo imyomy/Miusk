@@ -30,13 +30,14 @@ import { FAVORITES_QUERY_KEY } from './use-favorites'
 import type { Draft } from './track-tags'
 
 interface Props {
+  removeRecording?: boolean
   selection?: TrackResponse[]
   track: TrackResponse
   onSaved?: () => void
   onClose: () => void
 }
 
-export function TrackTagDialog({ track, selection = [track], onSaved, onClose }: Props) {
+export function TrackTagDialog({ track, removeRecording, selection = [track], onSaved, onClose }: Props) {
   const ids = selection.map((item) => item.id)
   const fetchTags = useServerFn(loadTagBatchFn)
   const [pending, setPending] = useState(false)
@@ -83,6 +84,7 @@ export function TrackTagDialog({ track, selection = [track], onSaved, onClose }:
             key={query.dataUpdatedAt}
             selection={selection}
             items={query.data}
+            removeRecording={removeRecording}
             track={track}
             onSaved={onSaved}
             onClose={onClose}
@@ -139,7 +141,7 @@ interface FormProps extends Props {
   reload: () => void
 }
 
-function TagForm({ items, selection = [], pending, setPending, onSaved, onClose, reload }: FormProps) {
+function TagForm({ items, track, removeRecording, selection = [], pending, setPending, onSaved, onClose, reload }: FormProps) {
   const save = useServerFn(saveTagBatchFn)
   const batch = selection.length > 1
   const { meta, mixed } = useMemo(() => selectionMetadata(Object.values(items)), [items])
@@ -153,7 +155,14 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
   ]
   const router = useRouter()
   const client = useQueryClient()
-  const [draft, setDraft] = useState<Draft>({})
+  const recording = meta.values.musicbrainzRecordingId
+  const fileRecording = meta.fileValues.musicbrainzRecordingId
+  const [draft, setDraft] = useState<Draft>(() =>
+    removeRecording && recording && recording === track.musicbrainzRecordingId
+      ? { musicbrainzRecordingId: { text: '' } }
+      : {},
+  )
+  const recordingChange = draft.musicbrainzRecordingId
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [customName, setCustomName] = useState('')
@@ -265,6 +274,32 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
               </ol>
             </details>
           )}
+          {!batch && (recording || fileRecording || meta.lockedFields.includes('musicbrainzRecordingId')) && (
+            <div className="flex items-center gap-2 text-sm">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">MusicBrainz Recording</p>
+                <p className="break-all text-xs text-muted-foreground">{recording || fileRecording}</p>
+                <p className="text-xs text-muted-foreground">
+                  {recordingChange === 'restore'
+                    ? '保存后恢复文件中的标识。'
+                    : recordingChange
+                      ? '保存后从曲库移除，保留文件标签。'
+                      : !recording && '已从曲库移除'}
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant="secondary"
+                type="button"
+                onClick={() => setDraft({
+                  ...draft,
+                  musicbrainzRecordingId: recordingChange ? undefined : recording ? { text: '' } : 'restore',
+                })}
+              >
+                {recordingChange ? '撤销' : recording ? '移除' : '恢复文件标签'}
+              </Button>
+            </div>
+          )}
           {!batch && field('title')}
           {field('artists')}
           {field('albumTitle')}
@@ -288,14 +323,14 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
           )}
           {(covers.length > 0 || !!meta.fileValues.artworkId || meta.lockedFields.includes('artworkId')) && field('artworkId')}
           {field('genres')}
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+          <div className={batch ? 'grid gap-3 sm:grid-cols-3' : 'grid gap-3 min-[400px]:grid-cols-2'}>
             {!batch && field('trackNumber')}
             {field('trackTotal')}
             {field('discNumber')}
             {field('discTotal')}
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-            <div className="col-span-2">{field('releaseDate')}</div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {field('releaseDate')}
             {field('year')}
             {field('originalYear')}
           </div>
@@ -304,7 +339,7 @@ function TagForm({ items, selection = [], pending, setPending, onSaved, onClose,
               {dateHint}
             </p>
           )}
-          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4">
+          <div className="mt-2 grid gap-3 border-t pt-4 min-[440px]:grid-cols-2">
             {!batch && field('sortTitle')}
             {field('discSubtitle')}
             {field('grouping')}

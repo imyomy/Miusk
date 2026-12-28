@@ -60,7 +60,7 @@ class MetadataService(internal val db: DatabaseManager) {
     internal fun load(id: String): ResultRow = TracksTable.selectAll().where { TracksTable.id eq id }.singleOrNull()
         ?: throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
 
-    private fun snapshot(row: ResultRow): TrackMetadata {
+    internal fun snapshot(row: ResultRow): TrackMetadata {
         val id = row[TracksTable.id]
         return MetadataState(row).response(row.currentValues(trackGenres(listOf(id))[id].orEmpty()))
     }
@@ -164,6 +164,11 @@ class MetadataService(internal val db: DatabaseManager) {
             values.writeTo(it)
             next.save(it, row.writebackState(next).status)
             it[updatedAt] = System.currentTimeMillis()
+        }
+        if (values["musicbrainzRecordingId"] != state.values["musicbrainzRecordingId"]) {
+            val recording = values.text("musicbrainzRecordingId")
+            if (recording.isNullOrBlank()) removeRecordingLinks(listOf(id))
+            else upsertExternalLink(ExternalEntityType.TRACK, id, "musicbrainz", recording, System.currentTimeMillis())
         }
         val album = row[TracksTable.albumId]
         if (state.values["genres"] != values["genres"]) replaceGenres(id, album, values.genres())

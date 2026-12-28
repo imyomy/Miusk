@@ -16,7 +16,7 @@ internal data class Providers(val sources: List<ProviderInfo>, val settings: Pro
 internal data class Search(val providerId: String, val keyword: String, val revision: Long, val page: Int = 1)
 
 @Serializable
-internal data class Match(val candidateId: String, val tags: JsonObject, val durationMs: Long?)
+internal data class Match(val candidateId: String, val tags: JsonObject, val durationMs: Long?, val cover: Boolean = false)
 
 @Serializable
 internal data class Resolve(val candidateId: String, val revision: Long)
@@ -35,3 +35,26 @@ internal data class Preview(val previewId: String, val changes: JsonObject)
 
 @Serializable
 internal data class Apply(val revision: Long, val previewId: String)
+
+@Serializable
+internal enum class BatchRule { FILL, OVERWRITE }
+
+@Serializable
+internal data class BatchRequest(
+    val providerId: String, val fields: Map<String, BatchRule>, val filename: Boolean = false,
+)
+
+@Serializable
+internal enum class BatchStatus { READY, SKIPPED, UNMATCHED, AMBIGUOUS, UNCHANGED, UNAVAILABLE }
+
+@Serializable
+internal data class BatchResult(
+    val status: BatchStatus,
+    val revision: Long,
+    val previewId: String? = null,
+    val candidate: JsonObject? = null,
+    val before: JsonObject = JsonObject(emptyMap()),
+    val changes: JsonObject = JsonObject(emptyMap()),
+    val lyrics: String? = null,
+    val coverDigest: String? = null,
+)

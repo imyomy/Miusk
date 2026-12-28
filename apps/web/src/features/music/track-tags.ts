@@ -19,6 +19,7 @@ export const labels = {
   bpm: '节拍 (BPM)',
   grouping: '分组',
   comment: '备注',
+  musicbrainzRecordingId: 'MusicBrainz Recording',
 } satisfies Partial<Record<MetadataField, string>>
 
 export function tagLabel(key: MetadataField) {

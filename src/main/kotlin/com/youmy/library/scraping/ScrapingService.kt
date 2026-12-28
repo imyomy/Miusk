@@ -5,6 +5,8 @@ import com.youmy.common.ApiException
 import com.youmy.library.*
 import com.youmy.library.metadata.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
 import java.nio.file.Path
 
@@ -20,8 +22,11 @@ internal class ScrapingService(
     providers: List<MetadataProvider> = emptyList(),
     pluginsDir: Path,
 ) {
+    private val thumbnails = Semaphore(2)
     private val cache = ScrapeCache()
-    val registry = ProviderRegistry(metadata, providers, pluginsDir, cache)
+    private val plans = ScrapeCache(ttl = 1_800_000, maxEntries = 8192)
+    val registry = ProviderRegistry(metadata, providers, pluginsDir, cache, plans)
+    val batch = BatchMatcher(metadata, store, registry, plans, cache)
 
     private suspend fun provider(owner: Owner, id: String) = metadata.db.dbRead {
         checkRevision(metadata.load(owner.track)[TracksTable.metadataRevision] == owner.revision)
@@ -36,7 +41,8 @@ internal class ScrapingService(
             val tags = normalize(song.tags)
             if (song.id.isBlank() || "title" !in tags) return@mapNotNull null
             val key = cache.put(owner, Hit(request.providerId, song), Json.encodeToString(song).length * 2)
-            Match(key, tags, song.durationMs?.takeIf { it > 0 })
+            Match(key, tags, song.durationMs?.takeIf { it > 0 },
+                song.coverUrl != null && "cover" in source.manifest.capabilities)
         }
     }
 
@@ -74,9 +80,19 @@ internal class ScrapingService(
     }
 
     suspend fun image(owner: Owner, key: String): CheckedCover {
-        val result = cache.get(owner, key) as? Result ?: expired()
-        provider(owner, result.provider)
-        return result.cover ?: expired()
+        return when (val item = cache.find(owner, key)) {
+            is Result -> {
+                provider(owner, item.provider)
+                item.cover ?: expired()
+            }
+            is Hit -> thumbnails.withPermit {
+                val source = provider(owner, item.provider)
+                if ("cover" !in source.manifest.capabilities) expired()
+                val bytes = source.cover(item.song.coverUrl ?: expired())
+                withContext(Dispatchers.IO) { checkedCover(bytes, thumbnail = true) }
+            }
+            else -> batch.image(owner, key)
+        }
     }
 
     private fun edits(owner: Owner, selection: Selection): Edits {
@@ -110,7 +126,7 @@ internal class ScrapingService(
     }
 
     suspend fun apply(owner: Owner, key: String, actor: UserPrincipal): TrackMetadata {
-        val plan = cache.get(owner, key) as? Plan ?: expired()
+        val plan = cache.find(owner, key) as? Plan ?: return batch.apply(owner, key, actor)
         val pending = metadata.db.dbRead {
             checkRevision(metadata.load(owner.track)[TracksTable.metadataRevision] == owner.revision)
             edits(owner, plan.selection)

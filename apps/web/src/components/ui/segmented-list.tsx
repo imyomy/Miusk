@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 // 内角通过 --inner 变化，整组的外角始终不变。
 const rowClassName =
-  "relative flex min-h-14 w-full items-center gap-4 rounded-(--inner) bg-card px-4 py-2.5 text-card-foreground transition-[border-radius,background-color,color] duration-250 ease-spring [--inner:4px] in-[li:first-child]:rounded-t-[20px] in-[li:last-child]:rounded-b-[20px] motion-reduce:transition-colors";
+  "relative flex min-h-14 w-full items-center gap-4 rounded-(--inner) bg-card px-4 py-2.5 text-card-foreground transition-[border-radius,background-color,color] duration-250 ease-spring [--inner:4px] [li:first-child>&]:rounded-t-[20px] [li:last-child>&]:rounded-b-[20px] motion-reduce:transition-colors";
 
 const interactiveClassName =
   "cursor-pointer hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_5%)] hover:[--inner:12px] active:[--inner:16px]";

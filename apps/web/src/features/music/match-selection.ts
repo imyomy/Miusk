@@ -1,4 +1,10 @@
-import type { MetadataField, ResolvedMatch, TrackMetadata } from '@miusk/shared'
+import type {
+  MetadataField,
+  ResolvedMatch,
+  TrackMetadata,
+  TrackMatch,
+  TrackResponse,
+} from '@miusk/shared'
 import { tagLabel } from './track-tags'
 
 export type MatchField = MetadataField | 'lyrics'
@@ -29,4 +35,42 @@ export function selectedFields(
     else delete choices[key]
   }
   return choices
+}
+
+export const onlineFields = [
+  'title',
+  'artists',
+  'albumTitle',
+  'albumArtists',
+  'releaseDate',
+  'genres',
+  'trackNumber',
+  'discNumber',
+  'comment',
+] as const
+
+export function offered(
+  meta: TrackMetadata,
+  lyrics: string,
+  result: ResolvedMatch,
+  key: MatchField,
+) {
+  if (key === 'artworkId') return result.cover && !result.sameCover
+  if (key === 'lyrics') return !!result.lyrics && result.lyrics !== lyrics
+  return (
+    !!display(result.tags[key]) &&
+    JSON.stringify(result.tags[key]) !== JSON.stringify(meta.values[key])
+  )
+}
+
+// Promote the likely recording while retaining provider order within each group.
+export function candidatePriority(
+  track: Pick<TrackResponse, 'durationMs' | 'title'>,
+  candidate: TrackMatch,
+) {
+  const differentTitle =
+    display(candidate.tags.title).trim().toLowerCase() !== track.title.trim().toLowerCase()
+  if (!track.durationMs || !candidate.durationMs) return differentTitle ? 3 : 1
+  if (Math.abs(track.durationMs - candidate.durationMs) > 4000) return 3
+  return differentTitle ? 2 : 0
 }

@@ -37,6 +37,70 @@ class ScrapingTest {
         }.toByteArray()
     }
 
+    @Test fun batchPreviewProtectsLockedFieldsAndRequiresAnExactVersion() = withLibrary {
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val config = AppConfig.from(MapApplicationConfig("miusk.paths.dataDir" to music.parent.resolve("data").toString()))
+        DatabaseFactory.init(config, *AllLibraryTables).use { db ->
+            val metadata = MetadataService(db)
+            val actor = UserPrincipal("1", "admin", UserRole.ADMIN, UserRole.ADMIN.permissions, "session")
+            val song = Candidate("1", coverUrl = "fixture", tags = buildJsonObject {
+                put("title", "First Song")
+                put("artists", JsonArray(listOf(JsonPrimitive("Artist One"))))
+                put("albumTitle", "New album")
+                put("comment", "Online")
+                put("releaseDate", "2025-01-01")
+            })
+            var songs = listOf(song)
+            val source = object : MetadataProvider by FixtureProvider("a") {
+                override suspend fun search(query: Query) = songs
+                override suspend fun resolve(song: Candidate) = Details(song.tags, "fixture")
+            }
+            val service = ScrapingService(metadata, ArtworkStore(db, music.parent.resolve("cache").toString()),
+                listOf(source), music.parent.resolve("plugins"))
+            val state = metadata.update(id, MetadataPatch(metadata.get(id).revision, lock = setOf("title")), actor)
+            val owner = Owner(actor.userId, id, state.revision)
+            suspend fun preview(vararg rules: Pair<String, BatchRule>) =
+                service.batch.preview(owner.user, id, BatchRequest("a", mapOf(*rules)))
+            val overwrite = BatchRule.OVERWRITE
+            val fill = BatchRule.FILL
+            assertEquals(BatchStatus.SKIPPED, preview("title" to overwrite, "albumTitle" to fill).status)
+            songs = listOf(song, song.copy(id = "2"))
+            assertEquals(BatchStatus.AMBIGUOUS, preview("comment" to fill).status)
+            songs = listOf(song.copy(durationMs = 999999))
+            assertEquals(BatchStatus.UNMATCHED, preview("comment" to fill).status)
+            songs = listOf(song)
+            val result = preview("title" to overwrite, "albumTitle" to fill, "comment" to fill, "releaseDate" to fill)
+            assertEquals(setOf("comment"), result.changes.keys)
+            assertEquals(state, metadata.get(id))
+            val key = assertNotNull(result.previewId)
+            assertFailsWith<ConflictException> { service.apply(owner.copy(user = "other"), key, actor) }
+            val hit = service.search(owner, Search("a", "test", owner.revision)).single()
+            assertTrue(hit.cover)
+            assertEquals(5, service.image(owner, hit.candidateId).width)
+            val image = preview("artworkId" to overwrite)
+            assertEquals(5, service.image(owner, assertNotNull(image.previewId)).width)
+            assertNotNull(image.coverDigest)
+            assertEquals(image.coverDigest, preview("artworkId" to overwrite).coverDigest)
+            repeat(540) { preview("comment" to fill) }
+            val lyric = preview("lyrics" to overwrite)
+            assertTrue(lyric.lyrics!!.contains("Test a"))
+            repeat(514) { service.search(owner, Search("a", "test", owner.revision)) }
+            assertEquals(5, service.image(owner, image.previewId).width)
+            val saved = service.apply(owner, key, actor)
+            assertEquals("Online", saved.values.text("comment"))
+            assertEquals("First song", saved.values.text("title"))
+            assertFailsWith<ConflictException> { service.apply(owner, lyric.previewId!!, actor) }
+            val picture = preview("artworkId" to fill)
+            val covered = service.apply(owner.copy(revision = saved.revision), picture.previewId!!, actor)
+            assertNotNull(covered.values.text("artworkId"))
+            assertEquals(BatchStatus.SKIPPED, preview("artworkId" to overwrite).status)
+            val next = preview("albumTitle" to overwrite)
+            service.registry.configure(ProviderSettings(emptySet()), actor)
+            assertFailsWith<ConflictException> { service.apply(owner.copy(revision = covered.revision), next.previewId!!, actor) }
+        }
+    }
+
     @Test fun mixedSelection() = withLibrary {
         scan()
         val track = get<TrackPageResponse>("tracks").items.single().id

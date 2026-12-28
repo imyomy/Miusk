@@ -109,6 +109,7 @@ class ExposedLibraryCatalogRepository(
         return db.dbWrite {
             val addedIds = mutableListOf<String>()
             val updatedIds = mutableListOf<String>()
+            val removedRecordings = mutableListOf<String>()
             val artistCache = mutableMapOf<String, String>()
             val albumCache = mutableMapOf<String, String>()
             val editedAlbums = mutableMapOf<String, Map<String, String>>()
@@ -325,18 +326,21 @@ class ExposedLibraryCatalogRepository(
                         this[LyricsTable.updatedAt] = now
                     }
                 }
-                if (!item.musicbrainzRecordingId.isNullOrBlank()) {
+                val effective = merged[trackId]?.first
+                val recording = if (effective != null) effective.text("musicbrainzRecordingId") else item.musicbrainzRecordingId
+                if (!recording.isNullOrBlank()) {
                     upsertExternalLink(
                         entityType = ExternalEntityType.TRACK,
                         entityId = trackId,
                         providerId = "musicbrainz",
-                        externalId = item.musicbrainzRecordingId,
+                        externalId = recording,
                         now = now,
                     )
-                }
+                } else if (existingRowId != null) removedRecordings += trackId
                 albumId?.let(touchedAlbums::add)
                 previousAlbums[trackId]?.get(AlbumsTable.id)?.let(touchedAlbums::add)
             }
+            removeRecordingLinks(removedRecordings)
             refreshReleaseReferences(touchedAlbums, now)
             if (usesFts) {
                 syncSearchIndex(SearchEntityType.ARTIST, artistCache.values)
@@ -740,7 +744,7 @@ class ExposedLibraryCatalogRepository(
 
         val itemsQuery = if (whereOp != null) TracksTable.selectAll().where { whereOp } else TracksTable.selectAll()
         val items = itemsQuery
-            .orderBy(*orderPairs)
+            .orderBy(*orderPairs, TracksTable.id to SortOrder.ASC)
             .limit(filter.limit.coerceIn(1, 500))
             .offset(filter.offset.coerceAtLeast(0L))
             .map { it.toTrack() }
@@ -1059,39 +1063,6 @@ class ExposedLibraryCatalogRepository(
             else if (album[AlbumsTable.musicbrainzReleaseId] != null) ExternalMetadataLinksTable.deleteWhere {
                 (ExternalMetadataLinksTable.entityType eq ExternalEntityType.ALBUM.name) and
                     (ExternalMetadataLinksTable.entityId eq id) and (ExternalMetadataLinksTable.providerId eq "musicbrainz")
-            }
-        }
-    }
-
-    private fun JdbcTransaction.upsertExternalLink(
-        entityType: ExternalEntityType,
-        entityId: String,
-        providerId: String,
-        externalId: String,
-        now: Long,
-    ) {
-        val existing = ExternalMetadataLinksTable.selectAll()
-            .where {
-                (ExternalMetadataLinksTable.entityType eq entityType.name) and
-                    (ExternalMetadataLinksTable.entityId eq entityId) and
-                    (ExternalMetadataLinksTable.providerId eq providerId)
-            }
-            .firstOrNull()
-            ?.get(ExternalMetadataLinksTable.id)
-
-        if (existing != null) {
-            ExternalMetadataLinksTable.update({ ExternalMetadataLinksTable.id eq existing }) {
-                it[ExternalMetadataLinksTable.externalId] = externalId
-                it[updatedAt] = now
-            }
-        } else {
-            ExternalMetadataLinksTable.insert {
-                it[id] = UUID.randomUUID().toString()
-                it[ExternalMetadataLinksTable.entityType] = entityType.name
-                it[ExternalMetadataLinksTable.entityId] = entityId
-                it[ExternalMetadataLinksTable.providerId] = providerId
-                it[ExternalMetadataLinksTable.externalId] = externalId
-                it[updatedAt] = now
             }
         }
     }
@@ -1419,4 +1390,45 @@ internal fun JdbcTransaction.refreshCatalogAggregates(usesFts: Boolean) {
             )
         """.trimIndent(),
     )
+}
+
+internal fun JdbcTransaction.upsertExternalLink(
+    entityType: ExternalEntityType,
+    entityId: String,
+    providerId: String,
+    externalId: String,
+    now: Long,
+) {
+    val existing = ExternalMetadataLinksTable.selectAll()
+        .where {
+            (ExternalMetadataLinksTable.entityType eq entityType.name) and
+                (ExternalMetadataLinksTable.entityId eq entityId) and
+                (ExternalMetadataLinksTable.providerId eq providerId)
+        }
+        .firstOrNull()
+        ?.get(ExternalMetadataLinksTable.id)
+
+    if (existing != null) {
+        ExternalMetadataLinksTable.update({ ExternalMetadataLinksTable.id eq existing }) {
+            it[ExternalMetadataLinksTable.externalId] = externalId
+            it[updatedAt] = now
+        }
+    } else {
+        ExternalMetadataLinksTable.insert {
+            it[id] = UUID.randomUUID().toString()
+            it[ExternalMetadataLinksTable.entityType] = entityType.name
+            it[ExternalMetadataLinksTable.entityId] = entityId
+            it[ExternalMetadataLinksTable.providerId] = providerId
+            it[ExternalMetadataLinksTable.externalId] = externalId
+            it[updatedAt] = now
+        }
+    }
+}
+
+internal fun removeRecordingLinks(ids: List<String>) {
+    if (ids.isEmpty()) return
+    ExternalMetadataLinksTable.deleteWhere {
+        (ExternalMetadataLinksTable.entityType eq ExternalEntityType.TRACK.name) and
+            (ExternalMetadataLinksTable.entityId inList ids) and (ExternalMetadataLinksTable.providerId eq "musicbrainz")
+    }
 }

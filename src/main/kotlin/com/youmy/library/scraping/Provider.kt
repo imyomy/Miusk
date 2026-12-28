@@ -40,7 +40,7 @@ internal fun providerFailure(code: String = "PROVIDER_FAILED"): Nothing =
     throw ApiException(HttpStatusCode.BadGateway, code, "Metadata source unavailable")
 
 // Only the host decides which track fields a plugin can supply.
-private val accepted = setOf("title", "artists", "albumTitle", "albumArtists", "trackNumber",
+internal val accepted = setOf("title", "artists", "albumTitle", "albumArtists", "trackNumber",
     "discNumber", "genres", "releaseDate", "comment")
 
 internal fun normalize(tags: JsonObject): JsonObject = buildJsonObject {

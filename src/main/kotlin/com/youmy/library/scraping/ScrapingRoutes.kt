@@ -25,6 +25,9 @@ internal fun Route.scrapingRoutes(service: ScrapingService) {
     requirePermissions(Permission.METADATA_EDIT) {
         get("/metadata/providers") { call.respond(service.registry.providers(false)) }
         route("/tracks/{id}/scrape") {
+            post("/batch-preview") {
+                call.respond(service.batch.preview(call.currentUser().userId, call.parameters["id"]!!, call.receive()))
+            }
             post("/search") {
                 val request = call.receive<Search>()
                 call.respond(service.search(call.owner(request.revision), request))

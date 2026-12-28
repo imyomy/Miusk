@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import type {
   MetadataProviders,
+  BatchMatchResult,
   PluginCatalogPreview,
   TrackMatch,
   ResolvedMatch,
@@ -17,7 +18,9 @@ export const listProvidersFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => z.object({ manage: z.boolean() }).parse(input))
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
     runAuthed(() =>
-      authenticatedKtorFetch<MetadataProviders>(data.manage ? settings : '/api/v1/metadata/providers'),
+      authenticatedKtorFetch<MetadataProviders>(
+        data.manage ? settings : '/api/v1/metadata/providers',
+      ),
     ),
   )
 
@@ -35,11 +38,16 @@ export const readPluginCatalogFn = createServerFn({ method: 'POST' })
 
 export const installPluginsFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) =>
-    z.object({ catalogId: z.string().uuid(), ids: z.array(z.string()).min(1).max(32) }).parse(input),
+    z
+      .object({ catalogId: z.string().uuid(), ids: z.array(z.string()).min(1).max(32) })
+      .parse(input),
   )
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
     runAuthed(() =>
-      authenticatedKtorFetch<MetadataProviders>(`${settings}/install`, { method: 'POST', body: data }),
+      authenticatedKtorFetch<MetadataProviders>(`${settings}/install`, {
+        method: 'POST',
+        body: data,
+      }),
     ),
   )
 
@@ -48,7 +56,9 @@ export const configureProvidersFn = createServerFn({ method: 'POST' })
     z.object({ enabledIds: z.array(z.string()), defaultId: z.string().nullable() }).parse(input),
   )
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
-    runAuthed(() => authenticatedKtorFetch<MetadataProviders>(settings, { method: 'PUT', body: data })),
+    runAuthed(() =>
+      authenticatedKtorFetch<MetadataProviders>(settings, { method: 'PUT', body: data }),
+    ),
   )
 
 function post<T>(id: string, action: string, body: object) {
@@ -56,7 +66,7 @@ function post<T>(id: string, action: string, body: object) {
     authenticatedKtorFetch<T>(`/api/v1/tracks/${id}/scrape/${action}`, {
       method: 'POST',
       body,
-      timeoutMs: 22000,
+      timeoutMs: action === 'batch-preview' ? 32000 : 22000,
     }),
   )
 }
@@ -93,4 +103,19 @@ export const applyMatchFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => target.extend({ previewId: z.string().uuid() }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMetadata>> =>
     post(id, 'apply', body),
+  )
+
+export const batchPreviewFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        providerId: z.string(),
+        fields: z.record(z.string(), z.enum(['FILL', 'OVERWRITE'])),
+        filename: z.boolean(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data: { id, ...body } }): Promise<ApiResult<BatchMatchResult>> =>
+    post(id, 'batch-preview', body),
   )

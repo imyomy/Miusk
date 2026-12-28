@@ -81,7 +81,7 @@ export function TrackDetailDrawer({
   const fetchDetail = useServerFn(getTrackDetailFn)
   const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
   const canEdit = hasPermission(user, 'METADATA_EDIT')
-  const [editor, setEditor] = useState<'tags' | 'match' | MediaSelection['mode'] | null>(null)
+  const [editor, setEditor] = useState<'tags' | 'recording' | 'match' | MediaSelection['mode'] | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
   const [selectedLyricsId, setSelectedLyricsId] = useState<string | null>(null)
 
@@ -646,6 +646,16 @@ export function TrackDetailDrawer({
                               toastMessage="Recording ID 已复制"
                               value={track.musicbrainzRecordingId}
                             />
+                            {canEdit && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                aria-label="移除 MusicBrainz Recording"
+                                onClick={() => setEditor('recording')}
+                              >
+                                移除
+                              </Button>
+                            )}
                           </div>
                         }
                         title="MusicBrainz Recording"
@@ -667,8 +677,8 @@ export function TrackDetailDrawer({
         </DrawerPopup>
       </Drawer>
       {canEdit && track && editor && (
-        editor === 'match' ? <MatchDialog key={track.id} track={track} close={() => setEditor(null)} /> : editor === 'tags'
-          ? <TrackTagDialog track={track} onClose={() => setEditor(null)} />
+        editor === 'match' ? <MatchDialog key={track.id} track={track} close={() => setEditor(null)} /> : editor === 'tags' || editor === 'recording'
+          ? <TrackTagDialog removeRecording={editor === 'recording'} track={track} onClose={() => setEditor(null)} />
           : <MediaDialog mode={editor} track={track} close={() => setEditor(null)} />
       )}
 

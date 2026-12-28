@@ -103,7 +103,7 @@ internal class CheckedCover(val bytes: ByteArray, val mime: String, val width: I
         store.store(bytes, mime, width, height, ArtworkSourceType.MANUAL) ?: invalid("Invalid cover")
 }
 
-internal fun checkedCover(bytes: ByteArray): CheckedCover {
+internal fun checkedCover(bytes: ByteArray, thumbnail: Boolean = false): CheckedCover {
     val mime = ArtworkStore.detectMimeFromBytes(bytes)
     if (bytes.size > 8 * 1024 * 1024 || mime !in setOf("image/jpeg", "image/png")) invalid("Invalid cover")
     val dimensions = try {
@@ -114,6 +114,14 @@ internal fun checkedCover(bytes: ByteArray): CheckedCover {
                 val w = reader.getWidth(0)
                 val h = reader.getHeight(0)
                 if (w !in 1..8192 || h !in 1..8192 || w.toLong() * h > 16_777_216) invalid("Cover too large")
+                if (thumbnail) {
+                    val step = (maxOf(w, h) + 127) / 128
+                    val param = reader.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }
+                    val image = reader.read(0, param)
+                    val out = java.io.ByteArrayOutputStream()
+                    if (!ImageIO.write(image, "png", out)) invalid("Invalid cover")
+                    return CheckedCover(out.toByteArray(), "image/png", image.width, image.height)
+                }
                 reader.read(0).flush()
                 w to h
             } finally {
