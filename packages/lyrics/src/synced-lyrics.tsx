@@ -11,7 +11,12 @@ import {
   useState,
 } from 'react'
 import { LyricRow } from './lyric-row'
-import { buildDisplayLines, linePosition, type LyricLine } from './lyrics-timeline'
+import {
+  buildDisplayLines,
+  findActiveLyricIndex,
+  lineActivity,
+  type LyricLine,
+} from './lyrics-timeline'
 import {
   type AudioSource,
   type ClockSnapshot,
@@ -143,6 +148,40 @@ const IDLE_SNAPSHOT: ClockSnapshot = {
   running: false,
 }
 
+interface PositionState {
+  activeIndexes: number[]
+  primaryIndex: number
+  pastCount: number
+  timeMs: number
+}
+
+function readPosition(
+  lines: readonly LyricLine[],
+  timeMs: number,
+): PositionState {
+  const activity = lineActivity(lines, timeMs)
+  return {
+    activeIndexes: activity.activeIndexes,
+    primaryIndex: activity.primaryIndex,
+    pastCount: activity.pastCount,
+    timeMs,
+  }
+}
+
+function isSamePosition(prev: PositionState, next: PositionState): boolean {
+  if (
+    prev.primaryIndex !== next.primaryIndex ||
+    prev.pastCount !== next.pastCount ||
+    prev.activeIndexes.length !== next.activeIndexes.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < prev.activeIndexes.length; i++) {
+    if (prev.activeIndexes[i] !== next.activeIndexes[i]) return false
+  }
+  return true
+}
+
 function isDifferentLyrics(
   prev: readonly LyricLine[],
   next: readonly LyricLine[],
@@ -213,22 +252,24 @@ export const Lyrics = memo(function Lyrics({
   const [resolvedAudio, setResolvedAudio] = useState<HTMLMediaElement | null>(
     () => resolveAudioElement(audio),
   )
-  const [{ index, pastCount }, setPosition] = useState(() =>
-    linePosition(lines, resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0),
+  const [position, setPosition] = useState<PositionState>(() =>
+    readPosition(lines, resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0),
   )
 
-  const targetIndex =
-    index >= 0
-      ? index
-      : lines.length > 0
-        ? Math.min(lines.length - 1, Math.max(0, pastCount - 1))
-        : -1
+  let targetIndex = position.primaryIndex
+  if (targetIndex < 0 && lines.length > 0) {
+    let fallbackIndex = findActiveLyricIndex(lines, position.timeMs)
+    while (fallbackIndex >= 0 && lines[fallbackIndex]?.background) {
+      fallbackIndex--
+    }
+    targetIndex = Math.max(0, fallbackIndex)
+  }
 
   const anchorRef = useRef(anchor)
   const targetIndexRef = useRef(targetIndex)
   const linesRef = useRef(lines)
   const prevLinesRef = useRef(lines)
-  const positionRef = useRef({ index, pastCount })
+  const positionRef = useRef(position)
   const wordSubscribersRef = useRef(
     new Set<(snapshot: ClockSnapshot, force: boolean) => void>(),
   )
@@ -305,9 +346,11 @@ export const Lyrics = memo(function Lyrics({
       viewport.current?.removeAttribute('data-browsing')
       initial.current = true
     }
-    const next = linePosition(lines, resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0)
-    const prev = positionRef.current
-    if (next.index !== prev.index || next.pastCount !== prev.pastCount) {
+    const next = readPosition(
+      lines,
+      resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0,
+    )
+    if (!isSamePosition(positionRef.current, next)) {
       positionRef.current = next
       setPosition(next)
     }
@@ -317,12 +360,26 @@ export const Lyrics = memo(function Lyrics({
     anchorRef.current = anchor
     targetIndexRef.current = targetIndex
     // A layout update may already have selected a different line for the next render.
-    if (positionRef.current.index !== index || positionRef.current.pastCount !== pastCount) return
+    if (
+      positionRef.current.primaryIndex !== position.primaryIndex ||
+      positionRef.current.pastCount !== position.pastCount
+    ) {
+      return
+    }
     const el = viewport.current
     if (!el || el.hasAttribute('data-browsing')) return
     followCurrentLine(el, targetIndex, anchor, !initial.current)
     initial.current = !resolvedAudio
-  }, [index, pastCount, targetIndex, showTranslation, showRomanization, anchor, lines, resolvedAudio])
+  }, [
+    targetIndex,
+    position.primaryIndex,
+    position.pastCount,
+    showTranslation,
+    showRomanization,
+    anchor,
+    lines,
+    resolvedAudio,
+  ])
 
   useEffect(() => {
     const el = viewport.current
@@ -377,9 +434,8 @@ export const Lyrics = memo(function Lyrics({
 
   useEffect(() => {
     const applyPosition = (timeMs: number) => {
-      const next = linePosition(linesRef.current, timeMs)
-      const prev = positionRef.current
-      if (next.index !== prev.index || next.pastCount !== prev.pastCount) {
+      const next = readPosition(linesRef.current, timeMs)
+      if (!isSamePosition(positionRef.current, next)) {
         positionRef.current = next
         setPosition(next)
       }
@@ -454,6 +510,8 @@ export const Lyrics = memo(function Lyrics({
     }
   }, [lines, onSeek, resolvedAudio])
 
+  const activeSet = new Set(position.activeIndexes)
+
   return (
     <div
       ref={viewport}
@@ -466,8 +524,8 @@ export const Lyrics = memo(function Lyrics({
           key={i}
           line={line}
           index={i}
-          active={index === i}
-          past={i < pastCount}
+          active={activeSet.has(i)}
+          past={line.endTimeMs <= position.timeMs}
           showRomanization={showRomanization}
           showTranslation={showTranslation}
           onSeek={seekLine}

@@ -3,6 +3,8 @@ import {
   buildDisplayLines,
   buildLyricsTimeline,
   findActiveLyricIndex,
+  findActiveLyricIndexes,
+  lineActivity,
   linePosition,
 } from './lyrics-timeline'
 
@@ -325,4 +327,196 @@ test('shows only bounded instrumental breaks, with three evenly timed cues', () 
   expect(linePosition(rows, 20000).index).toBe(5)
   expect(linePosition(rows, 1000).index).toBe(0)
   expect(lines).toHaveLength(4)
+})
+
+describe('multi-voice timeline', () => {
+  test('falls back open-ended lines to the next line in the same voice', () => {
+    const lines = buildLyricsTimeline(
+      [
+        { timeMs: 0, text: 'Lead open', voice: '1' },
+        { timeMs: 5000, text: 'Duet open', voice: '2', role: 'F' },
+        { timeMs: 10000, text: 'Lead next', voice: '1' },
+      ],
+      20000,
+    )
+
+    expect(lines.map((line) => [line.timeMs, line.endTimeMs])).toEqual([
+      [0, 10000],
+      [5000, 20000],
+      [10000, 20000],
+    ])
+    expect(lineActivity(lines, 6000)).toEqual({
+      activeIndexes: [0, 1],
+      primaryIndex: 0,
+      pastCount: 0,
+    })
+  })
+
+  test('keeps explicit overlap including unmarked long lines active together', () => {
+    const lines = buildLyricsTimeline(
+      [
+        { timeMs: 0, endTimeMs: 30000, text: 'Long main' },
+        { timeMs: 5000, endTimeMs: 10000, text: 'Short nested' },
+        { timeMs: 12000, endTimeMs: 15000, text: 'Short after' },
+      ],
+      40000,
+    )
+
+    expect(findActiveLyricIndexes(lines, 6000)).toEqual([0, 1])
+    expect(lineActivity(lines, 6000).primaryIndex).toBe(0)
+    expect(lineActivity(lines, 11000)).toEqual({
+      activeIndexes: [0],
+      primaryIndex: 0,
+      pastCount: 1,
+    })
+    expect(lineActivity(lines, 15500)).toEqual({
+      activeIndexes: [0],
+      primaryIndex: 0,
+      pastCount: 2,
+    })
+    // Seeking back restores both simultaneous rows.
+    expect(lineActivity(lines, 6000)).toEqual({
+      activeIndexes: [0, 1],
+      primaryIndex: 0,
+      pastCount: 0,
+    })
+  })
+
+  test('does not truncate an unmarked open line when another voice starts', () => {
+    const lines = buildLyricsTimeline(
+      [
+        { timeMs: 0, text: 'Unmarked open' },
+        { timeMs: 3000, endTimeMs: 8000, text: 'Voice two', voice: '2' },
+        { timeMs: 10000, text: 'Unmarked next' },
+      ],
+      20000,
+    )
+
+    expect(lines[0]).toMatchObject({ timeMs: 0, endTimeMs: 10000 })
+    expect(findActiveLyricIndexes(lines, 5000)).toEqual([0, 1])
+  })
+
+  test('hands open-ended lines between chorus and ordinary foreground lines', () => {
+    const lines = buildLyricsTimeline(
+      [
+        { timeMs: 0, text: 'Solo before' },
+        { timeMs: 10000, text: 'Chorus', voice: 'D', role: 'D' },
+        { timeMs: 20000, text: 'Solo after' },
+        { timeMs: 30000, text: 'Chorus two', voice: 'D', role: 'D' },
+      ],
+      40000,
+    )
+
+    expect(lines.map((line) => [line.timeMs, line.endTimeMs])).toEqual([
+      [0, 10000],
+      [10000, 20000],
+      [20000, 30000],
+      [30000, 40000],
+    ])
+    expect(findActiveLyricIndexes(lines, 25000)).toEqual([2])
+    expect(findActiveLyricIndexes(lines, 35000)).toEqual([3])
+  })
+
+  test('keeps background lanes independent and never prefers them as anchor', () => {
+    const lines = buildLyricsTimeline(
+      [
+        { timeMs: 0, endTimeMs: 20000, text: 'Main vocal' },
+        {
+          timeMs: 2000,
+          text: 'Echo one',
+          voice: '1',
+          background: true,
+        },
+        {
+          timeMs: 6000,
+          endTimeMs: 8000,
+          text: 'Echo two',
+          voice: '1',
+          background: true,
+        },
+      ],
+      20000,
+    )
+
+    expect(lines[1]).toMatchObject({ timeMs: 2000, endTimeMs: 6000 })
+    expect(lineActivity(lines, 3000)).toEqual({
+      activeIndexes: [0, 1],
+      primaryIndex: 0,
+      pastCount: 0,
+    })
+    expect(lineActivity(lines, 7000)).toEqual({
+      activeIndexes: [0, 2],
+      primaryIndex: 0,
+      pastCount: 1,
+    })
+  })
+
+  test('preserves optional voice fields and leaves legacy line shapes untouched', () => {
+    const [voiced] = buildLyricsTimeline(
+      [
+        {
+          timeMs: 0,
+          endTimeMs: 1000,
+          text: 'Echo',
+          voice: '2',
+          background: true,
+          role: 'F',
+        },
+      ],
+      2000,
+    )
+    expect(voiced).toMatchObject({
+      voice: '2',
+      background: true,
+      role: 'F',
+    })
+
+    const [plain] = buildLyricsTimeline(
+      [{ timeMs: 0, endTimeMs: 1000, text: 'Plain' }],
+      2000,
+    )
+    expect(Object.keys(plain).sort()).toEqual([
+      'endTimeMs',
+      'isWordSynced',
+      'romanization',
+      'timeMs',
+      'translation',
+      'words',
+    ])
+  })
+})
+
+test('direct role-only lines keep distinct lanes and do not truncate each other', () => {
+  const lines = buildLyricsTimeline(
+    [
+      { timeMs: 0, text: 'Male', role: 'M' },
+      { timeMs: 3000, text: 'Female', role: 'F' },
+      { timeMs: 6000, text: 'Male next', role: 'M' },
+    ],
+    10000,
+  )
+  expect(lines.map((line) => [line.timeMs, line.endTimeMs])).toEqual([
+    [0, 6000],
+    [3000, 10000],
+    [6000, 10000],
+  ])
+  expect(lineActivity(lines, 4000).activeIndexes).toEqual([0, 1])
+})
+
+test('parsed timed blanks close per lane without extending earlier implicit ends', () => {
+  const lines = buildLyricsTimeline(
+    [
+      { timeMs: 1000, text: 'A' },
+      { timeMs: 2000, text: 'B', endTimeMs: 3000 },
+      { timeMs: 5000, text: 'Solo' },
+      { timeMs: 9000, text: 'Chorus', voice: 'D', role: 'D' },
+      { timeMs: 12000, text: 'After', endTimeMs: 14000 },
+    ],
+    20000,
+  )
+  expect(lines.map((line) => line.endTimeMs)).toEqual([
+    2000, 3000, 9000, 12000, 14000,
+  ])
+  expect(lineActivity(lines, 2500).activeIndexes).toEqual([1])
+  expect(lineActivity(lines, 10500).activeIndexes).toEqual([3])
 })

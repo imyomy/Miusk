@@ -324,3 +324,165 @@ test('recognizes a single timed word and ignores blanks before its onset', () =>
   expect(parsed.isWordSynced).toBe(true)
   expect(parsed.lines[0].endTimeMs).toBe(4000)
 })
+
+describe('multi-voice markers', () => {
+  test('parses composable voice, background and duet role markers', () => {
+    const raw = [
+      '[00:01][v:1][M]Male line',
+      '[00:01][v:1][M]男声翻译',
+      '[00:02][v:2][F][bg]Female echo',
+      '[00:02][v:2][F][bg]女声翻译',
+      '[00:03][M]Short duet',
+      '[00:03][F]Duet echo',
+      '[00:04][D]Everyone',
+      '[00:05][M:男1]Named male',
+      '[00:06][F:女1]Named female',
+    ].join('\n')
+
+    const result = parseLyrics(raw, true)
+    expect(result.isSynced).toBe(true)
+    expect(result.lines).toEqual([
+      {
+        timeMs: 1000,
+        text: 'Male line',
+        translation: '男声翻译',
+        voice: '1',
+        role: 'M',
+      },
+      {
+        timeMs: 2000,
+        text: 'Female echo',
+        translation: '女声翻译',
+        voice: '2',
+        background: true,
+        role: 'F',
+      },
+      { timeMs: 3000, text: 'Short duet', voice: 'M', role: 'M' },
+      { timeMs: 3000, text: 'Duet echo', voice: 'F', role: 'F' },
+      { timeMs: 4000, text: 'Everyone', voice: 'D', role: 'D' },
+      { timeMs: 5000, text: 'Named male', voice: '男1', role: 'M' },
+      { timeMs: 6000, text: 'Named female', voice: '女1', role: 'F' },
+    ])
+    expect(result.plainText).toBe(
+      [
+        'Male line',
+        '男声翻译',
+        'Female echo',
+        '女声翻译',
+        'Short duet',
+        'Duet echo',
+        'Everyone',
+        'Named male',
+        'Named female',
+      ].join('\n'),
+    )
+  })
+
+  test('leaves ordinary bracketed or prefixed lyric text intact', () => {
+    const raw = [
+      '[00:01][Verse: 1]Keep me',
+      '[00:02]M: keep me',
+      '[00:03][v:1]Tagged',
+      '[00:04][not-a-tag]Keep me too',
+    ].join('\n')
+
+    const result = parseLyrics(raw, true)
+    expect(result.lines).toEqual([
+      { timeMs: 1000, text: '[Verse: 1]Keep me' },
+      { timeMs: 2000, text: 'M: keep me' },
+      { timeMs: 3000, text: 'Tagged', voice: '1' },
+      { timeMs: 4000, text: '[not-a-tag]Keep me too' },
+    ])
+  })
+
+  test('keeps same-timestamp voices independent and closes only the tagged lane on blank timestamps', () => {
+    const raw = [
+      '[00:01][v:1][bg]Echo one',
+      '[00:01][v:2]Line two',
+      '[00:03][v:1][bg]',
+      '[00:04]Main line',
+    ].join('\n')
+
+    const result = parseLyrics(raw, true)
+    expect(result.lines).toEqual([
+      {
+        timeMs: 1000,
+        endTimeMs: 3000,
+        text: 'Echo one',
+        voice: '1',
+        background: true,
+      },
+      { timeMs: 1000, text: 'Line two', voice: '2' },
+      { timeMs: 4000, text: 'Main line' },
+    ])
+    expect(result.plainText).toBe('Echo one\nLine two\nMain line')
+  })
+})
+
+describe('timed blank closing regressions', () => {
+  test('untagged blank only closes the latest default-voice line', () => {
+    const parsed = parseLyrics(['[00:01]A', '[00:02]B', '[00:03]'].join('\n'))
+    expect(parsed.lines).toEqual([
+      { timeMs: 1000, text: 'A' },
+      { timeMs: 2000, endTimeMs: 3000, text: 'B' },
+    ])
+  })
+
+  test('closes another voice lane on the same timestamp as text', () => {
+    const parsed = parseLyrics(
+      [
+        '[00:01][bg]echo',
+        '[00:02][bg]',
+        '[00:02]main',
+      ].join('\n'),
+    )
+    expect(parsed.lines).toEqual([
+      { timeMs: 1000, endTimeMs: 2000, text: 'echo', background: true },
+      { timeMs: 2000, text: 'main' },
+    ])
+  })
+
+  test('keeps same-lane same-timestamp text ahead of a blank', () => {
+    const before = parseLyrics(
+      ['[00:01][v:1]A', '[00:02][v:1]', '[00:02][v:1]B'].join('\n'),
+    )
+    expect(before.lines).toEqual([
+      { timeMs: 1000, text: 'A', voice: '1' },
+      { timeMs: 2000, text: 'B', voice: '1' },
+    ])
+
+    const after = parseLyrics(
+      ['[00:01][v:1]A', '[00:02][v:1]B', '[00:02][v:1]'].join('\n'),
+    )
+    expect(after.lines).toEqual([
+      { timeMs: 1000, text: 'A', voice: '1' },
+      { timeMs: 2000, text: 'B', voice: '1' },
+    ])
+  })
+
+  test('a simple blank after chorus handoff does not extend the earlier solo', () => {
+    const parsed = parseLyrics(
+      ['[00:01]Solo', '[00:05][D]Chorus', '[00:10]'].join('\n'),
+    )
+    expect(parsed.lines).toEqual([
+      { timeMs: 1000, text: 'Solo' },
+      { timeMs: 5000, text: 'Chorus', voice: 'D', role: 'D' },
+    ])
+  })
+
+  test('a final blank does not revive voices already handed over by chorus lines', () => {
+    const parsed = parseLyrics(
+      [
+        '[00:01]Solo',
+        '[00:05][D]Chorus',
+        '[00:10]Solo after',
+        '[00:12]',
+      ].join('\n'),
+    )
+    expect(parsed.lines).toEqual([
+      { timeMs: 1000, text: 'Solo' },
+      { timeMs: 5000, text: 'Chorus', voice: 'D', role: 'D' },
+      { timeMs: 10000, endTimeMs: 12000, text: 'Solo after' },
+    ])
+  })
+})

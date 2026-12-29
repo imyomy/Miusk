@@ -117,3 +117,25 @@
   );
   background-position: right center;
 }
+
+.miusk-lc-row[data-role="M"] {
+  text-align: left;
+}
+
+.miusk-lc-row[data-role="F"] {
+  text-align: right;
+}
+
+.miusk-lc-row[data-role="D"] {
+  text-align: center;
+}
+
+.miusk-lc-row[data-background] {
+  padding-inline-start: 1.5em;
+  font-size: 0.88em;
+  opacity: calc(var(--miusk-lc-inactive-opacity, 0.4) * 0.75);
+}
+
+.miusk-lc-row[data-background][aria-current] {
+  opacity: 0.78;
+}

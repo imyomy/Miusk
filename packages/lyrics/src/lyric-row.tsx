@@ -45,6 +45,9 @@ export const LyricRow = memo(function LyricRow({
       onClick={() => onSeek(index)}
       aria-current={active || undefined}
       data-past={past || undefined}
+      data-voice={line.voice}
+      data-background={line.background ? '' : undefined}
+      data-role={line.role}
       className="miusk-lc-row"
     >
       {showRomanization && line.romanization && (

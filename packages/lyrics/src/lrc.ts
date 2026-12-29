@@ -1,12 +1,15 @@
+import { lyricVoiceKey } from './model'
 import type {
   LrcLine,
   LrcWord,
+  LyricVoiceRole,
   ParsedLyrics,
 } from './model'
 
 export type {
   LrcLine,
   LrcWord,
+  LyricVoiceRole,
   ParsedLyricLine,
   ParsedLyricWord,
   ParsedLyrics,
@@ -24,7 +27,21 @@ interface RawSyncedEntry {
   text: string
   words?: LrcWord[]
   order: number
+  voice?: string
+  background?: boolean
+  role?: LyricVoiceRole
 }
+
+interface VoiceMarkers {
+  voice?: string
+  background?: boolean
+  role?: LyricVoiceRole
+}
+
+// Explicit markers only appear directly after leading timestamps.
+const VOICE_TAG_RE = /^\[v:([^\]]+)\]$/i
+const BACKGROUND_TAG_RE = /^\[bg\]$/i
+const ROLE_TAG_RE = /^\[([MFD])(?::([^\]]*))?\]$/i
 
 // Matches [mm:ss], [mm:ss.x], [mm:ss.xx], [mm:ss.xxx], or [m:ss.xx].
 const BRACKET_TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d+))?\]/g
@@ -112,6 +129,72 @@ function extractLeadingBracketTimestamps(line: string): {
     timestamps,
     rest: line.slice(cursor),
   }
+}
+
+/**
+ * Extracts explicit voice markers immediately following the leading timestamps.
+ * Unknown bracketed prefixes are left intact as lyric text.
+ */
+function extractVoiceMarkers(body: string): {
+  markers: VoiceMarkers
+  rest: string
+} {
+  const markers: VoiceMarkers = {}
+  let cursor = 0
+  let found = false
+
+  while (cursor < body.length) {
+    let probe = cursor
+    while (probe < body.length && (body[probe] === ' ' || body[probe] === '\t')) {
+      probe++
+    }
+    if (body[probe] !== '[') break
+    const close = body.indexOf(']', probe)
+    if (close < 0) break
+    const tag = body.slice(probe, close + 1)
+    const voiceMatch = VOICE_TAG_RE.exec(tag)
+    if (voiceMatch) {
+      const voice = voiceMatch[1].trim()
+      if (!voice) break
+      markers.voice = voice
+      found = true
+      cursor = close + 1
+      continue
+    }
+    if (BACKGROUND_TAG_RE.test(tag)) {
+      markers.background = true
+      found = true
+      cursor = close + 1
+      continue
+    }
+    const roleMatch = ROLE_TAG_RE.exec(tag)
+    if (roleMatch) {
+      const role = roleMatch[1].toUpperCase() as LyricVoiceRole
+      const suffix = roleMatch[2]?.trim()
+      markers.role = role
+      if (suffix) markers.voice = suffix
+      else if (markers.voice === undefined) markers.voice = role
+      found = true
+      cursor = close + 1
+      continue
+    }
+    break
+  }
+
+  return found
+    ? { markers, rest: body.slice(cursor) }
+    : { markers, rest: body }
+}
+
+function withVoiceFields<T extends object>(
+  target: T,
+  source: VoiceMarkers,
+): T & VoiceMarkers {
+  const result = target as T & VoiceMarkers
+  if (source.voice !== undefined) result.voice = source.voice
+  if (source.background) result.background = true
+  if (source.role !== undefined) result.role = source.role
+  return result
 }
 
 /**
@@ -230,12 +313,22 @@ function buildLineWithOffset(entry: LrcLine, offsetMs: number): LrcLine {
   if (entry.romanization !== undefined) {
     adjusted.romanization = entry.romanization
   }
+  if (entry.voice !== undefined) {
+    adjusted.voice = entry.voice
+  }
+  if (entry.background) {
+    adjusted.background = true
+  }
+  if (entry.role !== undefined) {
+    adjusted.role = entry.role
+  }
   return adjusted
 }
 
 /**
  * Merges co-timed bilingual / translation lines that share the exact same raw
- * LRC timestamp (before `[offset:]` clamping) into a single `LrcLine`.
+ * LRC timestamp (before `[offset:]` clamping) and the same voice identity into
+ * a single `LrcLine`. Different voices at the same timestamp stay independent.
  *
  * When a timestamp group contains both an eLRC word-synced line and plain
  * line-level translation(s), the word-synced line is always selected as main.
@@ -244,6 +337,10 @@ function mergeCoTimedEntries(entries: RawSyncedEntry[]): LrcLine[] {
   entries.sort((a, b) => a.rawTimeMs - b.rawTimeMs || a.order - b.order)
 
   const merged: LrcLine[] = []
+  const lastLineByVoice = new Map<
+    string,
+    { line: LrcLine; handedOff: boolean }
+  >()
   let i = 0
   while (i < entries.length) {
     let j = i + 1
@@ -251,54 +348,84 @@ function mergeCoTimedEntries(entries: RawSyncedEntry[]): LrcLine[] {
       j++
     }
 
-    const group = entries.slice(i, j).filter((entry) => entry.text)
-    if (!group.length) {
-      // A timestamp-only row clears the previous line, unless it already
-      // has an explicit ending. Resolve before offset clamping.
-      const previous = merged.at(-1)
-      if (previous && previous.endTimeMs === undefined) {
-        const lastWord = previous.words?.at(-1)
-        if (!lastWord || lastWord.startTimeMs < entries[i].rawTimeMs) {
-          previous.endTimeMs = entries[i].rawTimeMs
+    const timestampEntries = entries.slice(i, j)
+    const byVoice = new Map<string, RawSyncedEntry[]>()
+    for (const entry of timestampEntries) {
+      if (!entry.text) continue
+      const key = lyricVoiceKey(entry)
+      const existing = byVoice.get(key)
+      if (existing) existing.push(entry)
+      else byVoice.set(key, [entry])
+    }
+
+    for (const [key, voiceGroup] of byVoice) {
+      const primary =
+        voiceGroup.find((item) => (item.words?.length ?? 0) > 1) ??
+        voiceGroup.find((item) => (item.words?.length ?? 0) > 0) ??
+        voiceGroup[0]
+
+      const line: LrcLine = withVoiceFields(
+        {
+          timeMs: primary.rawTimeMs,
+          text: primary.text,
+        },
+        primary,
+      )
+      if (primary.rawEndTimeMs !== undefined) {
+        line.endTimeMs = primary.rawEndTimeMs
+      }
+      if (primary.words && primary.words.length > 0) {
+        line.words = primary.words
+      }
+
+      if (voiceGroup.length > 1) {
+        const secondaryTexts: string[] = []
+        const seen = new Set<string>([primary.text])
+        for (const item of voiceGroup) {
+          if (item === primary) continue
+          if (!item.text || seen.has(item.text)) continue
+          seen.add(item.text)
+          secondaryTexts.push(item.text)
+        }
+        if (secondaryTexts.length >= 1) {
+          line.translation = secondaryTexts[0]
+        }
+        if (secondaryTexts.length >= 2) {
+          line.romanization = secondaryTexts.slice(1).join('\n')
         }
       }
-      i = j
-      continue
-    }
-    const primary =
-      group.find((item) => (item.words?.length ?? 0) > 1) ??
-      group.find((item) => (item.words?.length ?? 0) > 0) ??
-      group[0]
 
-    const line: LrcLine = {
-      timeMs: primary.rawTimeMs,
-      text: primary.text,
-    }
-    if (primary.rawEndTimeMs !== undefined) {
-      line.endTimeMs = primary.rawEndTimeMs
-    }
-    if (primary.words && primary.words.length > 0) {
-      line.words = primary.words
+      merged.push(line)
+      const newIsForeground = !line.background
+      const newIsChorus = newIsForeground && line.role === 'D'
+      for (const entry of lastLineByVoice.values()) {
+        if (entry.line.background || entry.line.timeMs >= line.timeMs) continue
+        if (
+          (newIsChorus && entry.line.role !== 'D') ||
+          (newIsForeground && !newIsChorus && entry.line.role === 'D')
+        ) {
+          entry.handedOff = true
+        }
+      }
+      lastLineByVoice.set(key, { line, handedOff: false })
     }
 
-    if (group.length > 1) {
-      const secondaryTexts: string[] = []
-      const seen = new Set<string>([primary.text])
-      for (const item of group) {
-        if (item === primary) continue
-        if (!item.text || seen.has(item.text)) continue
-        seen.add(item.text)
-        secondaryTexts.push(item.text)
-      }
-      if (secondaryTexts.length >= 1) {
-        line.translation = secondaryTexts[0]
-      }
-      if (secondaryTexts.length >= 2) {
-        line.romanization = secondaryTexts.slice(1).join('\n')
+    // Timed blanks close only the last line of their own voice lane. A text
+    // line on the same lane and timestamp wins over a blank, and a line already
+    // handed over to/from a chorus section keeps its earlier implicit ending.
+    for (const entry of timestampEntries) {
+      if (entry.text) continue
+      const key = lyricVoiceKey(entry)
+      if (byVoice.has(key)) continue
+      const last = lastLineByVoice.get(key)
+      if (!last || last.handedOff || last.line.endTimeMs !== undefined) continue
+      const line = last.line
+      const lastWord = line.words?.at(-1)
+      if (!lastWord || lastWord.startTimeMs < entry.rawTimeMs) {
+        line.endTimeMs = entry.rawTimeMs
       }
     }
 
-    merged.push(line)
     i = j
   }
 
@@ -364,9 +491,15 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
     }
 
     if (leadingTimestamps.length > 0) {
-      if (!body && isSyncedHint) {
+      const extracted = extractVoiceMarkers(body)
+      const markers = extracted.markers
+      body = extracted.rest
+
+      if (body.length === 0 && isSyncedHint) {
         for (const rawTimeMs of leadingTimestamps) {
-          syncedEntries.push({ rawTimeMs, text: '', order: entryOrder++ })
+          syncedEntries.push(
+            withVoiceFields({ rawTimeMs, text: '', order: entryOrder++ }, markers),
+          )
         }
         continue
       }
@@ -378,19 +511,24 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
         if (isSyncedHint) {
           for (const ts of leadingTimestamps) {
             const delta = ts - leadingTimestamps[0]
-            syncedEntries.push({
-              rawTimeMs: ts,
-              rawEndTimeMs:
-                parsedWords.endTimeMs !== undefined
-                  ? Math.max(0, parsedWords.endTimeMs + delta)
-                  : undefined,
-              text: parsedWords.text,
-              words:
-                parsedWords.words.length > 0
-                  ? shiftWords(parsedWords.words, delta)
-                  : undefined,
-              order: entryOrder++,
-            })
+            syncedEntries.push(
+              withVoiceFields(
+                {
+                  rawTimeMs: ts,
+                  rawEndTimeMs:
+                    parsedWords.endTimeMs !== undefined
+                      ? Math.max(0, parsedWords.endTimeMs + delta)
+                      : undefined,
+                  text: parsedWords.text,
+                  words:
+                    parsedWords.words.length > 0
+                      ? shiftWords(parsedWords.words, delta)
+                      : undefined,
+                  order: entryOrder++,
+                },
+                markers,
+              ),
+            )
           }
         }
         continue
@@ -412,12 +550,17 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
             const endTs = inlineBrackets[0].ms
             for (const ts of leadingTimestamps) {
               const delta = ts - leadingTimestamps[0]
-              syncedEntries.push({
-                rawTimeMs: ts,
-                rawEndTimeMs: Math.max(0, endTs + delta),
-                text,
-                order: entryOrder++,
-              })
+              syncedEntries.push(
+                withVoiceFields(
+                  {
+                    rawTimeMs: ts,
+                    rawEndTimeMs: Math.max(0, endTs + delta),
+                    text,
+                    order: entryOrder++,
+                  },
+                  markers,
+                ),
+              )
             }
           }
           continue
@@ -433,19 +576,24 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
         if (isSyncedHint) {
           for (const ts of leadingTimestamps) {
             const delta = ts - leadingTimestamps[0]
-            syncedEntries.push({
-              rawTimeMs: ts,
-              rawEndTimeMs:
-                parsedWords.endTimeMs !== undefined
-                  ? Math.max(0, parsedWords.endTimeMs + delta)
-                  : undefined,
-              text: parsedWords.text,
-              words:
-                parsedWords.words.length > 0
-                  ? shiftWords(parsedWords.words, delta)
-                  : undefined,
-              order: entryOrder++,
-            })
+            syncedEntries.push(
+              withVoiceFields(
+                {
+                  rawTimeMs: ts,
+                  rawEndTimeMs:
+                    parsedWords.endTimeMs !== undefined
+                      ? Math.max(0, parsedWords.endTimeMs + delta)
+                      : undefined,
+                  text: parsedWords.text,
+                  words:
+                    parsedWords.words.length > 0
+                      ? shiftWords(parsedWords.words, delta)
+                      : undefined,
+                  order: entryOrder++,
+                },
+                markers,
+              ),
+            )
           }
         }
         continue
@@ -456,11 +604,16 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
       textOnlyLines.push(text)
       if (isSyncedHint) {
         for (const ts of leadingTimestamps) {
-          syncedEntries.push({
-            rawTimeMs: ts,
-            text,
-            order: entryOrder++,
-          })
+          syncedEntries.push(
+            withVoiceFields(
+              {
+                rawTimeMs: ts,
+                text,
+                order: entryOrder++,
+              },
+              markers,
+            ),
+          )
         }
       }
       continue
