@@ -24,6 +24,7 @@ export interface AuthStatusResponse {
 }
 
 export interface RegisterRequest {
+  deviceId?: string | null
   username: string
   password: string
   displayName?: string | null
@@ -31,6 +32,7 @@ export interface RegisterRequest {
 }
 
 export interface LoginRequest {
+  deviceId?: string | null
   username: string
   password: string
 }
@@ -101,6 +103,7 @@ export interface UserListResponse {
 
 export interface SessionInfoResponse {
   id: string
+  deviceId?: string | null
   ipAddress?: string | null
   userAgent?: string | null
   createdAt: number

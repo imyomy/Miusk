@@ -3,6 +3,7 @@ package com.youmy.auth
 import org.jetbrains.exposed.v1.core.Table
 
 object UserSessionsTable : Table("user_sessions") {
+    val deviceId = varchar("device_id", 36).nullable()
     val id = varchar("id", 36)
     val userId = varchar("user_id", 36).index()
     val refreshTokenHash = varchar("refresh_token_hash", 64).uniqueIndex()

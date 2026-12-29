@@ -37,6 +37,7 @@ class AuthService(
         context: RequestContext = RequestContext(),
     ): AuthResponse {
         val username = validateUsername(request.username)
+        val deviceId = validateDeviceId(request.deviceId)
         validatePassword(request.password)
         val displayName = validateDisplayName(request.displayName, username)
         val email = validateEmail(request.email)
@@ -50,7 +51,7 @@ class AuthService(
             allowSubsequentRegistration = authConfig.allowRegistration,
         )
 
-        val response = issueSessionAndTokens(createdUser, context)
+        val response = issueSessionAndTokens(createdUser, context, deviceId)
         auditLogRepository.record(
             eventType = "REGISTER",
             actorUserId = createdUser.id,
@@ -69,6 +70,7 @@ class AuthService(
         context: RequestContext = RequestContext(),
     ): AuthResponse {
         val identifier = request.username.trim()
+        val deviceId = validateDeviceId(request.deviceId)
         if (identifier.isEmpty() || request.password.isEmpty()) {
             throw ValidationException("Username and password are required")
         }
@@ -130,7 +132,7 @@ class AuthService(
             )
         }
 
-        val response = issueSessionAndTokens(user, context)
+        val response = issueSessionAndTokens(user, context, deviceId)
         auditLogRepository.record(
             eventType = "LOGIN_SUCCESS",
             actorUserId = user.id,
@@ -355,7 +357,7 @@ class AuthService(
             revokeAllSessions = true,
         )
 
-        val response = issueSessionAndTokens(updated, context)
+        val response = issueSessionAndTokens(updated, context, principal.deviceId)
         auditLogRepository.record(
             eventType = "PASSWORD_CHANGED",
             actorUserId = updated.id,
@@ -374,6 +376,7 @@ class AuthService(
         return SessionListResponse(
             sessions = sessions.map {
                 SessionInfoResponse(
+                    deviceId = it.deviceId,
                     id = it.id,
                     ipAddress = it.ipAddress,
                     userAgent = it.userAgent,
@@ -688,11 +691,12 @@ class AuthService(
         return MessageResponse("API key revoked")
     }
 
-    private suspend fun issueSessionAndTokens(user: User, context: RequestContext): AuthResponse {
+    private suspend fun issueSessionAndTokens(user: User, context: RequestContext, deviceId: String?): AuthResponse {
         val now = System.currentTimeMillis()
         val rawRefresh = TokenCrypto.generateSecureToken(32)
         val refreshExpiresAt = now + authConfig.refreshTokenTtlSeconds * 1000L
         val session = sessionRepository.create(
+            deviceId = deviceId,
             userId = user.id,
             refreshTokenHash = TokenCrypto.sha256Hex(rawRefresh),
             ipAddress = context.ipAddress,
@@ -716,6 +720,15 @@ class AuthService(
         withContext(Dispatchers.Default) {
             passwordHasher.hash(rawPassword)
         }
+
+    private fun validateDeviceId(raw: String?): String? {
+        if (raw == null) return null
+        val id = raw.lowercase()
+        if (!id.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
+            throw ValidationException("deviceId must be a UUID")
+        }
+        return id
+    }
 
     private fun validateUsername(raw: String): String {
         val username = raw.trim()

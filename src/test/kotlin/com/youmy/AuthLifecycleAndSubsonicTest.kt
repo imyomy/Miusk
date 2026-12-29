@@ -157,19 +157,52 @@ class AuthLifecycleAndSubsonicTest {
         }
 
     @Test
+    fun `device identity is optional scoped to account and independent from sessions`() = withTempDataDir { dir ->
+        testMiuskApplication(dir) {
+            val client = jsonClient()
+            val device = "3779d531-85af-4346-b0fd-e10d332c6809"
+            suspend fun register(name: String, id: String?) = client.post("/api/v1/auth/register") {
+                contentType(ContentType.Application.Json)
+                setBody(RegisterRequest(name, "StrongPass123!", deviceId = id))
+            }
+            suspend fun sessions(auth: AuthResponse) = client.get("/api/v1/auth/sessions") {
+                bearerAuth(auth.accessToken)
+            }.body<SessionListResponse>().sessions
+
+            assertEquals(HttpStatusCode.BadRequest, register("alice", "invalid").status)
+            val first = register("alice", device).body<AuthResponse>()
+            val second = register("bob", device).body<AuthResponse>()
+            val legacy = register("carol", null).body<AuthResponse>()
+            val again = client.post("/api/v1/auth/login") {
+                contentType(ContentType.Application.Json)
+                setBody(LoginRequest("alice", "StrongPass123!", deviceId = device))
+            }.body<AuthResponse>()
+            val alice = sessions(first)
+            assertEquals(listOf(device, device), alice.map { it.deviceId })
+            assertEquals(alice.single { !it.isCurrent }.id, sessions(again).single { it.isCurrent }.id)
+            val bob = sessions(second).single()
+            assertEquals(device, bob.deviceId)
+            assertTrue(alice.none { it.id == bob.id })
+            assertEquals(null, sessions(legacy).single().deviceId)
+        }
+    }
+
+    @Test
     fun `profile update, password change, refresh rotation, logout, and sessions work end to end`() =
         withTempDataDir { dataDir ->
             testMiuskApplication(dataDir) {
                 val client = jsonClient()
 
+                val phone = "5a974af0-f4d8-4306-b603-9517626f6bf1"
+                val desktop = "d0b17c9b-3208-4bb7-8baa-8b790fe89966"
                 val auth1 = client.post("/api/v1/auth/register") {
                     contentType(ContentType.Application.Json)
-                    setBody(RegisterRequest(username = "alice", password = "AlicePassword123"))
+                    setBody(RegisterRequest("alice", "AlicePassword123", deviceId = phone.uppercase()))
                 }.body<AuthResponse>()
 
                 val auth2 = client.post("/api/v1/auth/login") {
                     contentType(ContentType.Application.Json)
-                    setBody(LoginRequest(username = "alice", password = "AlicePassword123"))
+                    setBody(LoginRequest("alice", "AlicePassword123", deviceId = desktop))
                 }.body<AuthResponse>()
 
                 // Update profile
@@ -193,7 +226,8 @@ class AuthLifecycleAndSubsonicTest {
                     bearerAuth(refreshed.accessToken)
                 }.body<SessionListResponse>().sessions
                 assertEquals(2, sessions.size)
-                assertEquals(1, sessions.count { it.isCurrent })
+                assertEquals(phone, sessions.single { it.isCurrent }.deviceId)
+                assertEquals(desktop, sessions.single { !it.isCurrent }.deviceId)
 
                 // Replaying an already-rotated refresh token must fail AND revoke the rotated session
                 val replay = client.post("/api/v1/auth/refresh") {
@@ -210,7 +244,7 @@ class AuthLifecycleAndSubsonicTest {
                 // Re-authenticate device 1 to continue verifying revoke-others and password change
                 val reLoginAfterReplay = client.post("/api/v1/auth/login") {
                     contentType(ContentType.Application.Json)
-                    setBody(LoginRequest(username = "alice", password = "AlicePassword123"))
+                    setBody(LoginRequest("alice", "AlicePassword123", deviceId = phone))
                 }.body<AuthResponse>()
 
                 // Revoke other sessions kicks auth2 immediately
@@ -234,6 +268,11 @@ class AuthLifecycleAndSubsonicTest {
                         ),
                     )
                 }.body<AuthResponse>()
+                val replacement = client.get("/api/v1/auth/sessions") {
+                    bearerAuth(afterChange.accessToken)
+                }.body<SessionListResponse>().sessions.single()
+                assertEquals(phone, replacement.deviceId)
+                assertNotEquals(sessions.single { it.isCurrent }.id, replacement.id)
                 assertEquals(
                     HttpStatusCode.Unauthorized,
                     client.get("/api/v1/auth/me") { bearerAuth(reLoginAfterReplay.accessToken) }.status,

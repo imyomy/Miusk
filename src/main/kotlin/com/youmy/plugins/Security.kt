@@ -52,6 +52,7 @@ fun Application.configureSecurity(
                     role = user.role,
                     permissions = user.role.permissions,
                     sessionId = session.id,
+                    deviceId = session.deviceId,
                 )
             }
             challenge { _, _ ->

@@ -8,6 +8,24 @@ import {
 
 export const AUTH_COOKIE_NAME = 'miusk_token'
 export const REFRESH_COOKIE_NAME = 'miusk_refresh_token'
+const DEVICE_COOKIE_NAME = 'miusk_device_id'
+
+// Keep the browser installation across logouts; it never grants access.
+export function getOrCreateDeviceId(): string {
+  const saved = getCookie(DEVICE_COOKIE_NAME)
+  if (saved && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(saved)) {
+    return saved
+  }
+  const id = crypto.randomUUID()
+  setCookie(DEVICE_COOKIE_NAME, id, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: shouldUseSecureCookie(),
+    maxAge: 365 * 24 * 60 * 60,
+  })
+  return id
+}
 
 export function shouldUseSecureCookie(): boolean {
   const override = process.env.MIUSK_COOKIE_SECURE?.trim().toLowerCase()

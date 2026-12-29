@@ -28,7 +28,7 @@ import {
 } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
 import { KtorApiError, ktorFetch } from './ktor-client'
-import { clearAuthCookies } from './session'
+import { clearAuthCookies, getOrCreateDeviceId } from './session'
 
 export type { ApiResult }
 
@@ -152,7 +152,7 @@ export const loginFn = createServerFn({ method: 'POST' })
     try {
       const response = await ktorFetch<AuthResponse>('/api/v1/auth/login', {
         method: 'POST',
-        body: data,
+        body: { ...data, deviceId: getOrCreateDeviceId() },
       })
       storeAuthSession(response)
       return { ok: true, user: response.user }
@@ -168,6 +168,7 @@ export const registerFn = createServerFn({ method: 'POST' })
       const response = await ktorFetch<AuthResponse>('/api/v1/auth/register', {
         method: 'POST',
         body: {
+          deviceId: getOrCreateDeviceId(),
           username: data.username,
           password: data.password,
           displayName: data.displayName || null,

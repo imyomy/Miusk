@@ -2,6 +2,11 @@ package com.youmy
 
 import com.youmy.auth.AuthResponse
 import com.youmy.auth.RegisterRequest
+import com.youmy.collection.CreatePlaylistRequest
+import com.youmy.collection.FavoritesResponse
+import com.youmy.collection.PlayedTrackPageResponse
+import com.youmy.collection.PlaylistDetailResponse
+import com.youmy.collection.ScrobbleRequest
 import com.youmy.config.AppConfig
 import com.youmy.db.DatabaseFactory
 import com.youmy.library.AlbumDetailResponse
@@ -82,6 +87,70 @@ class MetadataRoutesTest {
         assertTrue(key !in restored.lockedFields)
         assertEquals(recording, link())
         assertTrue(original.contentEquals(Files.readAllBytes(file)))
+    }
+
+    @Test
+    fun `two identical new files cannot inherit one missing favorite by scan order`() = withLibrary {
+        scan()
+        val original = get<TrackPageResponse>("tracks").items.single()
+        val star = client.post("/api/v1/favorites/track/${original.id}") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+        assertEquals(HttpStatusCode.OK, star.status)
+        Files.copy(music.resolve("one.wav"), music.resolve("a.wav"))
+        Files.move(music.resolve("one.wav"), music.resolve("b.wav"))
+        scan()
+        val copies = get<TrackPageResponse>("tracks").items
+        assertEquals(setOf("a.wav", "b.wav"), copies.map { it.relativePath }.toSet())
+        assertTrue(copies.none { it.id == original.id })
+        assertTrue(get<FavoritesResponse>("favorites").tracks.all { it.id == original.id })
+
+        Files.move(music.resolve("b.wav"), music.resolve("one.wav"))
+        scan()
+        assertEquals(original.id, get<FavoritesResponse>("favorites").tracks.single().id)
+    }
+
+    @Test
+    fun `favorites playlist and plays retain identity after edits rename and full scan`() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val artistId = get<TrackDetailResponse>("tracks/${track.id}").credits.first().artistId
+        for (target in listOf("track/${track.id}", "album/${track.albumId}", "artist/$artistId")) {
+            val response = client.post("/api/v1/favorites/$target") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        val playlist = client.post("/api/v1/playlists") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(CreatePlaylistRequest("Mix", trackIds = listOf(track.id, track.id)))
+        }.body<PlaylistDetailResponse>().playlist
+        val play = client.post("/api/v1/scrobble") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(ScrobbleRequest(track.id, playedAtMs = 12345))
+        }
+        assertEquals(HttpStatusCode.OK, play.status)
+
+        val edited = edit("tracks/${track.id}/metadata", """{"revision":0,"changes":{"title":"Edited"}}""")
+        assertEquals(HttpStatusCode.OK, edited.status)
+        Files.move(music.resolve("one.wav"), music.resolve("renamed.wav"))
+        scan(TriggerScanRequest(ScanType.FULL))
+
+        val favorites = get<FavoritesResponse>("favorites")
+        assertEquals(artistId, favorites.artists.single().id)
+        assertEquals(track.albumId, favorites.albums.single().id)
+        val entries = get<PlaylistDetailResponse>("playlists/${playlist.id}").tracks
+        assertEquals(2, entries.size)
+        val recent = get<PlayedTrackPageResponse>("plays/recent/tracks").items.single()
+        assertEquals(1, recent.playCount)
+        assertEquals(12345L, recent.lastPlayedAt)
+        for (item in entries + favorites.tracks.single() + recent.track) {
+            assertEquals(track.id, item.id)
+            assertEquals("Edited", item.title)
+            assertEquals("renamed.wav", item.relativePath)
+        }
     }
 
     @Test

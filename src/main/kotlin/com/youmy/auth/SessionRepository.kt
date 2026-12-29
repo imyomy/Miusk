@@ -15,6 +15,7 @@ import java.util.UUID
 
 interface SessionRepository {
     suspend fun create(
+        deviceId: String?,
         userId: String,
         refreshTokenHash: String,
         ipAddress: String?,
@@ -46,6 +47,7 @@ class ExposedSessionRepository(
 ) : SessionRepository {
 
     override suspend fun create(
+        deviceId: String?,
         userId: String,
         refreshTokenHash: String,
         ipAddress: String?,
@@ -55,6 +57,7 @@ class ExposedSessionRepository(
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
         UserSessionsTable.insert {
+            it[UserSessionsTable.deviceId] = deviceId
             it[UserSessionsTable.id] = id
             it[UserSessionsTable.userId] = userId
             it[UserSessionsTable.refreshTokenHash] = refreshTokenHash
@@ -67,6 +70,7 @@ class ExposedSessionRepository(
         }
 
         UserSession(
+            deviceId = deviceId,
             id = id,
             userId = userId,
             refreshTokenHash = refreshTokenHash,
@@ -187,6 +191,7 @@ class ExposedSessionRepository(
     }
 
     private fun ResultRow.toSession(): UserSession = UserSession(
+        deviceId = this[UserSessionsTable.deviceId],
         id = this[UserSessionsTable.id],
         userId = this[UserSessionsTable.userId],
         refreshTokenHash = this[UserSessionsTable.refreshTokenHash],

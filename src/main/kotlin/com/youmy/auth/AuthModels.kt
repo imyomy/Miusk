@@ -46,6 +46,7 @@ data class UserPrincipal(
     val role: UserRole,
     val permissions: Set<Permission>,
     val sessionId: String,
+    val deviceId: String? = null,
 )
 
 data class SubsonicPrincipal(
@@ -58,6 +59,7 @@ data class SubsonicPrincipal(
 
 data class UserSession(
     val id: String,
+    val deviceId: String?,
     val userId: String,
     val refreshTokenHash: String,
     val previousRefreshTokenHash: String? = null,
@@ -117,12 +119,14 @@ data class RegisterRequest(
     val password: String,
     val displayName: String? = null,
     val email: String? = null,
+    val deviceId: String? = null,
 )
 
 @Serializable
 data class LoginRequest(
     val username: String,
     val password: String,
+    val deviceId: String? = null,
 )
 
 @Serializable
@@ -202,6 +206,7 @@ data class UserListResponse(
 @Serializable
 data class SessionInfoResponse(
     val id: String,
+    val deviceId: String? = null,
     val ipAddress: String? = null,
     val userAgent: String? = null,
     val createdAt: Long,

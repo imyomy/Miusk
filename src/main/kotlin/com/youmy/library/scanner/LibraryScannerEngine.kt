@@ -280,31 +280,21 @@ class LibraryScannerEngine(
             val vanishedByHash = vanishedSnapshots
                 .filter { !it.fileQuickHash.isNullOrBlank() }
                 .groupBy { it.fileQuickHash!! }
-            val matchedVanishedIds = mutableSetOf<String>()
-            val filteredToParse =
-                mutableListOf<Pair<DiscoveredFile, Pair<String?, String?>>>() // file -> (existingId, quickHash)
-
-            for ((file, existingId) in toParse) {
-                currentCoroutineContext().ensureActive()
-                if (existingId == null && vanishedByHash.isNotEmpty()) {
-                    val quickHash = computeQuickHashSafe(file.absolutePath, file.size)
-                    val candidates = quickHash?.let { vanishedByHash[it] }
-                    val uniqueMatch = if (candidates?.size == 1 && candidates[0].id !in matchedVanishedIds) {
-                        candidates[0]
-                    } else {
-                        null
-                    }
-                    if (uniqueMatch != null) {
-                        matchedVanishedIds += uniqueMatch.id
-                        // Preserve identity but resolve the new directory's cover and lyrics.
-                        filteredToParse += file to (uniqueMatch.id to quickHash)
-                        continue
-                    }
-                    filteredToParse += file to (null to quickHash)
-                } else {
-                    filteredToParse += file to (existingId to null)
+            // Only a one-to-one move can inherit references, regardless of discovery order.
+            val newHashes = mutableMapOf<String, String>()
+            if (vanishedByHash.isNotEmpty()) {
+                for ((file, existingId) in toParse) {
+                    currentCoroutineContext().ensureActive()
+                    if (existingId != null) continue
+                    val hash = computeQuickHashSafe(file.absolutePath, file.size) ?: continue
+                    newHashes[file.relativePath] = hash
                 }
             }
+            val newCounts = newHashes.values.groupingBy { it }.eachCount()
+            val moves = vanishedByHash.mapNotNull { (hash, candidates) ->
+                if (newCounts[hash] == 1 && candidates.size == 1) hash to candidates.single().id else null
+            }.toMap()
+            val matchedVanishedIds = moves.values.toSet()
 
             // Stage 3 & 4: Bounded worker pool parses metadata and feeds micro-batch writer.
             emit(ScanPhase.PARSING, ScanStatus.RUNNING)
@@ -315,8 +305,10 @@ class LibraryScannerEngine(
 
             coroutineScope {
                 val producer = launch {
-                    for (item in filteredToParse) {
-                        workChannel.send(item)
+                    for ((file, existingId) in toParse) {
+                        val hash = newHashes[file.relativePath]
+                        val trackId = existingId ?: hash?.let(moves::get)
+                        workChannel.send(file to (trackId to hash))
                     }
                     workChannel.close()
                 }

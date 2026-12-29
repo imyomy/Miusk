@@ -123,6 +123,18 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 | `/openapi` | `GET` | OpenAPI 3.1 JSON 规范文档（默认开启） |
 | `/swagger` | `GET` | 交互式 Swagger UI（默认开启） |
 
+## 原生 API：账号、设备与会话
+
+客户端以 `/api/v1` 为前缀，使用 `/openapi` 或 `@miusk/shared` 的类型。受保护请求携带 `Authorization: Bearer <accessToken>`。`/rest` 使用独立的 OpenSubsonic 应用密码或 API Key。遇到原生 API 错误时按 `code` 处理，`message` 用于说明，排查问题时保留 `requestId`。
+
+- `POST /auth/register` 和 `POST /auth/login` 可在 JSON 中传 `deviceId`，例如 `"3779d531-85af-4346-b0fd-e10d332c6809"`。客户端为每个安装实例随机生成一次 UUID，后续登录复用。格式错误返回 400。旧客户端可省略，服务端保留未知状态，不根据 IP 或 User-Agent 合并设备。
+- `GET /auth/sessions` 只列出当前账号的有效会话。按 `(userId, deviceId)` 区分设备，同一设备可以有多个会话。`id` 标识单次会话，`isCurrent` 标识本次请求使用的会话。刷新令牌保留会话；改密会替换会话并保留当前设备。设备 ID 由客户端提供，不参与鉴权和吊销判断。
+- Web 服务端用独立的 HttpOnly Cookie `miusk_device_id` 保存浏览器标识，有效期一年。登出保留标识；清除 Cookie 或标识过期后再次登录会生成新值。
+
+## 曲库引用
+
+收藏、歌单和播放记录使用服务端返回的实体 ID。曲目在同一音乐库、同一路径更新标签时沿用 ID。扫描整个音乐库时，只有消失路径与新增路径的快速哈希能一对一匹配，才按移动处理。多个相同副本、跨库移动、同时改名并改变文件内容时，客户端不能假定 ID 延续。快速哈希仅用于扫描匹配，不能证明音频字节完全一致。
+
 ## 配置项
 
 主要环境变量（默认值见 `src/main/resources/application.yaml` 与 `.env.example`）：
