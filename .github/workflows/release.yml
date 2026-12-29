@@ -1,0 +1,181 @@
+name: Publish Miusk release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published prerelease tag (for example v0.1.0-alpha.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - name: Build the pinned tagger as a standalone project
+        run: |
+          test "$(git rev-parse HEAD:miusk-tagger)" = "$(git -C miusk-tagger rev-parse HEAD)"
+          sh gradlew -p miusk-tagger clean build
+      - name: Test the integrated backend and package the server
+        run: sh gradlew test buildFatJar
+      - name: Build Web and check shared contracts
+        run: |
+          bun install --frozen-lockfile
+          bun run build:web
+          apps/web/node_modules/.bin/tsc -p packages/shared/tsconfig.json
+          bun run typecheck:web
+      - name: Test Web, media writeback, player and lyrics
+        run: |
+          if ! chrome=$(command -v google-chrome || command -v chromium || command -v helium); then
+            echo "::error::Browser coverage missing for media, player and palette. Install Chrome or Chromium."
+            exit 1
+          fi
+          CHROME_BIN="$chrome" bun run test:web
+
+  images:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Resolve release tags
+        id: meta
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Unsupported release tag: $tag"
+            exit 1
+          fi
+          version="${tag#v}"
+          backend_tags="ghcr.io/iyoumy/miusk:${version}"
+          web_tags="ghcr.io/iyoumy/miusk-web:${version}"
+          if [[ "$version" == *-alpha.* || "$version" == *-alpha ]]; then
+            backend_tags+=$'\n'"ghcr.io/iyoumy/miusk:alpha"
+            web_tags+=$'\n'"ghcr.io/iyoumy/miusk-web:alpha"
+          fi
+          {
+            echo "version=${version}"
+            echo "backend_tags<<EOF"
+            echo "$backend_tags"
+            echo "EOF"
+            echo "web_tags<<EOF"
+            echo "$web_tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push backend image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.backend_tags }}
+          build-args: |
+            MIUSK_VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=miusk-backend
+          cache-to: type=gha,mode=max,scope=miusk-backend
+      - name: Build and push Web image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile.web
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.web_tags }}
+          build-args: |
+            MIUSK_VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=miusk-web
+          cache-to: type=gha,mode=max,scope=miusk-web
+
+  assets:
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - name: Prepare release assets synced to the tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir -p "$assets"
+          sed -E "s/\\\$\{MIUSK_VERSION:-[^}]+\}/\${MIUSK_VERSION:-${version}}/g" \
+            deploy/release/docker-compose.yml > "$assets/docker-compose.yml"
+          sed -E "s/^MIUSK_VERSION=.*/MIUSK_VERSION=${version}/" \
+            deploy/release/.env.example > "$assets/env.example"
+          grep -Fq "ghcr.io/iyoumy/miusk:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
+          grep -Fq "ghcr.io/iyoumy/miusk-web:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
+          grep -Fq 'miusk_data:/data' "$assets/docker-compose.yml"
+          grep -Fq 'miusk_plugins:/plugins' "$assets/docker-compose.yml"
+          grep -Fq 'miusk_cache:/cache' "$assets/docker-compose.yml"
+          ! grep -Fq ':latest' "$assets/docker-compose.yml"
+          ! grep -Fq 'HOST_DATA_DIR' "$assets/env.example"
+          grep -Fqx "MIUSK_VERSION=${version}" "$assets/env.example"
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            "$RUNNER_TEMP/release-assets/docker-compose.yml" \
+            "$RUNNER_TEMP/release-assets/env.example" \
+            --clobber

@@ -29,12 +29,24 @@ bun run dev:web
 
 同步歌词支持点击跳转和手动滚动。手动浏览约 3 秒后恢复跟随，也可立即定位当前行。组件接口见 [@miusk/lyrics](../../packages/lyrics/README.md)。
 
+## 生产运行
+
+`bun run build:web` 生成 `dist/client` 与 `dist/server`。生产镜像使用 `node server.mjs` 提供静态资源、SSR、Server Functions 与流式代理，不是 `vite preview`：
+
+```bash
+PORT=3000 HOST=0.0.0.0 MIUSK_API_URL=http://127.0.0.1:8080 node server.mjs
+```
+
+Docker 构建使用仓库根目录的 `Dockerfile.web`；非 root 用户运行，健康检查端点为 `/healthz`。
+
 ## 环境变量
 
 | 变量 | 说明 |
 | --- | --- |
 | `MIUSK_API_URL` | 后端地址，默认 `http://127.0.0.1:8080` |
 | `MIUSK_COOKIE_SECURE` | 设为 `true` 或 `false` 可强制指定 Cookie 的 Secure 属性，默认按请求协议判断 |
+| `PORT` / `HOST` | 生产服务监听端口与地址，默认 `3000` / `0.0.0.0` |
+| `MIUSK_VERSION` | 镜像版本标签与 `/healthz` 返回的版本 |
 
 ## 构建与检查
 

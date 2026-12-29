@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM eclipse-temurin:21-jdk AS builder
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk AS builder
 
 WORKDIR /workspace
 
@@ -15,6 +15,8 @@ RUN ./gradlew buildFatJar --no-daemon
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 
+ARG MIUSK_VERSION=0.1.0-alpha.1
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
@@ -26,6 +28,10 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=builder --chown=miusk:miusk /workspace/build/libs/miusk.jar /app/miusk.jar
+
+LABEL org.opencontainers.image.source="https://github.com/iyoumy/Miusk" \
+      org.opencontainers.image.title="miusk" \
+      org.opencontainers.image.version="${MIUSK_VERSION}"
 
 ENV PORT=8080 \
     MIUSK_HOST=0.0.0.0 \

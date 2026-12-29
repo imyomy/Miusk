@@ -90,7 +90,7 @@ Miusk 不预装音乐源。在「曲库 → 曲库目录 → 在线元数据 →
 
 ## 准备源码
 
-在仓库根目录运行 `git submodule update --init --recursive`。本地构建和 Docker 构建都需要 `miusk-tagger`，当前 [.gitmodules](.gitmodules) 使用 GitHub SSH 地址。
+在仓库根目录运行 `git submodule update --init --recursive`。本地构建和 Docker 构建都需要 `miusk-tagger`；[.gitmodules](.gitmodules) 使用公开的 GitHub HTTPS 地址，CI 也不需要额外的 SSH 密钥。
 
 ## 本地构建与运行
 
@@ -112,9 +112,11 @@ bun run dev:web
 
 打开 [Web 后台](http://localhost:3000)，首次注册的用户为管理员。先创建后端的 `./volumes/music`（或通过 `MIUSK_MUSIC_DIR` 指定已有目录）并放入音乐，再在「曲库」页发起扫描；目录不存在时扫描会提示曲库根目录不可访问。启动时会创建默认曲库，扫描需手动触发。若仅供自己使用，可设置 `MIUSK_AUTH_ALLOW_REGISTRATION=false` 关闭后续注册。
 
-## Docker 部署
+## Docker 部署与本地构建
 
-当前 Compose 只启动后端。Web 服务需单独运行，跨主机时将 Web 服务的 `MIUSK_API_URL` 设为它能访问的后端地址。
+根目录 `docker-compose.yml` 保留本地构建流程，会分别用 `Dockerfile` 和 `Dockerfile.web` 构建后端与 Web 生产镜像。后端 JSON/OpenSubsonic/SSE/Range 与 Web 的 SSR、Server Functions、Cookie、流式代理在两个独立容器中运行，均以非 root 用户 `miusk` 启动。音乐目录固定只读挂载，SQLite、封面原件、插件和缓存落在持久化目录。
+
+本地源码 Compose 使用宿主机 bind 挂载，需按以下步骤准备：
 
 1. 复制环境变量模板并按需修改：
 
@@ -139,7 +141,7 @@ mkdir -p volumes/music
 
 ```bash
 docker compose build
-IMAGE="$(docker compose config --images | head -n 1)"
+IMAGE="miusk:latest"
 MIUSK_UID="$(docker run --rm --entrypoint id "$IMAGE" -u miusk)"
 MIUSK_GID="$(docker run --rm --entrypoint id "$IMAGE" -g miusk)"
 for dir in volumes/data volumes/plugins volumes/cache; do
@@ -151,7 +153,7 @@ for dir in volumes/data volumes/plugins volumes/cache; do
 done
 ```
 
-容器以非 root 用户 `miusk` 运行，其 UID/GID 由构建环境分配，不应写死。常规 Linux Docker（使用 bind mount、非 rootless）场景下，`/data` 挂载目录不可写会导致 SQLite 报错 `SQLITE_CANTOPEN: Unable to open the database file` 并反复退出；`/plugins` 和 `/cache` 也需可写。已有目录请先核对内容和权限，不要递归修改。
+容器以非 root 用户 `miusk` 运行，其 UID/GID 由构建环境分配，不应写死。常规 Linux Docker（bind mount、非 rootless）中 `/data` 不可写会导致 SQLite 报错 `SQLITE_CANTOPEN: Unable to open the database file` 并反复退出；`/plugins`、`/cache` 也需可写。已有目录请先核对内容和权限，不要递归修改。
 
 4. 启动服务：
 
@@ -159,15 +161,113 @@ done
 docker compose up -d
 ```
 
+本地 Compose 同样默认只绑定 `127.0.0.1`（Web `${MIUSK_WEB_PORT:-3000}`、后端 `${MIUSK_PORT:-8080}`），且 `.env.example` 默认 `MIUSK_AUTH_ALLOW_REGISTRATION=false`。需要局域网访问时明确设置 `MIUSK_WEB_BIND=0.0.0.0` / `MIUSK_BACKEND_BIND=0.0.0.0`，并先在仅本机可访问时完成管理员注册。Web 的浏览器请求只访问 Web 容器，再由 Web 的 `MIUSK_API_URL=http://miusk:8080` 在容器网络内访问后端；跨主机部署需把它改成 Web 容器可访问的后端地址。
+
+### 发布镜像与 GHCR
+
+发布使用两个独立生产镜像，均发布 `linux/amd64` 与 `linux/arm64`：
+
+- `ghcr.io/iyoumy/miusk`：Ktor 后端（Fat JAR + FFmpeg）
+- `ghcr.io/iyoumy/miusk-web`：TanStack Start SSR 生产服务（`node apps/web/server.mjs`，不是 `vite preview`）
+
+发布标签使用固定版本（例如 `0.1.0-alpha.1`）和预发布滚动标签 `alpha`，**不会**更新或覆盖 `latest`。这些标签仍可能随着同一版本重新发布而指向新的镜像；需要严格固定镜像时请记录并使用实际镜像 digest。GHCR 包默认可能是私有的：安装前在 GitHub 对应 package 的 Settings 中把可见性改为 Public，或先登录有 `read:packages` 权限的令牌：
+
+```bash
+export GHCR_USER=your-github-username
+export GHCR_TOKEN=your-token
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+```
+
+### 从发布附件安装
+
+每个 GitHub Release 附带与标签版本同步的 `docker-compose.yml` 和 `env.example`，无需检出源码。源码仓库保留 `.env.example` 模板；附件使用不带开头点号的 `env.example`，复制为 `.env` 后使用。发布 Compose 的 `/data`、`/plugins`、`/cache` 使用 Docker 命名卷，无需预先创建目录或手工 chown；音乐目录仍以只读 bind 方式挂载（默认 `./music`）。
+
+1. 在空目录下载附件并复制环境变量（把示例标签替换为所需版本）：
+
+```bash
+mkdir -p miusk && cd miusk
+curl -fsSLO https://github.com/iyoumy/Miusk/releases/download/v0.1.0-alpha.1/docker-compose.yml
+curl -fsSLO https://github.com/iyoumy/Miusk/releases/download/v0.1.0-alpha.1/env.example
+cp env.example .env
+```
+
+2. 可选：提前建立音乐目录并放入音频；目录不存在时 Compose 也能启动空曲库：
+
+```bash
+mkdir -p music
+```
+
+3. 启动（首次会创建命名卷并拉取固定版本镜像）：
+
+```bash
+docker compose up -d
+```
+
+`MIUSK_VERSION` 已在 `.env` 中固定为该发布版本，可按需调整其余配置。音乐目录只读挂载；命名卷由 Compose 管理并保留在 `docker compose down` 之后，**不要执行 `docker compose down -v`**，否则会删除 `/data`、`/plugins`、`/cache` 对应的命名卷。
+
+发布 Compose 默认把 Web 和后端都绑定在 `127.0.0.1`，且 `MIUSK_AUTH_ALLOW_REGISTRATION=false`（首位注册用户仍会成为管理员，初始化完成后不再开放公开注册）。请先在本机打开 `http://127.0.0.1:${MIUSK_WEB_PORT:-3000}` 完成首个管理员注册，再根据需要通过 `MIUSK_WEB_BIND=0.0.0.0` 或反向代理开放访问。后端直接端口只供本机或 OpenSubsonic 客户端使用；对外提供服务时请通过防火墙或反向代理限制，并保留 `X-Forwarded-Proto` 以便 `MIUSK_COOKIE_SECURE=auto` 判定 HTTPS Cookie。反向代理需为 `/api/scans/events` 与 `/api/tracks/` 关闭响应缓冲，以保持 SSE 与 Range 流式播放。
+
+### 发布流程
+
+在 GitHub 创建并发布预发布（例如 `gh release create v0.1.0-alpha.1 --prerelease --title ... --notes ...`）后，[release 工作流](.github/workflows/release.yml)自动执行：
+
+1. 用支持 SHA-256 Git 仓库的 `actions/checkout@v7.0.1` 检出主仓与公开子模块，运行后端子模块锁校验、测试、Fat JAR 构建、Web 构建、类型校验和 Web 浏览器测试；
+2. 以本地构建上下文（不使用依赖 40 位 SHA 的远程 Git 构建上下文）构建并推送后端与 Web 的多架构镜像，仅推送固定版本标签及 alpha 标签；
+3. 生成与标签版本同步的 `docker-compose.yml` 与 `env.example` 附件并上传到同一个 Release（`env.example` 不带开头点号；重复执行使用 `--clobber`）。
+
+工作流顶层只有 `contents: read`，镜像任务额外仅授予 `packages: write`，附件任务仅授予 `contents: write`，不持久化 checkout 凭据。`verify.yml` 同样使用 `actions/checkout@v7.0.1`；两仓公开，子模块通过 HTTPS 访问。
+
+### 升级
+
+先停服备份数据（见下节），再修改 `.env` 中的 `MIUSK_VERSION` 为新的固定版本（或 `alpha`），然后：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+不要使用 `docker compose down -v`；它会删除 `/data`、`/plugins`、`/cache` 的命名卷。新版本可能迁移 SQLite 表结构，回退镜像不等于回退数据库；需要回退时使用升级前备份恢复，并重新使用旧版本镜像标签。Web 容器无持久化业务数据，升级只需替换镜像，Cookie 会话和上传的封面原件都在后端 `/data`。
+
 ## 备份与恢复
 
-需要停服备份实际使用的数据库、数据目录、封面原件和必要配置。默认目录如下：
+需要停服备份实际使用的数据库、数据目录、封面原件和必要配置。发布 Compose 的 `/data`、`/plugins`、`/cache` 位于 Docker 命名卷，只读音乐目录是默认 `./music` 的 bind 挂载；本地源码 Compose 默认使用 `./volumes/*` bind 目录。Web 容器不保存业务数据，但升级时也需一并保留 `.env` 与 `docker-compose.yml`。**禁止用 `docker compose down -v` 清理或停服**，`-v` 会删除发布 Compose 的数据卷。默认内容如下：
 
 - `/data`（`MIUSK_DATA_DIR`）：`miusk.db` 及同目录的 WAL/SHM 文件、`.jwt-secret`、`.subsonic-key` 等运行配置，以及 `artworks/` 中不可重建的封面原件。封面原件现保存在数据目录；旧版本放在 `/cache/artworks` 的图片会在启动时校验后复制迁移到 `/data/artworks`，旧缓存文件不会被删除，迁移失败会在下次启动重试。升级后在确认旧缓存中的图片已完整迁移并核对之前，仍须把 `/cache/artworks` 纳入备份。
 - `/plugins`（`MIUSK_PLUGINS_DIR`）：本地插件目录。从仓库安装的插件设置和代码保存在数据库中；通过该目录提供的本地插件文件按需一并备份。
 - 音乐目录与 `.lrc`、侧车封面等旁车文件请单独保存；音频原目录中的 `.miusk-*.bak` 只用于单文件写回恢复，不能替代完整备份。
 - `/cache`（`MIUSK_CACHE_DIR`）仅用于可重建的临时缓存和缩略图，不能替代 `/data/artworks` 中的封面原件。配置和环境变量（`.env` 等）也需一并保存。
-- `.jwt-secret`、`.subsonic-key` 等隐藏文件默认权限为 `600`，属于容器镜像内的运行用户 `miusk` 而不是宿主机当前用户；使用普通宿主机用户备份时请通过 `sudo` 或可读取这些文件的账号复制，并保留隐藏文件。
+- `.jwt-secret`、`.subsonic-key` 等隐藏文件默认权限为 `600`，属于容器镜像内的运行用户 `miusk` 而不是宿主机当前用户。
+
+发布 Compose 命名卷备份示例把 `/data` 打包成单个压缩归档。归档通过宿主 shell 重定向写入，文件属于宿主当前用户，容器只读取卷数据，因此非 root 的 `miusk` 不需要写入宿主的 `backup/` 目录；`set -C` 防止覆盖已有归档。该命令会包含 `.jwt-secret`、`.subsonic-key` 等隐藏文件以及 `artworks/` 等目录：
+
+```bash
+mkdir -p backup
+archive="backup/miusk-data-$(date +%Y%m%d-%H%M%S).tgz"
+test ! -e "$archive" || { echo "backup already exists: $archive"; exit 1; }
+docker compose stop miusk
+CID="$(docker compose ps -aq miusk)"
+IMAGE="ghcr.io/iyoumy/miusk:$(sed -n 's/^MIUSK_VERSION=//p' .env)"
+( set -C; docker run --rm --volumes-from "$CID" --entrypoint tar "$IMAGE" -C /data -czf - . > "$archive" )
+docker compose start miusk
+```
+
+如使用 `/plugins` 中的本地插件文件，请按同样方式另存归档；从仓库安装的插件及其设置保存在数据库内，已包含在 `/data` 归档中。
+
+恢复时必须恢复到全新的空数据卷，不要在旧卷上直接解压覆盖（归档中不存在的旧数据库/WAL 文件会残留）。以下示例在独立目录和独立 Compose 项目中先创建空容器与空卷，再在不启动旧项目的情况下导入归档；若旧项目仍占用端口，先停止旧项目，或修改恢复目录 `.env` 的端口后再启动：
+
+```bash
+mkdir -p miusk-restore && cd miusk-restore
+cp /path/to/miusk/docker-compose.yml .
+cp /path/to/miusk/.env .
+# 如旧项目仍在运行，先修改此目录 .env 中的 MIUSK_PORT / MIUSK_WEB_PORT
+docker compose up --no-start miusk
+CID="$(docker compose ps -aq miusk)"
+IMAGE="ghcr.io/iyoumy/miusk:$(sed -n 's/^MIUSK_VERSION=//p' .env)"
+docker run --rm -i --volumes-from "$CID" --entrypoint tar "$IMAGE" -C /data -xzf - < /path/to/backup/miusk-data-YYYYMMDD-HHMMSS.tgz
+docker compose up -d
+```
+
+恢复时可先用 `docker compose exec miusk ls -la /data` 核对隐藏文件与 `artworks/` 已恢复。本地源码 Compose 使用 `./volumes/*` 目录时，用 `sudo` 或可读取 `miusk` 用户文件的账号复制整个目录并保留隐藏文件；不要只复制 `miusk.db` 而漏掉 WAL/SHM、密钥和封面原件。
 
 恢复后建议核对曲目身份、字段锁、手动歌词、封面原件、收藏、歌单顺序、播放历史和登录配置是否完整。
 
@@ -179,8 +279,14 @@ docker compose up -d
 - `MIUSK_MUSIC_DIR`、`MIUSK_DATA_DIR`、`MIUSK_PLUGINS_DIR`、`MIUSK_CACHE_DIR`：数据目录
 - `MIUSK_CORS_ALLOWED_HOSTS`、`MIUSK_CORS_ALLOW_CREDENTIALS`：CORS 规则
 - `MIUSK_OPENAPI_ENABLED`：是否暴露 `/openapi` 与 `/swagger`
+- `MIUSK_AUTH_ALLOW_REGISTRATION`：初始化后是否继续开放注册；发布 Compose 默认 `false`
 - `MIUSK_SCAN_CONCURRENCY`、`MIUSK_SCAN_BATCH_SIZE`、`MIUSK_SCAN_MISSING_GRACE_HOURS`：扫描并发数、入库批量和缺失文件清理宽限期
 - `LOG_LEVEL`：Logback 日志级别
+- `MIUSK_VERSION`：发布镜像标签与 Compose 默认固定版本，当前为 `0.1.0-alpha.1`
+- `MIUSK_WEB_BIND`、`MIUSK_WEB_PORT`：Web 宿主机绑定地址与端口（默认 `127.0.0.1:3000`）
+- `MIUSK_BACKEND_BIND`、`MIUSK_PORT`：发布 Compose 后端宿主机绑定地址与端口（默认 `127.0.0.1:8080`）
+- `MIUSK_API_URL`：Web 服务端访问后端的地址；Compose 内为 `http://miusk:8080`
+- `MIUSK_COOKIE_SECURE`：Web Cookie 的 `Secure` 属性，`auto` 按请求协议或 `X-Forwarded-Proto` 判定
 
 ## OpenSubsonic 音频播放
 
