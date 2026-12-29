@@ -2,6 +2,42 @@ import type { AlbumResponse, ArtistResponse, TrackResponse } from './library'
 
 export type FavoriteEntityType = 'TRACK' | 'ALBUM' | 'ARTIST'
 
+export type PlaySource = 'WEB' | 'NATIVE' | 'SCROBBLE'
+
+export interface PlayEvent {
+  eventId: string
+  trackId: string
+  playedAtMs: number
+  timeZone?: string | null
+  listenedMs?: number | null
+}
+
+export interface PlayBatchRequest {
+  events: PlayEvent[]
+  source?: Exclude<PlaySource, 'SCROBBLE'> | null
+}
+
+export interface PlayHistoryItem {
+  sequence: number
+  eventId: string | null
+  trackId: string
+  playedAtMs: number | null
+  timeZone: string | null
+  localDate: string | null
+  listenedMs: number | null
+  source: PlaySource | null
+  deviceId: string | null
+}
+
+export interface PlayBatchResponse {
+  items: PlayHistoryItem[]
+}
+
+export interface PlayHistoryPage extends PlayBatchResponse {
+  nextAfter: number
+  hasMore: boolean
+}
+
 export interface ScrobbleRequest {
   trackId: string
   playedAtMs?: number | null

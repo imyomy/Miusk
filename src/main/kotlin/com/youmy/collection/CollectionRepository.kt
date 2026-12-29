@@ -1,6 +1,8 @@
 package com.youmy.collection
 
 import com.youmy.auth.UsersTable
+import com.youmy.common.ConflictException
+import com.youmy.common.NotFoundApiException
 import com.youmy.db.DatabaseManager
 import com.youmy.library.AlbumsTable
 import com.youmy.library.PageResult
@@ -58,11 +60,8 @@ interface CollectionRepository {
         offset: Long,
     ): List<String>
 
-    suspend fun recordPlay(
-        userId: String,
-        trackId: String,
-        playedAtMs: Long = System.currentTimeMillis(),
-    )
+    suspend fun recordPlays(userId: String, events: List<PlayHistoryItem>): List<PlayHistoryItem>
+    suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage
 
     suspend fun getTrackPlayStats(userId: String, trackIds: List<String>): Map<String, TrackPlayStat>
 
@@ -254,42 +253,78 @@ class ExposedCollectionRepository(
             .map { it[UserFavoritesTable.entityId] }
     }
 
-    override suspend fun recordPlay(
-        userId: String,
-        trackId: String,
-        playedAtMs: Long,
-    ) {
-        db.dbWrite {
-            val existing = UserTrackPlaysTable
-                .selectAll()
-                .where {
-                    (UserTrackPlaysTable.userId eq userId) and
-                        (UserTrackPlaysTable.trackId eq trackId)
+    private fun ResultRow.historyItem() = with(PlayHistoryTable) {
+        PlayHistoryItem(
+            get(sequence)!!, get(eventId), get(trackId), get(playedAt).takeIf { it > 0 },
+            get(timeZone), get(localDate), get(listenedMs), get(playSource)?.let(PlaySource::valueOf), get(deviceId),
+        )
+    }
+
+    override suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage = db.dbRead {
+        val rows = PlayHistoryTable.selectAll().where {
+            (PlayHistoryTable.userId eq userId) and (PlayHistoryTable.sequence greater after)
+        }.orderBy(PlayHistoryTable.sequence to SortOrder.ASC).limit(limit + 1).map { it.historyItem() }
+        val page = rows.take(limit)
+        PlayHistoryPage(page, page.lastOrNull()?.sequence ?: after, rows.size > limit)
+    }
+
+    override suspend fun recordPlays(userId: String, events: List<PlayHistoryItem>) = db.dbWrite {
+        val keys = events.mapNotNull { it.eventId }
+        val known = PlayHistoryTable.selectAll().where {
+            (PlayHistoryTable.userId eq userId) and (PlayHistoryTable.eventId inList keys)
+        }.associateByTo(mutableMapOf(), { it[PlayHistoryTable.eventId]!! }, { it.historyItem() })
+        val ids = events.map { it.trackId }.distinct()
+        val tracks = TracksTable.select(TracksTable.id).where { TracksTable.id inList ids }
+            .mapTo(mutableSetOf()) { it[TracksTable.id] }
+        val maxSequence = PlayHistoryTable.sequence.max()
+        var cursor = PlayHistoryTable.select(maxSequence).where { PlayHistoryTable.userId eq userId }
+            .single()[maxSequence] ?: 0L
+        events.map { event ->
+            val previous = event.eventId?.let(known::get)
+            if (previous != null) {
+                if (previous.trackId != event.trackId || previous.playedAtMs != event.playedAtMs) {
+                    throw ConflictException("Event id already used for a different play", "PLAY_EVENT_CONFLICT")
                 }
-                .firstOrNull()
-            if (existing != null) {
-                val nextCount = existing[UserTrackPlaysTable.playCount] + 1
-                val nextLastPlayed = maxOf(existing[UserTrackPlaysTable.lastPlayedAt], playedAtMs)
-                UserTrackPlaysTable.update({
-                    (UserTrackPlaysTable.userId eq userId) and
-                        (UserTrackPlaysTable.trackId eq trackId)
-                }) {
-                    it[playCount] = nextCount
-                    it[lastPlayedAt] = nextLastPlayed
-                }
-            } else {
-                UserTrackPlaysTable.insert {
-                    it[UserTrackPlaysTable.userId] = userId
-                    it[UserTrackPlaysTable.trackId] = trackId
-                    it[playCount] = 1
-                    it[lastPlayedAt] = playedAtMs
-                }
+                return@map previous
             }
+            val trackId = event.trackId
+            if (trackId !in tracks) throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
+            val saved = event.copy(sequence = ++cursor)
+            event.eventId?.let { known[it] = saved }
+            // The legacy column is non-null; zero means no occurrence time was supplied.
+            val playedAtMs = event.playedAtMs ?: 0L
             PlayHistoryTable.insert {
                 it[id] = UUID.randomUUID().toString()
                 it[PlayHistoryTable.userId] = userId
                 it[PlayHistoryTable.trackId] = trackId
                 it[playedAt] = playedAtMs
+                it[sequence] = saved.sequence
+                it[eventId] = saved.eventId
+                it[timeZone] = saved.timeZone
+                it[localDate] = saved.localDate
+                it[listenedMs] = saved.listenedMs
+                it[playSource] = saved.source?.name
+                it[deviceId] = saved.deviceId
+            }
+            incrementPlayCount(userId, trackId, playedAtMs)
+            saved
+        }
+    }
+
+    private fun incrementPlayCount(userId: String, trackId: String, playedAtMs: Long) {
+        val key = (UserTrackPlaysTable.userId eq userId) and (UserTrackPlaysTable.trackId eq trackId)
+        val existing = UserTrackPlaysTable.selectAll().where { key }.firstOrNull()
+        if (existing != null) {
+            UserTrackPlaysTable.update({ key }) {
+                it[playCount] = existing[playCount] + 1
+                it[lastPlayedAt] = maxOf(existing[lastPlayedAt], playedAtMs)
+            }
+        } else {
+            UserTrackPlaysTable.insert {
+                it[UserTrackPlaysTable.userId] = userId
+                it[UserTrackPlaysTable.trackId] = trackId
+                it[playCount] = 1
+                it[lastPlayedAt] = playedAtMs
             }
         }
     }

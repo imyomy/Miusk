@@ -76,6 +76,9 @@ object DatabaseFactory {
             if (tables.isNotEmpty()) {
                 transaction(db = db) {
                     SchemaUtils.createMissingTablesAndColumns(*tables)
+                    if (isSqlite && tables.any { it.tableName == "play_history" }) {
+                        exec("UPDATE play_history SET sequence = rowid WHERE sequence IS NULL")
+                    }
                     if (isSqlite && tables.any { it.tableName == "tracks" }) {
                         exec("CREATE INDEX IF NOT EXISTS idx_tracks_default_list ON tracks(missing_since, sort_title, id)")
                     }

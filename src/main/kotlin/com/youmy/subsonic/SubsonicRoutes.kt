@@ -283,7 +283,9 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                     val principal = call.requireSubsonicPrincipal()
                     val params = call.subsonicParams()
                     val ids = params.getAll("id").orEmpty()
-                    val times = params.getAll("time").orEmpty().map { it.toLongOrNull() }
+                    val times = params.getAll("time").orEmpty().map {
+                        it.toLongOrNull() ?: throw SubsonicApiException(10, "Invalid time")
+                    }
                     val submission = params["submission"]?.toBooleanStrictOrNull() ?: true
                     subsonicService.scrobble(principal.userId, ids, times, submission)
                     call.respondSubsonicPing()

@@ -2,6 +2,7 @@ package com.youmy.auth
 
 import com.youmy.common.ClientIpResolver
 import com.youmy.common.ValidationException
+import com.youmy.common.pageLimit
 import com.youmy.plugins.AUTH_PUBLIC_RATE_LIMIT
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -311,7 +312,7 @@ fun Route.configureAuthRoutes(
                  * Lists recent authentication and user management audit logs.
                  */
                 get("/audit-logs") {
-                    val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 100
+                    val limit = call.request.queryParameters.pageLimit(100)
                     val includeTokenRefresh =
                         call.request.queryParameters["includeTokenRefresh"]?.toBooleanStrictOrNull() ?: true
                     call.respond(

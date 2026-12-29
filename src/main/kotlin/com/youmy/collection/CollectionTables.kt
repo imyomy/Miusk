@@ -34,11 +34,20 @@ object PlayHistoryTable : Table("play_history") {
     val userId = varchar("user_id", 36)
     val trackId = varchar("track_id", 36)
     val playedAt = long("played_at")
+    val sequence = long("sequence").nullable()
+    val eventId = varchar("event_id", 128).nullable()
+    val deviceId = varchar("device_id", 36).nullable()
+    val playSource = varchar("source", 16).nullable()
+    val timeZone = varchar("time_zone", 128).nullable()
+    val localDate = varchar("local_date", 16).nullable()
+    val listenedMs = long("listened_ms").nullable()
 
     override val primaryKey = PrimaryKey(id)
 
     init {
         index("idx_play_history_user_time", false, userId, playedAt)
+        index("idx_play_history_user_event", true, userId, eventId)
+        index("idx_play_history_user_sequence", true, userId, sequence)
     }
 }
 

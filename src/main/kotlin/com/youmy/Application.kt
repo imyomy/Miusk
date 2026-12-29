@@ -128,6 +128,7 @@ fun Application.module() {
         catalogRepository = libraryCatalogRepository,
     )
     val subsonicService = SubsonicService(
+        collectionService = collectionService,
         libraryRepository = libraryRepository,
         catalogRepository = libraryCatalogRepository,
         searchIndex = searchIndex,

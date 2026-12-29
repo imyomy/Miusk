@@ -1,0 +1,117 @@
+package com.youmy
+
+import com.youmy.auth.AuthResponse
+import com.youmy.auth.RegisterRequest
+import com.youmy.collection.*
+import com.youmy.library.TrackPageResponse
+import io.ktor.client.call.body
+import io.ktor.client.request.*
+import io.ktor.http.*
+import java.sql.DriverManager
+import kotlin.test.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+class PlayHistoryTest {
+    @Test
+    fun `legacy history gains a stable cursor without invented metadata`() = withTempDataDir { dir ->
+        DriverManager.getConnection("jdbc:sqlite:${dir.resolve("miusk.db")}").use { connection ->
+            connection.createStatement().use {
+                it.execute("CREATE TABLE play_history(id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36) NOT NULL, track_id VARCHAR(36) NOT NULL, played_at BIGINT NOT NULL)")
+                it.execute("INSERT INTO play_history VALUES ('old','user','track',1234)")
+            }
+        }
+        repeat(2) {
+            testMiuskApplication(dir) {
+                startApplication()
+                DriverManager.getConnection("jdbc:sqlite:${dir.resolve("miusk.db")}").use { connection ->
+                    connection.createStatement().use {
+                        val row = it.executeQuery("SELECT * FROM play_history WHERE id='old'")
+                        assertTrue(row.next())
+                        assertEquals(1L, row.getLong("sequence"))
+                        assertEquals(1234L, row.getLong("played_at"))
+                        for (field in listOf("event_id", "time_zone", "local_date", "source", "listened_ms", "device_id")) {
+                            assertNull(row.getObject(field))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `native pages reject invalid parameters consistently`() = withLibrary {
+        for (path in listOf("tracks?limit=0", "artists?offset=-1", "albums?limit=abc",
+            "plays/history?after=-1", "plays/history?limit=bad", "plays/recent/tracks?offset=-2")) {
+            val response = client.get("/api/v1/$path") { bearerAuth(token) }
+            assertEquals(HttpStatusCode.BadRequest, response.status, path)
+            assertEquals("VALIDATION_ERROR", response.body<com.youmy.common.ApiErrorResponse>().code)
+        }
+    }
+
+    private suspend fun LibraryFixture.send(batch: PlayBatchRequest, auth: String = token) =
+        client.post("/api/v1/plays/history") {
+            bearerAuth(auth)
+            contentType(ContentType.Application.Json)
+            setBody(batch)
+        }
+
+    @Test
+    fun `late plays sync by insertion cursor and retain original date across retries`() = withLibrary {
+        scan()
+        val id = get<TrackPageResponse>("tracks").items.single().id
+        val first = PlayEvent("first", id, 1704067200000L, "America/Los_Angeles", 12000)
+        val batch = PlayBatchRequest(listOf(first, first), PlaySource.WEB)
+        val saved = send(batch).body<PlayBatchResponse>().items
+        assertEquals(saved.first(), saved.last())
+        assertEquals("2023-12-31", saved.first().localDate)
+        assertEquals(12000L, saved.first().listenedMs)
+        val retry = first.copy(timeZone = "Asia/Shanghai", listenedMs = null)
+        assertEquals(saved.first(), send(PlayBatchRequest(listOf(retry))).body<PlayBatchResponse>().items.single())
+        val events = listOf(PlayEvent("late", id, 1000), PlayEvent("third", id, 2000, "UTC", 0))
+        coroutineScope {
+            List(2) { async { send(PlayBatchRequest(events)).body<PlayBatchResponse>() } }
+                .map { it.await() }.let { assertEquals(it.first(), it.last()) }
+        }
+        val page = get<PlayHistoryPage>("plays/history?limit=1")
+        assertTrue(page.hasMore)
+        assertEquals(saved.first(), page.items.single())
+        val late = get<PlayHistoryPage>("plays/history?after=${page.nextAfter}")
+        assertFalse(late.hasMore)
+        assertEquals(listOf("late", "third"), late.items.map { it.eventId })
+        assertNull(late.items.first().localDate)
+        assertNull(late.items.first().timeZone)
+        assertNull(late.items.first().listenedMs)
+        assertNull(late.items.first().source)
+        assertEquals(0L, late.items.last().listenedMs)
+        val stats = get<PlayedTrackPageResponse>("plays/recent/tracks").items.single()
+        assertEquals(3, stats.playCount)
+        assertEquals(first.playedAtMs, stats.lastPlayedAt)
+    }
+
+    @Test
+    fun `account scoped event conflicts and invalid batches do not partially update counts`() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single().id
+        val event = PlayEvent("same", track, 1234)
+        val batch = PlayBatchRequest(listOf(event), PlaySource.NATIVE)
+        val device = "83e0123a-3914-4f28-b9b7-583022d1e47f"
+        val other = client.post("/api/v1/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(RegisterRequest("other", "StrongPass123!", deviceId = device))
+        }.body<AuthResponse>()
+        assertEquals(device, send(batch, other.accessToken).body<PlayBatchResponse>().items.single().deviceId)
+        assertTrue(get<PlayHistoryPage>("plays/history").items.isEmpty())
+        assertEquals(HttpStatusCode.OK, send(batch).status)
+        val new = event.copy(eventId = "new")
+        suspend fun checkError(status: HttpStatusCode, invalid: PlayEvent) {
+            assertEquals(status, send(PlayBatchRequest(listOf(new, invalid))).status)
+        }
+        checkError(HttpStatusCode.Conflict, event.copy(playedAtMs = 5678))
+        checkError(HttpStatusCode.NotFound, event.copy(eventId = "missing", trackId = "missing"))
+        checkError(HttpStatusCode.BadRequest, event.copy(timeZone = "Bad/Zone"))
+        checkError(HttpStatusCode.BadRequest, event.copy(listenedMs = -1))
+        assertEquals(1, get<PlayHistoryPage>("plays/history").items.size)
+        assertEquals(1, get<PlayedTrackPageResponse>("plays/recent/tracks").items.single().playCount)
+    }
+}

@@ -20,7 +20,7 @@ internal fun JdbcTransaction.deleteUserCollections(userId: String) {
 internal fun JdbcTransaction.deleteTrackCollections(trackIds: List<String>) {
     PlaylistTracksTable.deleteWhere { PlaylistTracksTable.trackId inList trackIds }
     UserTrackPlaysTable.deleteWhere { UserTrackPlaysTable.trackId inList trackIds }
-    PlayHistoryTable.deleteWhere { PlayHistoryTable.trackId inList trackIds }
+    // Listening events and their idempotency keys outlive catalog entries.
     deleteFavorites(FavoriteEntityType.TRACK, trackIds)
 }
 

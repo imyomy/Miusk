@@ -9,7 +9,8 @@ import type {
   PlaylistDetailResponse,
   PlaylistListResponse,
   PlaylistResponse,
-  ScrobbleRequest,
+  PlayBatchRequest,
+  PlayBatchResponse,
   UpdatePlaylistRequest,
 } from '@miusk/shared'
 import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
@@ -25,9 +26,10 @@ const favoriteTargetSchema = z.object({
 })
 
 const scrobbleSchema = z.object({
+  eventId: z.string().min(1),
   trackId: z.string().min(1),
-  playedAtMs: z.number().int().optional(),
-  submission: z.boolean().optional(),
+  playedAtMs: z.number().int(),
+  timeZone: z.string().optional(),
 })
 
 const playStatsQuerySchema = z
@@ -106,14 +108,10 @@ export const unstarEntityFn = createServerFn({ method: 'POST' })
 
 export const scrobbleTrackFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => scrobbleSchema.parse(input))
-  .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
+  .handler(async ({ data }): Promise<ApiResult<PlayBatchResponse>> =>
     runAuthed(() => {
-      const payload: ScrobbleRequest = {
-        trackId: data.trackId,
-        playedAtMs: data.playedAtMs ?? Date.now(),
-        submission: data.submission ?? true,
-      }
-      return authenticatedKtorFetch<MessageResponse>('/api/v1/scrobble', {
+      const payload: PlayBatchRequest = { source: 'WEB', events: [data] }
+      return authenticatedKtorFetch<PlayBatchResponse>('/api/v1/plays/history', {
         method: 'POST',
         body: payload,
       })

@@ -6,6 +6,8 @@ import com.youmy.auth.UserRepository
 import com.youmy.auth.UserRole
 import com.youmy.collection.AlbumPlayStat
 import com.youmy.collection.CollectionRepository
+import com.youmy.collection.CollectionService
+import com.youmy.collection.ScrobbleRequest
 import com.youmy.collection.FavoriteEntityType
 import com.youmy.collection.PlaylistRecord
 import com.youmy.collection.PlaylistSummary
@@ -34,6 +36,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 class SubsonicService(
+    private val collectionService: CollectionService,
     private val libraryRepository: LibraryRepository,
     private val catalogRepository: LibraryCatalogRepository,
     private val searchIndex: LibrarySearchIndex,
@@ -507,21 +510,9 @@ class SubsonicService(
         times: List<Long?>,
         submission: Boolean,
     ) {
-        val cleanIds = ids.map { it.trim() }.filter { it.isNotEmpty() }
-        if (cleanIds.isEmpty()) {
-            throw SubsonicApiException(10, "Required parameter 'id' is missing")
-        }
-        val existingIds = catalogRepository.getTracksByIds(cleanIds.distinct()).map { it.id }.toSet()
-        val missing = cleanIds.firstOrNull { it !in existingIds }
-        if (missing != null) {
-            throw SubsonicApiException(70, "Song not found")
-        }
-        if (!submission) return
-        val now = System.currentTimeMillis()
-        cleanIds.forEachIndexed { index, trackId ->
-            val ts = times.getOrNull(index)?.takeIf { it > 0L } ?: now
-            collectionRepository.recordPlay(userId, trackId, ts)
-        }
+        collectionService.scrobble(userId, ids.mapIndexed { index, id ->
+            ScrobbleRequest(id, times.getOrNull(index), submission)
+        })
     }
 
     suspend fun getPlaylists(principal: SubsonicPrincipal, requestedUsername: String?): List<SubsonicPlaylist> {

@@ -329,6 +329,7 @@ class OpenSubsonicFullClientTest {
                 )
 
                 client.get("/rest/scrobble?apiKey=$adminKey&f=json&id=$blueTrackId&time=1700000001000&submission=true")
+                client.get("/rest/scrobble?apiKey=$adminKey&f=json&id=$blueTrackId&time=1700000001000&submission=true")
                 client.get("/rest/scrobble?apiKey=$adminKey&f=json&id=$blueTrackId&time=1700000002000&submission=true")
                 client.post("/api/v1/scrobble") {
                     bearerAuth(adminAuth.accessToken)

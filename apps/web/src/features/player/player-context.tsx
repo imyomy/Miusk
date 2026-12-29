@@ -106,6 +106,7 @@ export function PlayerProvider({
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const doScrobble = useServerFn(scrobbleTrackFn)
   const scrobbledTrackIdRef = useRef<string | null>(null)
+  const playStartRef = useRef<{ playedAtMs: number; timeZone: string } | null>(null)
   const shouldAutoplayRef = useRef(false)
   const currentTrackIdRef = useRef<string | null>(null)
   const hydratedRef = useRef(false)
@@ -270,6 +271,7 @@ export function PlayerProvider({
     const nextSrc = getTrackStreamUrl(currentTrack.id)
     const isSameSrc = audio.getAttribute('src') === nextSrc
     if (!isSameSrc) {
+      playStartRef.current = null
       const pendingRestore = pendingRestoreRef.current
       if (pendingRestore && pendingRestore.trackId === currentTrack.id) {
         pendingRestoreRef.current = null
@@ -347,6 +349,7 @@ export function PlayerProvider({
     pendingSeekRef.current = null
     isPassiveRestoreLoadRef.current = false
     scrobbledTrackIdRef.current = null
+    playStartRef.current = null
     if (audio.readyState < 1 && currentTrackIdRef.current) {
       pendingSeekRef.current = { trackId: currentTrackIdRef.current, time: startSeconds }
     } else {
@@ -836,6 +839,10 @@ export function PlayerProvider({
 
     const track = currentTrack
     if (!audio.paused && track && scrobbledTrackIdRef.current !== track.id) {
+      playStartRef.current ??= {
+        playedAtMs: Date.now(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }
       const total = Number.isFinite(audio.duration) && audio.duration > 0
         ? audio.duration
         : track.durationMs / 1000
@@ -845,9 +852,9 @@ export function PlayerProvider({
         persistCursorNow(now)
         void doScrobble({
           data: {
+            ...playStartRef.current,
+            eventId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
             trackId: track.id,
-            playedAtMs: Date.now(),
-            submission: true,
           },
         }).catch(() => {
           // Scrobble is best-effort.

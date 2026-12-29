@@ -37,19 +37,35 @@ class CollectionService(
         collectionRepository.unstar(userId, entityType, listOf(entityId))
     }
 
-    suspend fun scrobble(userId: String, request: ScrobbleRequest) {
-        val trackId = request.trackId.trim()
-        if (trackId.isEmpty()) {
-            throw ValidationException("trackId is required")
+    suspend fun submitPlays(principal: UserPrincipal, request: PlayBatchRequest): PlayBatchResponse {
+        if (request.events.size !in 1..200) throw ValidationException("Expected 1 to 200 events")
+        if (request.source == PlaySource.SCROBBLE) throw ValidationException("Invalid client source")
+        val events = request.events.map { it.toHistoryItem(request.source, principal.deviceId) }
+        return PlayBatchResponse(collectionRepository.recordPlays(principal.userId, events))
+    }
+
+    suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage {
+        if (after < 0 || limit <= 0) throw ValidationException("Invalid history cursor or limit")
+        return collectionRepository.history(userId, after, limit.coerceAtMost(200))
+    }
+
+    suspend fun scrobble(userId: String, requests: List<ScrobbleRequest>, deviceId: String? = null) {
+        if (requests.size !in 1..200) throw ValidationException("Expected 1 to 200 scrobbles")
+        val events = requests.mapNotNull { request ->
+            val trackId = request.trackId.trim()
+            val time = request.playedAtMs
+            if (trackId.isEmpty() || (time != null && time <= 0)) throw ValidationException("Invalid scrobble")
+            if (!request.submission) {
+                if (catalogRepository.getTrackById(trackId)?.let { it.missingSince == null } != true) {
+                    throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
+                }
+                return@mapNotNull null
+            }
+            // External clients can only identify a retry when they supply the original timestamp.
+            PlayHistoryItem(0, time?.let { "scrobble:$trackId:$it" }, trackId, time, null, null, null,
+                PlaySource.SCROBBLE, deviceId)
         }
-        val track = catalogRepository.getTrackById(trackId)
-        if (track == null || track.missingSince != null) {
-            throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
-        }
-        if (request.submission) {
-            val timestamp = request.playedAtMs?.takeIf { it > 0L } ?: System.currentTimeMillis()
-            collectionRepository.recordPlay(userId, trackId, timestamp)
-        }
+        if (events.isNotEmpty()) collectionRepository.recordPlays(userId, events)
     }
 
     suspend fun listRecentTracks(

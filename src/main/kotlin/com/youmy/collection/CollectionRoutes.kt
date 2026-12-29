@@ -5,6 +5,8 @@ import com.youmy.auth.Permission
 import com.youmy.auth.currentUser
 import com.youmy.auth.requirePermissions
 import com.youmy.common.ValidationException
+import com.youmy.common.pageLimit
+import com.youmy.common.pageOffset
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.server.request.receive
@@ -57,8 +59,22 @@ fun Route.configureCollectionRoutes(collectionService: CollectionService) {
             post("/scrobble") {
                 val principal = call.currentUser()
                 val request = call.receive<ScrobbleRequest>()
-                collectionService.scrobble(principal.userId, request)
+                collectionService.scrobble(principal.userId, listOf(request), principal.deviceId)
                 call.respond(HttpStatusCode.OK, MessageResponse("Scrobble recorded"))
+            }
+
+            /** Submit up to 200 plays atomically. Event IDs are scoped to the current account. */
+            post("/plays/history") {
+                val request = call.receive<PlayBatchRequest>()
+                call.respond(collectionService.submitPlays(call.currentUser(), request))
+            }
+
+            /** Read history in insertion order, including late offline submissions. */
+            get("/plays/history") {
+                val params = call.request.queryParameters
+                val after = params.pageOffset("after")
+                val limit = params.pageLimit(100)
+                call.respond(collectionService.history(call.currentUser().userId, after, limit))
             }
 
             /**
@@ -188,30 +204,8 @@ private data class PlayStatsQuery(
 )
 
 private fun parsePlayStatsQuery(params: Parameters): PlayStatsQuery {
-    val rawLimit = params["limit"]?.trim()
-    val limit = if (rawLimit.isNullOrEmpty()) {
-        CollectionService.DEFAULT_PLAY_STATS_LIMIT
-    } else {
-        val parsed = rawLimit.toIntOrNull()
-            ?: throw ValidationException("limit must be a positive integer")
-        if (parsed <= 0) {
-            throw ValidationException("limit must be a positive integer")
-        }
-        parsed.coerceAtMost(CollectionService.MAX_PLAY_STATS_LIMIT)
-    }
-
-    val rawOffset = params["offset"]?.trim()
-    val offset = if (rawOffset.isNullOrEmpty()) {
-        0L
-    } else {
-        val parsed = rawOffset.toLongOrNull()
-            ?: throw ValidationException("offset must be a non-negative integer")
-        if (parsed < 0L) {
-            throw ValidationException("offset must be a non-negative integer")
-        }
-        parsed
-    }
-
+    val limit = params.pageLimit(CollectionService.DEFAULT_PLAY_STATS_LIMIT)
+    val offset = params.pageOffset()
     val libraryId = params["libraryId"]?.trim()?.takeIf { it.isNotEmpty() }
     return PlayStatsQuery(libraryId = libraryId, limit = limit, offset = offset)
 }

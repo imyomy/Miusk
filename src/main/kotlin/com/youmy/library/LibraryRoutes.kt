@@ -8,6 +8,8 @@ import com.youmy.auth.Permission
 import com.youmy.auth.currentUser
 import com.youmy.auth.requirePermissions
 import com.youmy.common.ValidationException
+import com.youmy.common.pageLimit
+import com.youmy.common.pageOffset
 import com.youmy.library.scanner.ScanStreamItem
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -71,8 +73,8 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                     includeMissing = call.request.queryParameters["includeMissing"]?.toBooleanStrictOrNull() ?: false,
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "title",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
-                    limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 50,
-                    offset = call.request.queryParameters["offset"]?.toLongOrNull() ?: 0L,
+                    limit = call.request.queryParameters.pageLimit(50),
+                    offset = call.request.queryParameters.pageOffset(),
                 )
                 call.respond(HttpStatusCode.OK, libraryService.queryTracks(filter))
             }
@@ -146,8 +148,8 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                     year = call.request.queryParameters["year"]?.toIntOrNull(),
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "title",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
-                    limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 50,
-                    offset = call.request.queryParameters["offset"]?.toLongOrNull() ?: 0L,
+                    limit = call.request.queryParameters.pageLimit(50),
+                    offset = call.request.queryParameters.pageOffset(),
                 )
                 call.respond(HttpStatusCode.OK, libraryService.queryAlbums(filter))
             }
@@ -168,8 +170,8 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                 val filter = ArtistQueryFilter(
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "name",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
-                    limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 50,
-                    offset = call.request.queryParameters["offset"]?.toLongOrNull() ?: 0L,
+                    limit = call.request.queryParameters.pageLimit(50),
+                    offset = call.request.queryParameters.pageOffset(),
                 )
                 call.respond(HttpStatusCode.OK, libraryService.queryArtists(filter))
             }
@@ -202,8 +204,9 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                 } else {
                     null
                 }
-                val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 30
-                val offset = call.request.queryParameters["offset"]?.toIntOrNull() ?: 0
+                val limit = call.request.queryParameters.pageLimit(30)
+                val offset = call.request.queryParameters.pageOffset().takeIf { it <= Int.MAX_VALUE }?.toInt()
+                    ?: throw ValidationException("Search offset exceeds maximum")
                 call.respond(HttpStatusCode.OK, libraryService.search(query, entityType, limit, offset))
             }
 
@@ -247,7 +250,7 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
              */
             get("/libraries/scans") {
                 val libraryId = call.request.queryParameters["libraryId"]?.takeIf { it.isNotBlank() }
-                val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 20
+                val limit = call.request.queryParameters.pageLimit(20)
                 call.respond(HttpStatusCode.OK, libraryService.listScanJobs(libraryId, limit))
             }
 
@@ -268,7 +271,7 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
             get("/libraries/scans/{jobId}/issues") {
                 val jobId = call.parameters["jobId"]?.takeIf { it.isNotBlank() }
                     ?: throw ValidationException("Scan job id is required")
-                val limit = call.request.queryParameters["limit"]?.toIntOrNull() ?: 200
+                val limit = call.request.queryParameters.pageLimit(200)
                 call.respond(HttpStatusCode.OK, libraryService.listScanIssues(jobId, limit))
             }
 

@@ -432,6 +432,7 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   TAG_RECOVERY_REQUIRED: '自动恢复失败，请检查同目录备份',
   INVALID_METADATA: '元数据字段或操作无效',
   TRACK_NOT_FOUND: '未找到目标曲目',
+  PLAY_EVENT_CONFLICT: '播放事件编号已用于其他播放记录',
   TRACK_FILE_MISSING: '音频文件不存在或已离线',
   ALBUM_NOT_FOUND: '未找到目标专辑',
   ARTIST_NOT_FOUND: '未找到目标艺术家',

@@ -135,6 +135,28 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
 收藏、歌单和播放记录使用服务端返回的实体 ID。曲目在同一音乐库、同一路径更新标签时沿用 ID。扫描整个音乐库时，只有消失路径与新增路径的快速哈希能一对一匹配，才按移动处理。多个相同副本、跨库移动、同时改名并改变文件内容时，客户端不能假定 ID 延续。快速哈希仅用于扫描匹配，不能证明音频字节完全一致。
 
+通过 `/albums/{id}/profile`、`/artists/{id}/profile` 修改专辑标题或艺术家姓名时保留实体 ID。同名实体可以独立存在。修改曲目的专辑归属或署名可能把它移到另一个实体；不要用显示名称关联收藏。
+
+## 原生分页与聆听历史
+
+曲目、专辑、艺术家列表使用 `limit`（默认 50，上限 200）和从 0 开始的 `offset`。最近和常听列表默认 20、上限 100。按响应中的实际页大小翻页。`limit` 须为正整数，`offset` 和历史游标 `after` 须为非负整数，错误返回 400 `VALIDATION_ERROR`。
+
+`POST /api/v1/plays/history` 接收 `PlayBatchRequest`，一次原子提交 1–200 条，按输入顺序返回 `PlayBatchResponse.items`。每条代表一次已确认的播放。示例：
+
+```json
+{
+  "source": "NATIVE",
+  "events": [
+    {"eventId":"offline-17","trackId":"替换为曲目ID","playedAtMs":1704067200000,"timeZone":"America/Los_Angeles","listenedMs":12000}
+  ]
+}
+```
+
+- 在播放时保存事件 ID（1–96 位英文字母、数字、`-`、`_`）、发生时间（Unix 毫秒）与当时的时区。重试沿用 ID；同账号首次成功写入的时区、日期和时长保持不变。复用 ID 但更改曲目或发生时间返回 409 `PLAY_EVENT_CONFLICT`。未知曲目返回 404 `TRACK_NOT_FOUND`，整批回滚。
+- `source` 可为 `WEB`、`NATIVE` 或空；设备来自登录会话。`listenedMs` 是实际聆听毫秒数，可为 0，未知留空。按事件计次，时长只累加已知值。按 `localDate` 归入日历月、年和周一开始的 ISO 周；示例归入 2023-12-31。未报告时区时日期为空，不能分配到日历周期。
+- `GET /api/v1/plays/history?after=0&limit=100` 返回 `PlayHistoryPage`（上限 200）。按账号内写入序号升序返回；处理完每页后保存 `nextAfter`，`hasMore` 为真时继续拉取。迟到事件排在新游标之后，日期仍按播放时间计算。曲目清理后保留事件。
+- 兼容入口 `/api/v1/scrobble` 与 `/rest/scrobble` 共用历史写入。提供时间时按账号、曲目、毫秒时间去重；缺少时间时保留未知，无法可靠区分重试和新播放。`submission=false` 不计次。旧历史保留原时间，无法确认的设备、来源、日期和时长为空。
+
 ## 配置项
 
 主要环境变量（默认值见 `src/main/resources/application.yaml` 与 `.env.example`）：
