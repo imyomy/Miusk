@@ -20,7 +20,18 @@
 
 Web 界面设计与评审见 [miusk-admin-ui](.agents/skills/miusk-admin-ui/SKILL.md)。
 
+## 产品方向与路线图
+
+产品方向、优先级与验收标准以 [ROADMAP.md](ROADMAP.md) 为单一来源，本文件不复刻其内容。
+
+- 产品功能任务先读 ROADMAP.md；按依赖优先推进尚未完成的 P0，再考虑后续里程碑。
+- 实现计划对应到具体里程碑；交付时对照验收标准核验，并说明已完成部分与差距。
+- 发现任务、计划或实现与路线图冲突时先向用户指出，不要默默偏离。
+- 以上约定不阻碍用户明确指定的任务与日常缺陷修复；遵循原生业务能力优先、OpenSubsonic 作为兼容层、不扩展非目标方向的原则。
+
 ## 环境与常用命令
+
+[开发与发布](docs/development.md)涵盖源码构建、本地运行、镜像发布、接口和转码参数。曲库使用、服务器维护和插件开发见[文档目录](docs/README.md)。
 
 首次检出后执行 `git submodule update --init --recursive`，确保 Gradle 和 Docker 构建能读取 `miusk-tagger` 源码。
 
@@ -39,6 +50,7 @@ Web 界面设计与评审见 [miusk-admin-ui](.agents/skills/miusk-admin-ui/SKIL
 ```text
 Miusk/
 ├── AGENTS.md                            # 仓库总览（本文件）
+├── ROADMAP.md                           # 产品方向、优先级与验收的单一来源
 ├── build.gradle.kts / settings.gradle.kts / gradle/libs.versions.toml
 ├── Dockerfile / docker-compose.yml / .dockerignore / .env.example
 ├── package.json / bun.lock              # Bun Workspaces 根配置与统一锁文件

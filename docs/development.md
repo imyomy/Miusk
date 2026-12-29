@@ -1,0 +1,156 @@
+# 开发与发布
+
+## 准备源码
+
+在仓库根目录运行 `git submodule update --init --recursive`。本地构建和 Docker 构建都需要 `miusk-tagger`；[.gitmodules](../.gitmodules) 使用公开的 GitHub HTTPS 地址，CI 也不需要额外的 SSH 密钥。
+
+## 本地构建与运行
+
+后端使用 JDK 21，构建和运行 Fat JAR 均无需安装 Bun。
+
+```bash
+sh ./gradlew test          # 运行测试
+sh ./gradlew build         # 构建项目
+sh ./gradlew buildFatJar   # 生成可执行 Fat JAR: build/libs/miusk.jar
+sh ./gradlew run           # 本地启动服务（默认 http://0.0.0.0:8080）
+```
+
+保持后端运行，在另一个终端从仓库根目录启动 Web 服务（需要 Bun）。
+
+```bash
+bun install
+bun run dev:web
+```
+
+打开 [Web 后台](http://localhost:3000)，首次注册的用户为管理员。先创建后端的 `./volumes/music`（或通过 `MIUSK_MUSIC_DIR` 指定已有目录）并放入音乐，再在「曲库」页发起扫描；目录不存在时扫描会提示曲库根目录不可访问。启动时会创建默认曲库，扫描需手动触发。若仅供自己使用，可设置 `MIUSK_AUTH_ALLOW_REGISTRATION=false` 关闭后续注册。
+
+## Docker 部署与本地构建
+
+根目录 `docker-compose.yml` 保留本地构建流程，会分别用 `Dockerfile` 和 `Dockerfile.web` 构建后端与 Web 生产镜像。后端 JSON/OpenSubsonic/SSE/Range 与 Web 的 SSR、Server Functions、Cookie、流式代理在两个独立容器中运行，均以非 root 用户 `miusk` 启动。音乐目录固定只读挂载，SQLite、封面原件、插件和缓存落在持久化目录。
+
+本地源码 Compose 使用宿主机 bind 挂载，需按以下步骤准备：
+
+1. 复制环境变量模板并按需修改：
+
+```bash
+cp .env.example .env
+```
+
+2. 准备挂载目录。默认挂载目录：
+
+- `${HOST_MUSIC_DIR:-./volumes/music}` -> `/music`（只读）
+- `${HOST_DATA_DIR:-./volumes/data}` -> `/data`
+- `${HOST_PLUGINS_DIR:-./volumes/plugins}` -> `/plugins`
+- `${HOST_CACHE_DIR:-./volumes/cache}` -> `/cache`
+
+首次部署先创建音乐目录（如修改了 `HOST_*_DIR`，请相应调整路径）：
+
+```bash
+mkdir -p volumes/music
+```
+
+3. 构建镜像，再为尚不存在的默认数据目录创建空目录，并仅对本次成功新建的目录按构建出的镜像中 `miusk` 用户的实际 UID/GID 设置所有者（不带 `-R`；已存在路径及其符号链接会被跳过）：
+
+```bash
+docker compose build
+IMAGE="miusk:latest"
+MIUSK_UID="$(docker run --rm --entrypoint id "$IMAGE" -u miusk)"
+MIUSK_GID="$(docker run --rm --entrypoint id "$IMAGE" -g miusk)"
+for dir in volumes/data volumes/plugins volumes/cache; do
+  if mkdir "$dir" 2>/dev/null; then
+    sudo chown "$MIUSK_UID:$MIUSK_GID" "$dir"
+  else
+    echo "skip existing or uncreatable $dir; check permissions manually"
+  fi
+done
+```
+
+容器以非 root 用户 `miusk` 运行，其 UID/GID 由构建环境分配，不应写死。常规 Linux Docker（bind mount、非 rootless）中 `/data` 不可写会导致 SQLite 报错 `SQLITE_CANTOPEN: Unable to open the database file` 并反复退出；`/plugins`、`/cache` 也需可写。已有目录请先核对内容和权限，不要递归修改。
+
+4. 启动服务：
+
+```bash
+docker compose up -d
+```
+
+本地 Compose 同样默认只绑定 `127.0.0.1`（Web `${MIUSK_WEB_PORT:-3000}`、后端 `${MIUSK_PORT:-8080}`），且 `.env.example` 默认 `MIUSK_AUTH_ALLOW_REGISTRATION=false`。需要局域网访问时明确设置 `MIUSK_WEB_BIND=0.0.0.0` / `MIUSK_BACKEND_BIND=0.0.0.0`，并先在仅本机可访问时完成管理员注册。Web 的浏览器请求只访问 Web 容器，再由 Web 的 `MIUSK_API_URL=http://miusk:8080` 在容器网络内访问后端；跨主机部署需把它改成 Web 容器可访问的后端地址。
+
+### 发布镜像与 GHCR
+
+发布使用两个独立生产镜像，均发布 `linux/amd64` 与 `linux/arm64`：
+
+- `ghcr.io/iyoumy/miusk`：Ktor 后端（Fat JAR + FFmpeg）
+- `ghcr.io/iyoumy/miusk-web`：TanStack Start SSR 生产服务（`node apps/web/server.mjs`，不是 `vite preview`）
+
+发布标签使用固定版本（例如 `0.1.0-alpha.1`）和预发布滚动标签 `alpha`，**不会**更新或覆盖 `latest`。这些标签仍可能随着同一版本重新发布而指向新的镜像；需要严格固定镜像时请记录并使用实际镜像 digest。GHCR 包默认可能是私有的：安装前在 GitHub 对应 package 的 Settings 中把可见性改为 Public，或先登录有 `read:packages` 权限的令牌：
+
+```bash
+export GHCR_USER=your-github-username
+export GHCR_TOKEN=your-token
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+```
+
+## 发布流程
+
+在 GitHub 创建并发布预发布（例如 `gh release create v0.1.0-alpha.1 --prerelease --title ... --notes ...`）后，[release 工作流](../.github/workflows/release.yml)自动执行：
+
+1. 用支持 SHA-256 Git 仓库的 `actions/checkout@v7.0.1` 检出主仓与公开子模块，运行后端子模块锁校验、测试、Fat JAR 构建、Web 构建、类型校验和 Web 浏览器测试；
+2. 从检出的提交读取 OCI revision，构建并推送两个固定版本多架构镜像；
+3. 在 AMD64 runner 上按 digest 拉取两个镜像，验证初始化、认证、Cookie 轮换、客户端 IP、扫描、Range 和 SSE；
+4. 发布任务按队列串行执行。冒烟测试通过后，数字编号的 Alpha 版本才更新两个 `alpha` 标签，旧版本重跑会跳过更新。手动重发要求目标标签包含检查脚本，Alpha.1 这类缺少脚本的历史标签会在推送前停止。两个包分步更新，推送失败时尝试恢复原 digest。需要严格配对时使用固定版本；
+5. 上传 `docker-compose.yml`、`env.example` 和 `backup.sh` 到同一个 Release，重复执行使用 `--clobber`。
+
+工作流顶层只有 `contents: read`，镜像任务额外仅授予 `packages: write`，附件任务仅授予 `contents: write`，不持久化 checkout 凭据。`verify.yml` 同样使用 `actions/checkout@v7.0.1`；两仓公开，子模块通过 HTTPS 访问。
+
+## 已集成的基础插件与能力
+
+| 模块 / 插件 | 说明 |
+| --- | --- |
+| **OpenAPI + Swagger UI** | 使用 Ktor 3.6 原生 OpenAPI 编译器插件自动分析路由并暴露 `/openapi` 与 `/swagger`（可通过 `MIUSK_OPENAPI_ENABLED` 开关） |
+| **ContentNegotiation (`kotlinx-json`)** | 统一 JSON 序列化/反序列化 |
+| **StatusPages** | 统一异常捕获与结构化 JSON 错误响应（含 `requestId`） |
+| **CallId + CallLogging** | `X-Request-Id` 透传/生成，接入 Logback MDC，自动过滤 `/health` 探针日志 |
+| **CORS** | 支持通过环境变量配置允许的来源与凭据，放行 `Range` 与响应头暴露 |
+| **DefaultHeaders** | 注入基础安全响应头（`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 等） |
+| **PartialContent** | 原文件播放支持 HTTP `Range` 分段读取 |
+
+## 基础端点
+
+| 路径 | 方法 | 说明 |
+| --- | --- | --- |
+| `/` | `GET` | 服务标识响应 |
+| `/health` | `GET` | 健康检查（JSON，供 Docker / 负载均衡探针使用） |
+| `/openapi` | `GET` | OpenAPI 3.1 JSON 规范文档（默认开启） |
+| `/swagger` | `GET` | 交互式 Swagger UI（默认开启） |
+
+## 配置项
+
+主要环境变量（默认值见 `src/main/resources/application.yaml` 与 `.env.example`）：
+
+- `PORT` / `MIUSK_HOST`：后端监听端口与地址。Compose 用 `MIUSK_PORT` 设置宿主机映射端口
+- `MIUSK_MUSIC_DIR`、`MIUSK_DATA_DIR`、`MIUSK_PLUGINS_DIR`、`MIUSK_CACHE_DIR`：数据目录
+- `MIUSK_CORS_ALLOWED_HOSTS`、`MIUSK_CORS_ALLOW_CREDENTIALS`：CORS 规则
+- `MIUSK_OPENAPI_ENABLED`：是否暴露 `/openapi` 与 `/swagger`
+- `MIUSK_AUTH_ALLOW_REGISTRATION`：初始化后是否继续开放注册；发布 Compose 默认 `false`
+- `MIUSK_SCAN_CONCURRENCY`、`MIUSK_SCAN_BATCH_SIZE`、`MIUSK_SCAN_MISSING_GRACE_HOURS`：扫描并发数、入库批量和缺失文件清理宽限期
+- `LOG_LEVEL`：Logback 日志级别
+- `MIUSK_VERSION`：发布镜像标签与 Compose 默认固定版本，以发布附件为准
+- `MIUSK_WEB_BIND`、`MIUSK_WEB_PORT`：Web 宿主机绑定地址与端口（默认 `127.0.0.1:3000`）
+- `MIUSK_BACKEND_BIND`、`MIUSK_PORT`：发布 Compose 后端宿主机绑定地址与端口（默认 `127.0.0.1:8080`）
+- `MIUSK_API_URL`：Web 服务端访问后端的地址；Compose 内为 `http://miusk:8080`
+- `MIUSK_COOKIE_SECURE`：Web Cookie 的 `Secure` 属性，`auto` 按请求协议或 `X-Forwarded-Proto` 判定
+
+## OpenSubsonic 音频播放
+
+`/rest/stream` 默认发送原文件，支持 HTTP Range。客户端可通过以下参数请求实时转码，参数也适用于 `/rest/stream.view`。
+
+| 参数 | 行为 |
+| --- | --- |
+| `format=raw` | 始终直出，忽略码率和转码偏移 |
+| `format=mp3` 或 `format=opus` | 输出 MP3 或 Ogg Opus。源格式和码率已符合要求且没有偏移时，直接发送原文件 |
+| `maxBitRate` | 单位为 kbps，0 表示不限制。仅要求限速时，超出上限或码率未知才转码，优先选 MP3 |
+| `timeOffset` | 从指定的整数秒开始转码。支持时服务器声明 `transcodeOffset` v1 |
+
+转码默认使用 192 kbps，目标范围为 8–320 kbps，MP3 取不超过上限的可用档位。转码流按需生成，使用 `timeOffset` 跳转，不提供字节范围或预估长度。下载原文件可使用 `/rest/download` 或 `/rest/download.view`。
+
+Docker 镜像包含 FFmpeg。本地运行可用 `MIUSK_FFMPEG_PATH` 指定可执行文件，默认从 PATH 查找 `ffmpeg`。启动时检测 `libmp3lame` 和 `libopus`。通过 `MIUSK_TRANSCODE_CONCURRENCY` 控制同时转码数，默认 2，设为 0 可关闭。编码器不可用或名额已满时，需转码的请求返回 Subsonic 错误，原文件播放和下载仍可用。

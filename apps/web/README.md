@@ -19,7 +19,7 @@ bun run dev:web
 
 有元数据编辑权限时，在「曲目」页开启「多选」。例如，要从 100 首筛选结果中排除一首，点击「全选筛选结果」，取消勾选该曲目，确认表头显示「已选 99 首」，再点「编辑标签」。只需选当前页时，使用表头复选框。
 
-[选择状态](src/features/music/track-selection.ts)区分手动勾选和跨页全选。跨页全选只保留筛选条件、总数和排除的 ID，翻页时沿用。用「清空选择」可留在多选模式，用「取消多选」退出。批量编辑上限和保存方式见[主说明](../../README.md#跨页选择与批量编辑)。
+[选择状态](src/features/music/track-selection.ts)区分手动勾选和跨页全选。跨页全选只保留筛选条件、总数和排除的 ID，翻页时沿用。用「清空选择」可留在多选模式，用「取消多选」退出。批量编辑上限和保存方式见[曲库使用指南](../../docs/library.md#跨页选择与批量编辑)。
 
 [批量匹配](../../docs/metadata-plugins.md#批量匹配)由当前页面发起。关闭或刷新页面会中断后续请求，已经保存的修改仍在曲库中。
 
@@ -44,7 +44,7 @@ Docker 构建使用仓库根目录的 `Dockerfile.web`；非 root 用户运行�
 | 变量 | 说明 |
 | --- | --- |
 | `MIUSK_API_URL` | 后端地址，默认 `http://127.0.0.1:8080` |
-| `MIUSK_WEB_TRUSTED_PROXIES` | 生产入口信任的反代 IP，逗号分隔。默认忽略转发头，[部署说明](../../README.md#客户端地址与-https-反代) |
+| `MIUSK_WEB_TRUSTED_PROXIES` | 生产入口信任的反代 IP，逗号分隔。默认忽略转发头，[部署说明](../../docs/operations.md#客户端地址与-https-反代) |
 | `MIUSK_COOKIE_SECURE` | 设为 `true` 或 `false` 可强制指定 Cookie 的 Secure 属性，默认按请求协议判断 |
 | `PORT` / `HOST` | 生产服务监听端口与地址，默认 `3000` / `0.0.0.0` |
 | `MIUSK_VERSION` | 镜像版本标签与 `/healthz` 返回的版本 |
