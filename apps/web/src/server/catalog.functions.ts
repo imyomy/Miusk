@@ -17,6 +17,8 @@ import type {
   TrackMedia,
   WritebackResult,
   TrackPageResponse,
+  TrackSelectionPageResponse,
+  TrackSelectionResponse,
 } from '@miusk/shared'
 import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
@@ -212,6 +214,46 @@ export const searchCatalogFn = createServerFn({ method: 'GET' })
       appendParam(params, 'limit', data.limit)
       return authenticatedKtorFetch<SearchResponse>(`/api/v1/search?${params.toString()}`)
     }),
+  )
+
+const trackSelectionSchema = z.object({
+  libraryId: z.string().min(1).optional(),
+  albumId: z.string().min(1).optional(),
+  artistId: z.string().min(1).optional(),
+  genreId: z.string().min(1).optional(),
+  q: z.string().optional(),
+  includeMissing: z.boolean().optional(),
+  excludeIds: z.array(z.string().min(1)).optional(),
+})
+
+export const createTrackSelectionFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => trackSelectionSchema.parse(input))
+  .handler(async ({ data }): Promise<ApiResult<TrackSelectionResponse>> =>
+    runAuthed(() =>
+      authenticatedKtorFetch<TrackSelectionResponse>('/api/v1/tracks/selection', {
+        method: 'POST',
+        body: data,
+      }),
+    ),
+  )
+
+export const loadTrackSelectionPageFn = createServerFn({ method: 'POST' })
+  .validator((input: unknown) =>
+    z
+      .object({
+        selectionId: z.string().min(1),
+        offset: z.number().int().min(0),
+        limit: z.number().int().min(1).max(500),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }): Promise<ApiResult<TrackSelectionPageResponse>> =>
+    runAuthed(() =>
+      authenticatedKtorFetch<TrackSelectionPageResponse>('/api/v1/tracks/selection/page', {
+        method: 'POST',
+        body: data,
+      }),
+    ),
   )
 
 const metadataPatchSchema = z.object({

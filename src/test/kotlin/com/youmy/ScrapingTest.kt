@@ -56,7 +56,7 @@ class ScrapingTest {
                 override suspend fun search(query: Query) = songs
                 override suspend fun resolve(song: Candidate) = Details(song.tags, "fixture")
             }
-            val service = ScrapingService(metadata, ArtworkStore(db, music.parent.resolve("cache").toString()),
+            val service = ScrapingService(metadata, ArtworkStore(db, music.parent.resolve("data").toString(), music.parent.resolve("cache").toString()),
                 listOf(source), music.parent.resolve("plugins"))
             val state = metadata.update(id, MetadataPatch(metadata.get(id).revision, lock = setOf("title")), actor)
             val owner = Owner(actor.userId, id, state.revision)
@@ -70,6 +70,9 @@ class ScrapingTest {
             songs = listOf(song.copy(durationMs = 999999))
             assertEquals(BatchStatus.UNMATCHED, preview("comment" to fill).status)
             songs = listOf(song)
+            assertFailsWith<ConflictException> {
+                service.batch.preview(owner.user, id, BatchRequest("a", mapOf("comment" to fill), revision = state.revision - 1))
+            }
             val result = preview("title" to overwrite, "albumTitle" to fill, "comment" to fill, "releaseDate" to fill)
             assertEquals(setOf("comment"), result.changes.keys)
             assertEquals(state, metadata.get(id))
@@ -109,7 +112,7 @@ class ScrapingTest {
         val config = AppConfig.from(MapApplicationConfig("miusk.paths.dataDir" to music.parent.resolve("data").toString()))
         DatabaseFactory.init(config, *AllLibraryTables).use { db ->
             val meta = MetadataService(db)
-            val service = ScrapingService(meta, ArtworkStore(db, music.parent.resolve("cache").toString()),
+            val service = ScrapingService(meta, ArtworkStore(db, music.parent.resolve("data").toString(), music.parent.resolve("cache").toString()),
                 listOf(FixtureProvider("a"), FixtureProvider("b")), music.parent.resolve("plugins"))
             val actor = UserPrincipal("1", "admin", UserRole.ADMIN, UserRole.ADMIN.permissions, "session")
             val owner = Owner(actor.userId, track, meta.get(track).revision)

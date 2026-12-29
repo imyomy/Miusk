@@ -1,44 +1,44 @@
 import { expect, test } from 'bun:test'
 import type { TrackResponse } from '@miusk/shared'
-import { collectTracks } from './track-row-utils'
+import {
+  clearSelectionExclusions,
+  createFilteredSelection,
+  createManualSelection,
+  isTrackSelected,
+  selectionCount,
+  togglePageSelection,
+  toggleTrackSelection,
+} from './track-selection'
 
-test('library selection loads the entire result, including a partial final page', async () => {
-  const calls: number[][] = []
-  const tracks = await collectTracks(
-    541,
-    async (offset, limit) => {
-      calls.push([offset, limit])
-      const items = Array.from(
-        { length: limit },
-        (_, i) => ({ id: String(offset + i) }) as TrackResponse,
-      )
-      return { items, total: 541, offset, limit }
-    },
-    new AbortController().signal,
-  )
-  expect(calls).toEqual([
-    [0, 500],
-    [500, 41],
-  ])
-  expect(tracks.length).toBe(541)
-  expect(tracks[540].id).toBe('540')
+const track = (id: string) => ({ id, title: id }) as TrackResponse
+
+test('filtered select-all keeps only filters and exclusions instead of track rows', () => {
+  let state = createFilteredSelection('scope', { q: '晚风', libraryId: 'lib' }, 100_000)
+  expect(selectionCount(state)).toBe(100_000)
+  expect(isTrackSelected(state, 'a')).toBe(true)
+  state = toggleTrackSelection(state, track('a'))
+  expect(selectionCount(state)).toBe(99_999)
+  expect(isTrackSelected(state, 'a')).toBe(false)
+  expect(state.kind === 'filtered' && state.excludedIds).toEqual(['a'])
+  state = toggleTrackSelection(state, track('a'))
+  expect(selectionCount(state)).toBe(100_000)
+  expect(state.kind === 'filtered' && state.excludedIds).toEqual([])
 })
 
-test('a changing, incomplete or cancelled result cannot replace the current selection', async () => {
-  const controller = new AbortController()
-  const one = { id: 'one' } as TrackResponse
-  const page = { offset: 0, limit: 2, total: 2, items: [one] }
-  for (const result of [page, { ...page, total: 3 }, { ...page, items: [] }]) {
-    await expect(collectTracks(2, async () => result, controller.signal)).rejects.toThrow()
-  }
-  await expect(
-    collectTracks(
-      2,
-      async () => {
-        controller.abort()
-        return page
-      },
-      controller.signal,
-    ),
-  ).rejects.toThrow()
+test('page toggles preserve manual and exclusion selections across pages', () => {
+  const page = [track('1'), track('2')]
+  let manual = createManualSelection('scope', [track('0')])
+  manual = togglePageSelection(manual, page)!
+  expect(manual.kind === 'manual' && manual.tracks.map((t) => t.id)).toEqual(['0', '1', '2'])
+  manual = togglePageSelection(manual, page)!
+  expect(manual.kind === 'manual' && manual.tracks.map((t) => t.id)).toEqual(['0'])
+
+  let filtered = createFilteredSelection('scope', { genreId: 'g' }, 10)
+  filtered = togglePageSelection(filtered, page)!
+  expect(filtered.kind === 'filtered' && filtered.excludedIds).toEqual(['1', '2'])
+  expect(selectionCount(filtered)).toBe(8)
+  filtered = toggleTrackSelection(filtered, track('1'))!
+  expect(filtered.kind === 'filtered' && filtered.excludedIds).toEqual(['2'])
+  filtered = clearSelectionExclusions(filtered)!
+  expect(selectionCount(filtered)).toBe(10)
 })

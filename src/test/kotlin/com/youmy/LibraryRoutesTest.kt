@@ -450,7 +450,7 @@ class LibraryRoutesTest {
         val cacheDir = music.parent.resolve("cache")
         val cfg = AppConfig.from(MapApplicationConfig("miusk.paths.dataDir" to tempDbDir.toString()))
         DatabaseFactory.init(cfg, *AllLibraryTables).use { db ->
-            val store = ArtworkStore(db, cacheDir.toString())
+            val store = ArtworkStore(db, tempDbDir.toString(), cacheDir.toString())
             runBlocking {
                 assertNull(
                     store.store(
@@ -469,7 +469,7 @@ class LibraryRoutesTest {
                 val storedId = assertNotNull(
                     store.store(data = pngBytes, mimeType = "image/png", sourceType = ArtworkSourceType.SIDECAR),
                 )
-                val artworkFiles = Files.walk(cacheDir.resolve("artworks")).use { stream ->
+                val artworkFiles = Files.walk(tempDbDir.resolve("artworks")).use { stream ->
                     stream.filter { Files.isRegularFile(it) }.toList()
                 }
                 assertTrue(artworkFiles.isNotEmpty())

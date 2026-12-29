@@ -9,7 +9,9 @@ import com.youmy.collection.FavoritesResponse
 import com.youmy.collection.PlaylistDetailResponse
 import com.youmy.collection.PlaylistListResponse
 import com.youmy.collection.ScrobbleRequest
+import com.youmy.library.CreateLibraryRequest
 import com.youmy.library.LibraryListResponse
+import com.youmy.library.LibraryResponse
 import com.youmy.library.ScanJobDetailResponse
 import com.youmy.library.ScanJobResponse
 import com.youmy.library.ScanStatus
@@ -504,6 +506,114 @@ class OpenSubsonicFullClientTest {
                 client.get("/rest/search3?$params&query=Record&albumOffset=500&artistCount=0&songCount=0").bodyAsText(),
             )
             assertEquals(1, lastPage["searchResult3"]!!.jsonObject["album"]!!.jsonArray.size)
+            val artistPage = parseSubsonicJson(
+                client.get("/rest/search3?$params&query=Artist").bodyAsText(),
+            )
+            assertEquals(
+                "Artist",
+                artistPage["searchResult3"]!!.jsonObject["artist"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content,
+            )
+        }
+    }
+
+    @Test
+    fun `non-empty search3 paginates beyond 1000 after library filtering with stable order`() = withTempDataDir { temp ->
+        val musicA = Files.createDirectories(temp.resolve("music-a"))
+        val musicB = Files.createDirectories(temp.resolve("music-b"))
+        for (index in 0 until 1001) {
+            Files.write(
+                musicA.resolve("a$index.wav"),
+                buildTestWav("晚风与星光$index", "Artist A", "Album A", "2020", "Pop"),
+            )
+        }
+        for (index in 0 until 2) {
+            Files.write(
+                musicB.resolve("b$index.wav"),
+                buildTestWav("晚风与星光B$index", "Artist B", "Album B", "2020", "Pop"),
+            )
+        }
+        testMiuskApplication(
+            dataDir = temp.resolve("data"),
+            overrides = mapOf("miusk.paths.musicDir" to musicA.toString()),
+        ) {
+            val client = jsonClient()
+            val (admin, key) = registerWithApiKey(client, "admin", "pagination")
+            val defaultLib = scanDefaultLibrary(client, admin.accessToken)
+            val extraLib = client.post("/api/v1/libraries") {
+                bearerAuth(admin.accessToken)
+                contentType(ContentType.Application.Json)
+                setBody(CreateLibraryRequest(name = "Extra", rootUri = musicB.toString()))
+            }.body<LibraryResponse>().id
+            scanLibrary(client, admin.accessToken, extraLib)
+
+            suspend fun songIds(query: String): List<String> = parseSubsonicJson(
+                client.get("/rest/search3?apiKey=$key&f=json&$query").bodyAsText(),
+            )["searchResult3"]!!.jsonObject["song"]!!.jsonArray
+                .map { it.jsonObject["id"]!!.jsonPrimitive.content }
+
+            val encoded = "query=%E6%99%9A%E9%A3%8E%E4%B8%8E%E6%98%9F%E5%85%89"
+            val first = songIds("$encoded&songCount=10&songOffset=0&artistCount=0&albumCount=0&musicFolderId=$defaultLib")
+            assertEquals(10, first.size)
+            val lastA = songIds("$encoded&songCount=10&songOffset=1000&artistCount=0&albumCount=0&musicFolderId=$defaultLib")
+            assertEquals(1, lastA.size)
+            val lastA2 = songIds("$encoded&songCount=10&songOffset=1000&artistCount=0&albumCount=0&musicFolderId=$defaultLib")
+            assertEquals(lastA, lastA2)
+            assertTrue(lastA.none { it in first })
+
+            val tail = songIds("$encoded&songCount=10&songOffset=1000&artistCount=0&albumCount=0&musicFolderId=$extraLib")
+            assertEquals(0, tail.size)
+            val filteredB = songIds("$encoded&songCount=10&songOffset=0&artistCount=0&albumCount=0&musicFolderId=$extraLib")
+            assertEquals(2, filteredB.size)
+            assertTrue(filteredB.none { it in first })
+
+            val combinedTail = songIds("$encoded&songCount=10&songOffset=1000&artistCount=0&albumCount=0")
+            assertEquals(3, combinedTail.size)
+            assertEquals(combinedTail, songIds("$encoded&songCount=10&songOffset=1000&artistCount=0&albumCount=0"))
+            val allIds = listOf(0, 500, 1000).flatMap { offset ->
+                songIds("$encoded&songCount=500&songOffset=$offset&artistCount=0&albumCount=0")
+            }
+            assertEquals(1003, allIds.size)
+            assertEquals(1003, allIds.distinct().size)
+
+            val artists = parseSubsonicJson(
+                client.get("/rest/search3?apiKey=$key&f=json&query=Artist&musicFolderId=$extraLib").bodyAsText(),
+            )["searchResult3"]!!.jsonObject["artist"]!!.jsonArray
+            assertEquals("Artist B", artists.single().jsonObject["name"]!!.jsonPrimitive.content)
+            assertNotNull(defaultLib)
+        }
+    }
+
+    @Test
+    fun `lyrics offset applies to whole file consistently across search and subsonic`() = withTempDataDir { temp ->
+        val music = Files.createDirectories(temp.resolve("music"))
+        Files.write(music.resolve("offset.wav"), buildTestWav("Offset", "Artist", "Album", "2020", "Pop"))
+        Files.writeString(
+            music.resolve("offset.lrc"),
+            """
+            [00:01.00]小镇边缘
+            [offset:250]
+            [00:02.00]青草地
+            """.trimIndent(),
+        )
+        testMiuskApplication(temp.resolve("data"), mapOf("miusk.paths.musicDir" to music.toString())) {
+            val client = jsonClient()
+            val (admin, key) = registerWithApiKey(client, "admin", "offset")
+            scanDefaultLibrary(client, admin.accessToken)
+
+            val trackId = client.get("/api/v1/tracks") { bearerAuth(admin.accessToken) }
+                .body<TrackPageResponse>().items.single().id
+            val lines = parseSubsonicJson(
+                client.get("/rest/getLyricsBySongId?apiKey=$key&f=json&id=$trackId").bodyAsText(),
+            )["lyricsList"]!!.jsonObject["structuredLyrics"]!!.jsonArray.single()
+                .jsonObject["line"]!!.jsonArray
+            assertEquals(750L, lines[0].jsonObject["start"]!!.jsonPrimitive.long)
+            assertEquals(1750L, lines[1].jsonObject["start"]!!.jsonPrimitive.long)
+
+            val search = client.get("/api/v1/search?q=%E5%B0%8F%E9%95%87%E8%BE%B9%E7%BC%98") {
+                bearerAuth(admin.accessToken)
+            }.bodyAsText()
+            val metadata = Json.parseToJsonElement(search).jsonObject["trackMetadata"]!!.jsonObject.values.single().jsonObject
+            assertEquals(750L, metadata["lyricsMatch"]!!.jsonObject["startTimeMs"]!!.jsonPrimitive.long)
         }
     }
 
@@ -579,10 +689,7 @@ class OpenSubsonicFullClientTest {
         return auth to apiKey
     }
 
-    private suspend fun scanDefaultLibrary(client: HttpClient, token: String): String {
-        val libId = client.get("/api/v1/libraries") {
-            bearerAuth(token)
-        }.body<LibraryListResponse>().libraries.single().id
+    private suspend fun scanLibrary(client: HttpClient, token: String, libId: String) {
         val job = client.post("/api/v1/libraries/$libId/scan") {
             bearerAuth(token)
             contentType(ContentType.Application.Json)
@@ -590,7 +697,7 @@ class OpenSubsonicFullClientTest {
         }.body<ScanJobResponse>()
 
         var current = job
-        val deadline = System.currentTimeMillis() + 15_000L
+        val deadline = System.currentTimeMillis() + 60_000L
         while (System.currentTimeMillis() < deadline &&
             (current.status == ScanStatus.QUEUED || current.status == ScanStatus.RUNNING)
         ) {
@@ -600,6 +707,13 @@ class OpenSubsonicFullClientTest {
             }.body<ScanJobDetailResponse>().job
         }
         assertEquals(ScanStatus.COMPLETED, current.status)
+    }
+
+    private suspend fun scanDefaultLibrary(client: HttpClient, token: String): String {
+        val libId = client.get("/api/v1/libraries") {
+            bearerAuth(token)
+        }.body<LibraryListResponse>().libraries.single().id
+        scanLibrary(client, token, libId)
         return libId
     }
 

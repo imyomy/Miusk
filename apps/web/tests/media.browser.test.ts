@@ -14,6 +14,9 @@ test('shared writeback responses keep conflicts and recovery instructions distin
   expect(formatLibraryError(errors.recovery)).toContain('.miusk-123.bak')
   expect(formatLibraryError(errors.failure)).toContain('写回失败')
   expect(formatLibraryError(errors.readonly)).toContain('可写')
+  expect(formatLibraryError(errors.datePrecision)).toContain('完整日期或年份')
+  expect(formatLibraryError(errors.commentAmbiguous)).toContain('多个无法区分')
+  expect(formatLibraryError(errors.commentProtected)).toContain('已保护')
 })
 
 test.skipIf(!chrome)('entity profiles, album covers, lyric restore, offset preview and media writeback', async () => {

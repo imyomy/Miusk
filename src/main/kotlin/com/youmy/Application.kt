@@ -66,7 +66,7 @@ fun Application.module() {
     val librarySettingsRepository = ExposedLibrarySettingsRepository(databaseManager, appConfig.library)
     val libraryCatalogRepository = ExposedLibraryCatalogRepository(databaseManager)
     val scanJobRepository = ExposedScanJobRepository(databaseManager)
-    val artworkStore = ArtworkStore(databaseManager, appConfig.paths.cacheDir)
+    val artworkStore = ArtworkStore(databaseManager, appConfig.paths.dataDir, appConfig.paths.cacheDir)
     val searchIndex = if (databaseManager.isSqlite) {
         SqliteFts5SearchIndex(databaseManager)
     } else {
@@ -85,7 +85,7 @@ fun Application.module() {
         eventBus = scanEventBus,
     )
     val libraryService = LibraryService(
-        metadata = MetadataService(databaseManager),
+        metadata = MetadataService(databaseManager, libraryCatalogRepository),
         pluginsDir = java.nio.file.Path.of(appConfig.paths.pluginsDir),
         libraryRepository = libraryRepository,
         settingsRepository = librarySettingsRepository,
@@ -101,6 +101,8 @@ fun Application.module() {
         runBlocking {
             scanJobRepository.recoverInterruptedJobs()
             searchIndex.initSchema()
+            runCatching { artworkStore.migrateLegacyCache() }
+                .onFailure { environment.log.warn("Failed to migrate legacy artwork cache", it) }
             libraryRepository.ensureDefaultLocalLibrary(appConfig.paths.musicDir)
             libraryCatalogRepository.refreshDefaultArtistArtwork()
         }

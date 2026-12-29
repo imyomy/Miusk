@@ -42,6 +42,7 @@ internal enum class BatchRule { FILL, OVERWRITE }
 @Serializable
 internal data class BatchRequest(
     val providerId: String, val fields: Map<String, BatchRule>, val filename: Boolean = false,
+    val revision: Long? = null,
 )
 
 @Serializable

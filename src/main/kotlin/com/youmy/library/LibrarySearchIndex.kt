@@ -3,12 +3,17 @@ package com.youmy.library
 import com.youmy.db.DatabaseManager
 import org.jetbrains.exposed.v1.core.LikePattern
 import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.lowerCase
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.sql.Types
 
@@ -19,6 +24,14 @@ interface LibrarySearchIndex {
     suspend fun initSchema()
     suspend fun rebuild()
     suspend fun search(query: String, entityType: SearchEntityType? = null, limit: Int = 50): List<SearchHit>
+    /** Filter by library before applying stable ordering and pagination. */
+    suspend fun searchPage(
+        query: String,
+        entityType: SearchEntityType?,
+        libraryId: String?,
+        limit: Int,
+        offset: Int,
+    ): List<SearchHit> = search(query, entityType, limit + offset).drop(offset)
 }
 
 private val WHITESPACE_REGEX = Regex("\\s+")
@@ -232,48 +245,81 @@ class SqliteFts5SearchIndex(
         }
     }
 
-    override suspend fun search(query: String, entityType: SearchEntityType?, limit: Int): List<SearchHit> {
+    override suspend fun search(query: String, entityType: SearchEntityType?, limit: Int): List<SearchHit> =
+        searchPage(query, entityType, null, limit.coerceIn(1, 1000), 0)
+
+    override suspend fun searchPage(
+        query: String,
+        entityType: SearchEntityType?,
+        libraryId: String?,
+        limit: Int,
+        offset: Int,
+    ): List<SearchHit> {
         val sanitized = sanitizeSearchQuery(query)
         if (sanitized.isEmpty()) return emptyList()
         val safeLimit = limit.coerceIn(1, 1000)
-
+        val safeOffset = offset.coerceAtLeast(0)
         val tokens = sanitized.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return emptyList()
 
         // SQLite FTS5 trigram tokenizer requires at least 3 Unicode code points per term;
         // fall back to escaped LIKE multi-term AND queries when any term is 1-2 code points.
         if (tokens.any { it.codePointCount(0, it.length) < 3 }) {
-            return likeFallbackSearch(db, tokens, entityType, safeLimit)
+            return likeFallbackPage(db, tokens, entityType, libraryId, safeLimit, safeOffset)
         }
 
         val matchQuery = tokens.joinToString(" ") { "\"" + it.replace("\"", "\"\"") + "\"" }
         return db.dbRead {
             val conn = connection.connection as java.sql.Connection
-            val sql = if (entityType != null) {
-                """
-                SELECT entity_type, entity_id, title, subtitle
-                FROM library_search_fts
-                WHERE library_search_fts MATCH ? AND entity_type = ?
-                ORDER BY bm25(library_search_fts)
-                LIMIT ?
-                """.trimIndent()
-            } else {
-                """
-                SELECT entity_type, entity_id, title, subtitle
-                FROM library_search_fts
-                WHERE library_search_fts MATCH ?
-                ORDER BY bm25(library_search_fts)
-                LIMIT ?
-                """.trimIndent()
+            val filters = mutableListOf<String>()
+            val args = mutableListOf<Any>(matchQuery)
+            if (entityType != null) {
+                filters += "entity_type = ?"
+                args += entityType.name
             }
-            conn.prepareStatement(sql).use { stmt ->
-                stmt.setString(1, matchQuery)
-                if (entityType != null) {
-                    stmt.setString(2, entityType.name)
-                    stmt.setObject(3, safeLimit, Types.INTEGER)
-                } else {
-                    stmt.setObject(2, safeLimit, Types.INTEGER)
+            if (libraryId != null) {
+                fun trackIds() = "SELECT t.id FROM tracks t WHERE t.missing_since IS NULL AND t.library_id = ?"
+                fun albumIds() = "SELECT t.album_id FROM tracks t WHERE t.missing_since IS NULL AND t.library_id = ? AND t.album_id IS NOT NULL"
+                fun artistIds() = """
+                    SELECT ta.artist_id FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
+                    WHERE t.missing_since IS NULL AND t.library_id = ?
+                    UNION
+                    SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id IN (${albumIds()})
+                    UNION
+                    SELECT a.primary_artist_id FROM albums a WHERE a.id IN (${albumIds()}) AND a.primary_artist_id IS NOT NULL
+                """.trimIndent()
+                when (entityType) {
+                    SearchEntityType.TRACK -> {
+                        filters += "entity_id IN (${trackIds()})"
+                        args += libraryId
+                    }
+                    SearchEntityType.ALBUM -> {
+                        filters += "entity_id IN (${albumIds()})"
+                        args += libraryId
+                    }
+                    SearchEntityType.ARTIST -> {
+                        filters += "entity_id IN (${artistIds()})"
+                        repeat(3) { args += libraryId }
+                    }
+                    null -> {
+                        filters += "((entity_type = 'TRACK' AND entity_id IN (${trackIds()})) OR " +
+                            "(entity_type = 'ALBUM' AND entity_id IN (${albumIds()})) OR " +
+                            "(entity_type = 'ARTIST' AND entity_id IN (${artistIds()})))"
+                        repeat(1 + 1 + 3) { args += libraryId }
+                    }
                 }
+            }
+            val sql = """
+                SELECT entity_type, entity_id, title, subtitle
+                FROM library_search_fts
+                WHERE library_search_fts MATCH ?${filters.joinToString("") { " AND $it" }}
+                ORDER BY bm25(library_search_fts), entity_type ASC, entity_id ASC
+                LIMIT ? OFFSET ?
+            """.trimIndent()
+            conn.prepareStatement(sql).use { stmt ->
+                args.forEachIndexed { i, arg -> stmt.setObject(i + 1, arg) }
+                stmt.setObject(args.size + 1, safeLimit, Types.INTEGER)
+                stmt.setObject(args.size + 2, safeOffset, Types.INTEGER)
                 stmt.executeQuery().use { rs ->
                     val hits = mutableListOf<SearchHit>()
                     while (rs.next()) {
@@ -301,44 +347,82 @@ class SqlLikeSearchIndex(
     override suspend fun initSchema() = Unit
     override suspend fun rebuild() = Unit
 
-    override suspend fun search(query: String, entityType: SearchEntityType?, limit: Int): List<SearchHit> {
+    override suspend fun search(query: String, entityType: SearchEntityType?, limit: Int): List<SearchHit> =
+        searchPage(query, entityType, null, limit.coerceIn(1, 1000), 0)
+
+    override suspend fun searchPage(
+        query: String,
+        entityType: SearchEntityType?,
+        libraryId: String?,
+        limit: Int,
+        offset: Int,
+    ): List<SearchHit> {
         val sanitized = sanitizeSearchQuery(query)
         if (sanitized.isEmpty()) return emptyList()
         val tokens = sanitized.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return emptyList()
-        return likeFallbackSearch(db, tokens, entityType, limit.coerceIn(1, 1000))
+        return likeFallbackPage(db, tokens, entityType, libraryId, limit.coerceIn(1, 1000), offset.coerceAtLeast(0))
     }
 }
 
-private suspend fun likeFallbackSearch(
+private fun artistInLibrary(libraryId: String): Op<Boolean> {
+    val libraryTrackIds = TracksTable
+        .select(TracksTable.id)
+        .where { (TracksTable.libraryId eq libraryId) and TracksTable.missingSince.isNull() }
+    val libraryAlbumIds = TracksTable
+        .select(TracksTable.albumId)
+        .where {
+            (TracksTable.libraryId eq libraryId) and
+                TracksTable.missingSince.isNull() and
+                TracksTable.albumId.isNotNull()
+        }
+    val artistsViaTracks = TrackArtistsTable
+        .select(TrackArtistsTable.artistId)
+        .where { TrackArtistsTable.trackId inSubQuery libraryTrackIds }
+    val artistsViaAlbumArtists = AlbumArtistsTable
+        .select(AlbumArtistsTable.artistId)
+        .where { AlbumArtistsTable.albumId inSubQuery libraryAlbumIds }
+    val primaryArtistsViaAlbums = AlbumsTable
+        .select(AlbumsTable.primaryArtistId)
+        .where { (AlbumsTable.id inSubQuery libraryAlbumIds) and AlbumsTable.primaryArtistId.isNotNull() }
+    return (ArtistsTable.id inSubQuery artistsViaTracks) or
+        (ArtistsTable.id inSubQuery artistsViaAlbumArtists) or
+        (ArtistsTable.id inSubQuery primaryArtistsViaAlbums)
+}
+
+private fun albumInLibrary(libraryId: String): Op<Boolean> {
+    val albumIds = TracksTable.select(TracksTable.albumId).where {
+        (TracksTable.libraryId eq libraryId) and TracksTable.missingSince.isNull() and TracksTable.albumId.isNotNull()
+    }
+    return AlbumsTable.id inSubQuery albumIds
+}
+
+private suspend fun likeFallbackPage(
     db: DatabaseManager,
     tokens: List<String>,
     entityType: SearchEntityType?,
+    libraryId: String?,
     limit: Int,
+    offset: Int,
 ): List<SearchHit> {
     val patterns = tokens.map { LikePattern("%${escapeLikePattern(it.lowercase())}%", escapeChar = '\\') }
     return db.dbRead {
-        val results = mutableListOf<SearchHit>()
-        if (entityType == null || entityType == SearchEntityType.ARTIST) {
+        fun artistRows(lim: Int, off: Long): List<SearchHit> {
             val predicate = patterns
                 .map { pattern ->
                     (ArtistsTable.name.lowerCase() like pattern) or
                         (ArtistsTable.sortName.lowerCase() like pattern) or (ArtistsTable.aliases.lowerCase() like pattern)
                 }
                 .reduce { acc, op -> acc and op }
-            ArtistsTable.selectAll()
-                .where { predicate }
-                .limit(limit)
-                .forEach { row ->
-                    results += SearchHit(
-                        entityType = SearchEntityType.ARTIST,
-                        entityId = row[ArtistsTable.id],
-                        title = row[ArtistsTable.name],
-                        subtitle = "",
-                    )
-                }
+            val combined = if (libraryId == null) predicate else predicate and artistInLibrary(libraryId)
+            return ArtistsTable.selectAll()
+                .where { combined }
+                .orderBy(ArtistsTable.sortName to SortOrder.ASC, ArtistsTable.name to SortOrder.ASC, ArtistsTable.id to SortOrder.ASC)
+                .limit(lim)
+                .offset(off)
+                .map { SearchHit(SearchEntityType.ARTIST, it[ArtistsTable.id], it[ArtistsTable.name], "") }
         }
-        if ((entityType == null || entityType == SearchEntityType.ALBUM) && results.size < limit) {
+        fun albumRows(lim: Int, off: Long): List<SearchHit> {
             val predicate = patterns
                 .map { pattern ->
                     (AlbumsTable.title.lowerCase() like pattern) or
@@ -346,19 +430,15 @@ private suspend fun likeFallbackSearch(
                         (AlbumsTable.displayArtist.lowerCase() like pattern)
                 }
                 .reduce { acc, op -> acc and op }
-            AlbumsTable.selectAll()
-                .where { predicate }
-                .limit(limit - results.size)
-                .forEach { row ->
-                    results += SearchHit(
-                        entityType = SearchEntityType.ALBUM,
-                        entityId = row[AlbumsTable.id],
-                        title = row[AlbumsTable.title],
-                        subtitle = row[AlbumsTable.displayArtist],
-                    )
-                }
+            val combined = if (libraryId == null) predicate else predicate and albumInLibrary(libraryId)
+            return AlbumsTable.selectAll()
+                .where { combined }
+                .orderBy(AlbumsTable.sortTitle to SortOrder.ASC, AlbumsTable.title to SortOrder.ASC, AlbumsTable.id to SortOrder.ASC)
+                .limit(lim)
+                .offset(off)
+                .map { SearchHit(SearchEntityType.ALBUM, it[AlbumsTable.id], it[AlbumsTable.title], it[AlbumsTable.displayArtist]) }
         }
-        if ((entityType == null || entityType == SearchEntityType.TRACK) && results.size < limit) {
+        fun trackRows(lim: Int, off: Long): List<SearchHit> {
             val termPredicates = patterns
                 .map { pattern ->
                     (TracksTable.title.lowerCase() like pattern) or
@@ -367,19 +447,35 @@ private suspend fun likeFallbackSearch(
                         (TracksTable.displayAlbumArtist.lowerCase() like pattern)
                 }
                 .reduce { acc, op -> acc and op }
-            val predicate: Op<Boolean> = TracksTable.missingSince.isNull() and termPredicates
-            TracksTable.selectAll()
+            var predicate: Op<Boolean> = TracksTable.missingSince.isNull() and termPredicates
+            if (libraryId != null) predicate = predicate and (TracksTable.libraryId eq libraryId)
+            return TracksTable.selectAll()
                 .where { predicate }
-                .limit(limit - results.size)
-                .forEach { row ->
-                    results += SearchHit(
-                        entityType = SearchEntityType.TRACK,
-                        entityId = row[TracksTable.id],
-                        title = row[TracksTable.title],
-                        subtitle = row[TracksTable.displayArtist],
-                    )
-                }
+                .orderBy(TracksTable.sortTitle to SortOrder.ASC, TracksTable.title to SortOrder.ASC, TracksTable.id to SortOrder.ASC)
+                .limit(lim)
+                .offset(off)
+                .map { SearchHit(SearchEntityType.TRACK, it[TracksTable.id], it[TracksTable.title], it[TracksTable.displayArtist]) }
         }
-        results
+        when (entityType) {
+            SearchEntityType.ARTIST -> artistRows(limit, offset.toLong())
+            SearchEntityType.ALBUM -> albumRows(limit, offset.toLong())
+            SearchEntityType.TRACK -> trackRows(limit, offset.toLong())
+            null -> {
+                val results = mutableListOf<SearchHit>()
+                var remaining = limit
+                if (remaining > 0) {
+                    val rows = artistRows(remaining, 0)
+                    results += rows
+                    remaining -= rows.size
+                }
+                if (remaining > 0) {
+                    val rows = albumRows(remaining, 0)
+                    results += rows
+                    remaining -= rows.size
+                }
+                if (remaining > 0) results += trackRows(remaining, 0)
+                results
+            }
+        }
     }
 }

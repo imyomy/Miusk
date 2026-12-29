@@ -5,6 +5,7 @@ import com.youmy.library.metadata.*
 import com.youmy.tagger.MiuskTagger
 import io.ktor.client.call.body
 import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import java.nio.file.Files
 import kotlin.test.*
@@ -81,4 +82,130 @@ class TagWritebackTest {
         assertEquals("external", Files.readString(file))
         assertEquals(1L, Files.list(music).use { it.count() })
     }
+    private fun id3Frame(version: Int, id: String, payload: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(id.toByteArray(Charsets.US_ASCII))
+        if (version == 4) {
+            var size = payload.size
+            out.write((size ushr 21) and 0x7f)
+            out.write((size ushr 14) and 0x7f)
+            out.write((size ushr 7) and 0x7f)
+            out.write(size and 0x7f)
+        } else {
+            out.write(java.nio.ByteBuffer.allocate(4).putInt(payload.size).array())
+        }
+        out.write(byteArrayOf(0, 0))
+        out.write(payload)
+        return out.toByteArray()
+    }
+
+    private fun id3Tag(version: Int, frames: List<ByteArray>): ByteArray {
+        val body = frames.reduceOrNull(ByteArray::plus) ?: ByteArray(0)
+        val out = java.io.ByteArrayOutputStream()
+        out.write("ID3".toByteArray(Charsets.US_ASCII))
+        out.write(version)
+        out.write(0)
+        out.write(0)
+        var size = body.size
+        out.write((size ushr 21) and 0x7f)
+        out.write((size ushr 14) and 0x7f)
+        out.write((size ushr 7) and 0x7f)
+        out.write(size and 0x7f)
+        out.write(body)
+        return out.toByteArray()
+    }
+
+    private fun commPayload(language: String, description: String, text: String): ByteArray =
+        byteArrayOf(0) + language.toByteArray(Charsets.ISO_8859_1) +
+            description.toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0) + text.toByteArray(Charsets.US_ASCII)
+
+    private fun titlePayload(text: String): ByteArray =
+        byteArrayOf(3) + text.toByteArray(Charsets.UTF_8)
+
+    @Test fun writebackRejectsMultipleCommFramesInPreviewAndWrite() = withLibrary {
+        val file = music.resolve("one.wav")
+        val original = buildTestWav(
+            "First song", "Artist One", "Album One", "2020", "Pop",
+            id3Tag(4, listOf(
+                id3Frame(4, "COMM", commPayload("eng", "", "Old")),
+                id3Frame(4, "COMM", commPayload("eng", "Extra", "Keep")),
+            )),
+        )
+        Files.write(file, original)
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val path = "tracks/${track.id}"
+        val edit = client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":0,"changes":{"comment":"New"}}""")
+        }
+        assertEquals(HttpStatusCode.OK, edit.status)
+        val media = get<TrackMedia>("$path/media")
+        assertEquals("TAG_COMMENT_AMBIGUOUS", media.writebackError?.code)
+        val response = write(path, media)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("TAG_COMMENT_AMBIGUOUS"))
+        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquals(1L, Files.list(music).use { it.count() })
+    }
+
+    @Test fun writebackProtectsSingleDescribedCommFrame() = withLibrary {
+        val file = music.resolve("one.wav")
+        val original = buildTestWav(
+            "First song", "Artist One", "Album One", "2020", "Pop",
+            id3Tag(4, listOf(id3Frame(4, "COMM", commPayload("eng", "Extra", "Keep")))),
+        )
+        Files.write(file, original)
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val path = "tracks/${track.id}"
+        client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":0,"changes":{"comment":"New"}}""")
+        }
+        val media = get<TrackMedia>("$path/media")
+        assertEquals("TAG_COMMENT_PROTECTED", media.writebackError?.code)
+        val response = write(path, media)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertContentEquals(original, Files.readAllBytes(file))
+    }
+
+    @Test fun writebackPreviewRejectsId3v23YearMonthWithoutInventingDay() = withLibrary {
+        val file = music.resolve("one.wav")
+        val original = buildTestWav(
+            "First song", "Artist One", "Album One", "2020", "Pop",
+            id3Tag(3, listOf(id3Frame(3, "TIT2", titlePayload("First song")))),
+        )
+        Files.write(file, original)
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single()
+        val path = "tracks/${track.id}"
+        val first = client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":0,"changes":{"releaseDate":"2005-06"}}""")
+        }
+        assertEquals(HttpStatusCode.OK, first.status)
+        val media = get<TrackMedia>("$path/media")
+        assertEquals("TAG_DATE_PRECISION", media.writebackError?.code)
+        val response = write(path, media)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(response.bodyAsText().contains("TAG_DATE_PRECISION"))
+        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquals(1L, Files.list(music).use { it.count() })
+
+        val second = client.patch("/api/v1/$path/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":${media.revision},"changes":{"releaseDate":"2005-06-12"}}""")
+        }
+        assertEquals(HttpStatusCode.OK, second.status)
+        val normal = get<TrackMedia>("$path/media")
+        assertNull(normal.writebackError)
+        assertEquals(HttpStatusCode.OK, write(path, normal).status)
+        assertEquals("2005-06-12", MiuskTagger.read(file).tags.releaseDate)
+    }
+
 }

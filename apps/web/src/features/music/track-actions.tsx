@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useRouteContext } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
-import type { TrackResponse } from '@miusk/shared'
+import type { TrackResponse, TrackSelectionFilters } from '@miusk/shared'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import ShuffleIcon from '~icons/material-symbols/shuffle-rounded'
 import SelectIcon from '~icons/material-symbols/checklist-rounded'
@@ -10,13 +10,53 @@ import { ButtonGroup } from '@/components/ui/button-group'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePlayer } from '@/features/player/player-context'
 import { shuffleTracks } from './track-row-utils'
+import {
+  clearSelectionExclusions,
+  createFilteredSelection,
+  createManualSelection,
+  isTrackSelected,
+  selectionCount,
+  togglePageSelection,
+  toggleTrackSelection,
+  type TrackSelectionState,
+} from './track-selection'
+
+export type { TrackSelectionState }
 
 export function useTrackSelection(scope: string) {
-  const [state, setState] = useState<{ scope: string; tracks: TrackResponse[] } | null>(null)
-  if (state && state.scope !== scope) setState(null)
+  const [stored, setStored] = useState<TrackSelectionState | null>(null)
+  if (stored && stored.scope !== scope) setStored(null)
+  const state = stored?.scope === scope ? stored : null
+  const update = (next: TrackSelectionState | null) => setStored(next)
+  const current = (): TrackSelectionState | null =>
+    stored?.scope === scope ? stored : null
+  const select = (tracks: TrackResponse[] | null) =>
+    update(tracks ? createManualSelection(scope, tracks) : null)
+  const selectFiltered = (filters: TrackSelectionFilters, total: number) =>
+    update(createFilteredSelection(scope, filters, total))
+  const clear = () => update(null)
+  const toggle = (track: TrackResponse) =>
+    update(toggleTrackSelection(current(), track))
+  const togglePage = (pageTracks: TrackResponse[]) =>
+    update(togglePageSelection(current(), pageTracks))
+  const selectAllFiltered = () =>
+    update(clearSelectionExclusions(current()))
+
   return {
-    tracks: state?.tracks ?? null,
-    select: (tracks: TrackResponse[] | null) => setState(tracks ? { scope, tracks } : null),
+    active: state !== null,
+    kind: state?.kind ?? null,
+    tracks: state?.kind === 'manual' ? state.tracks : null,
+    filters: state?.kind === 'filtered' ? state.filters : undefined,
+    excludedIds: state?.kind === 'filtered' ? state.excludedIds : [],
+    total: state?.kind === 'filtered' ? state.total : undefined,
+    count: selectionCount(state),
+    select,
+    selectFiltered,
+    selectAllFiltered,
+    toggle,
+    togglePage,
+    isSelected: (id: string) => isTrackSelected(state, id),
+    clear,
   }
 }
 
@@ -25,7 +65,7 @@ export type TrackSelection = ReturnType<typeof useTrackSelection>
 export function SelectTracksButton({ selection }: { selection: TrackSelection }) {
   const { user } = useRouteContext({ from: '/_authenticated' })
   if (!hasPermission(user, 'METADATA_EDIT')) return null
-  const active = !!selection.tracks
+  const active = selection.active
   const label = active ? '取消多选' : '多选曲目'
   return (
     <Tooltip>

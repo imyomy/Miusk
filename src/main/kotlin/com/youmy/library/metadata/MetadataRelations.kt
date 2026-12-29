@@ -58,10 +58,17 @@ internal fun NormalizedTrackInput.withRelations(values: JsonObject, previous: Re
     )
 }
 
+internal data class RelationUpdate(
+    val oldAlbumId: String?,
+    val newAlbumId: String?,
+    val artistIds: Set<String>,
+)
+
 internal fun JdbcTransaction.updateRelations(
-    row: ResultRow, before: JsonObject, values: JsonObject, targetId: String?, fts: Boolean,
-) {
+    row: ResultRow, before: JsonObject, values: JsonObject, targetId: String?,
+): RelationUpdate {
     val track = row[TracksTable.id]
+    val oldAlbumId = row[TracksTable.albumId]
     val now = System.currentTimeMillis()
     val artists = values.names("artists")
     val albumArtists = values.names("albumArtists")
@@ -135,8 +142,5 @@ internal fun JdbcTransaction.updateRelations(
             it[displayAlbumArtist] = albumDisplay
         }
     }
-    if (fts) {
-        syncSearchIndex(SearchEntityType.ARTIST, cache.values)
-        syncSearchIndex(SearchEntityType.ALBUM, listOfNotNull(album))
-    }
+    return RelationUpdate(oldAlbumId, album, cache.values.toSet())
 }

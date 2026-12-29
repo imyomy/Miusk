@@ -42,7 +42,12 @@ internal fun mergeScannedMetadata(
     }
 }
 
-class MetadataService(internal val db: DatabaseManager) {
+class MetadataService(
+    internal val db: DatabaseManager,
+    internal val catalogRepository: LibraryCatalogRepository = ExposedLibraryCatalogRepository(db),
+) {
+    internal val trackSelections = TrackSelectionStore()
+
     suspend fun policy() = db.dbRead { readPolicy() }
 
     suspend fun setPolicy(policy: ScrapingPolicy, actor: UserPrincipal) = db.dbWrite {
@@ -77,20 +82,23 @@ class MetadataService(internal val db: DatabaseManager) {
 
     internal suspend fun updateBatch(patches: Map<String, MetadataPatch>, actor: UserPrincipal) = db.dbWrite {
         if (patches.size !in 1..500) invalid("Invalid selection")
-        var regroup = false
+        val albums = mutableSetOf<String>()
+        val artists = mutableSetOf<String>()
+        val genres = mutableSetOf<String>()
         val results = patches.mapValues { (id, patch) ->
             val row = load(id)
             val state = snapshot(row)
             if (patch.revision != state.revision) throw ConflictException("Metadata changed", "METADATA_VERSION_CONFLICT")
             val fields = patch.fields()
             if (patch.targetAlbumId != null && "albumTitle" !in patch.changes) invalid("Album title required")
-            val response = persist(row, state, patch)
-            if (patch.targetAlbumId != null || fields.any { it in relationFields && it != "artworkId" &&
-                    state.values[it] != response.values[it] }) regroup = true
+            val outcome = persist(row, state, patch)
+            albums += outcome.albumIds
+            artists += outcome.artistIds
+            genres += outcome.genreIds
             audit(actor, "METADATA_UPDATED", "$id fields=" + fields.joinToString())
-            response
+            outcome.metadata
         }
-        if (regroup) refreshCatalogAggregates(this@MetadataService.db.isSqlite)
+        refreshAffectedCatalog(this@MetadataService.db.isSqlite, albums, artists, genres)
         results
     }
 
@@ -101,7 +109,9 @@ class MetadataService(internal val db: DatabaseManager) {
         val policy = readPolicy()
         val allowed = candidates.filter { (field, value) -> field !in relationFields && !value.emptyValue() && policy.allows(field, state) }
         if (allowed.isEmpty()) return@dbWrite state
-        persist(row, state, MetadataPatch(state.revision, JsonObject(allowed)), policy)
+        val outcome = persist(row, state, MetadataPatch(state.revision, JsonObject(allowed)), policy)
+        refreshAffectedCatalog(this@MetadataService.db.isSqlite, outcome.albumIds, outcome.artistIds, outcome.genreIds)
+        outcome.metadata
     }
 
     // An explicit user confirmation has the same lock and restore semantics as a manual edit.
@@ -137,8 +147,8 @@ class MetadataService(internal val db: DatabaseManager) {
         }
         val row = load(id)
         if (patch.isNotEmpty()) {
-            persist(row, snapshot(row), MetadataPatch(revision, patch))
-            if (patch.keys.any { it in relationFields && it != "artworkId" }) refreshCatalogAggregates(sqlite)
+            val outcome = persist(row, snapshot(row), MetadataPatch(revision, patch))
+            refreshAffectedCatalog(sqlite, outcome.albumIds, outcome.artistIds, outcome.genreIds)
         } else {
             val status = row.writebackState().status
             TracksTable.update({ TracksTable.id eq id }) { it[writebackStatus] = status.name }
@@ -147,9 +157,35 @@ class MetadataService(internal val db: DatabaseManager) {
         return snapshot(load(id))
     }
 
+    private data class PersistOutcome(
+        val metadata: TrackMetadata,
+        val albumIds: Set<String>,
+        val artistIds: Set<String>,
+        val genreIds: Set<String>,
+    )
+
+    private fun JdbcTransaction.trackArtistIds(trackId: String): Set<String> =
+        TrackArtistsTable.select(TrackArtistsTable.artistId)
+            .withDistinct()
+            .where { TrackArtistsTable.trackId eq trackId }
+            .mapTo(mutableSetOf()) { it[TrackArtistsTable.artistId] }
+
+    private fun JdbcTransaction.albumArtistIds(albumId: String?): Set<String> {
+        if (albumId == null) return emptySet()
+        val artists = AlbumArtistsTable.select(AlbumArtistsTable.artistId)
+            .where { AlbumArtistsTable.albumId eq albumId }
+            .mapTo(mutableSetOf()) { it[AlbumArtistsTable.artistId] }
+        AlbumsTable.select(AlbumsTable.primaryArtistId)
+            .where { AlbumsTable.id eq albumId }
+            .singleOrNull()
+            ?.get(AlbumsTable.primaryArtistId)
+            ?.let { artists += it }
+        return artists
+    }
+
     private fun JdbcTransaction.persist(
         row: ResultRow, state: TrackMetadata, patch: MetadataPatch, policy: ScrapingPolicy? = null,
-    ): TrackMetadata {
+    ): PersistOutcome {
         val id = row[TracksTable.id]
         val (values, next) = state.edit(patch, MetadataState(row), policy)
         if (values["artworkId"] != state.values["artworkId"]) {
@@ -157,9 +193,13 @@ class MetadataService(internal val db: DatabaseManager) {
                 if (ArtworksTable.selectAll().where { ArtworksTable.id eq cover }.firstOrNull() == null) invalid("Unknown artwork")
             }
         }
-        if (patch.targetAlbumId != null || relationFields.any { it != "artworkId" && values[it] != state.values[it] }) {
-            updateRelations(row, state.values, values, patch.targetAlbumId, this@MetadataService.db.isSqlite)
-        }
+        val relationChanged = patch.targetAlbumId != null ||
+            relationFields.any { it != "artworkId" && values[it] != state.values[it] }
+        val oldAlbumId = row[TracksTable.albumId]
+        val oldArtistIds = if (relationChanged) trackArtistIds(id) + albumArtistIds(oldAlbumId) else emptySet()
+        val relationUpdate = if (relationChanged) {
+            updateRelations(row, state.values, values, patch.targetAlbumId)
+        } else null
         TracksTable.update({ TracksTable.id eq id }) {
             values.writeTo(it)
             next.save(it, row.writebackState(next).status)
@@ -170,16 +210,33 @@ class MetadataService(internal val db: DatabaseManager) {
             if (recording.isNullOrBlank()) removeRecordingLinks(listOf(id))
             else upsertExternalLink(ExternalEntityType.TRACK, id, "musicbrainz", recording, System.currentTimeMillis())
         }
-        val album = row[TracksTable.albumId]
-        if (state.values["genres"] != values["genres"]) replaceGenres(id, album, values.genres())
-        if (album != null && listOf("discNumber", "discTotal", "trackNumber", "artworkId").any { state.values[it] != values[it] }) {
-            refreshAlbumOrder(album)
+        val genresChanged = state.values["genres"] != values["genres"]
+        val genreIds = if (genresChanged) replaceGenres(id, values.genres()) else emptySet()
+        val newAlbumId = relationUpdate?.newAlbumId ?: oldAlbumId
+        val albumIds = mutableSetOf<String>()
+        val artistIds = mutableSetOf<String>()
+        if (relationUpdate != null || genresChanged) {
+            albumIds += listOfNotNull(oldAlbumId, newAlbumId)
         }
-        if (listOf("artworkId", "year", "discNumber", "trackNumber", "sortTitle").any { state.values[it] != values[it] }) {
-            refreshArtistArtworkForTracks(listOf(id))
+        if (relationUpdate != null) {
+            artistIds += oldArtistIds
+            artistIds += relationUpdate.artistIds
+            artistIds += trackArtistIds(id)
+            artistIds += albumArtistIds(oldAlbumId)
+            artistIds += albumArtistIds(newAlbumId)
+        }
+        if (newAlbumId != null && listOf("discNumber", "discTotal", "trackNumber", "artworkId")
+                .any { state.values[it] != values[it] }
+        ) {
+            albumIds += listOfNotNull(oldAlbumId, newAlbumId)
+        }
+        if (listOf("artworkId", "year", "discNumber", "trackNumber", "sortTitle")
+                .any { state.values[it] != values[it] }
+        ) {
+            artistIds += trackArtistIds(id)
         }
         if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
-        return snapshot(load(id))
+        return PersistOutcome(snapshot(load(id)), albumIds, artistIds, genreIds)
     }
 
     internal fun audit(actor: UserPrincipal, event: String, detail: String) {

@@ -7,19 +7,27 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.slf4j.LoggerFactory
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.UUID
 
 class ArtworkStore(
     private val db: DatabaseManager,
+    dataDir: String,
     cacheDir: String,
 ) {
-    private val rootDir: Path = Path.of(cacheDir).resolve("artworks").toAbsolutePath().normalize()
+    /** Kept for direct embedders; production passes separate data and cache directories. */
+    constructor(db: DatabaseManager, cacheDir: String) : this(db, cacheDir, cacheDir)
+
+    private val rootDir: Path = Path.of(dataDir).resolve("artworks").toAbsolutePath().normalize()
+    private val legacyRootDir: Path = Path.of(cacheDir).resolve("artworks").toAbsolutePath().normalize()
 
     /**
      * Persists a safe raster artwork image using content-addressed SHA-256 deduplication.
@@ -89,15 +97,42 @@ class ArtworkStore(
 
     fun resolvePath(storagePath: String): Path {
         val resolved = rootDir.resolve(storagePath).normalize()
-        require(resolved.startsWith(rootDir)) { "Artwork storage path escapes cache root" }
+        require(resolved.startsWith(rootDir)) { "Artwork storage path escapes artwork root" }
         return resolved
     }
 
     fun resolveExistingFile(storagePath: String): Path? {
-        val candidate = runCatching { resolvePath(storagePath) }.getOrNull() ?: return null
-        if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) return null
+        resolveExistingIn(rootDir, storagePath)?.let { return it }
+        val legacy = resolveExistingIn(legacyRootDir, storagePath) ?: return null
+        val expected = storagePath.substringAfterLast('/').substringBefore('.')
+        if (!expected.matches(Regex("[0-9a-f]{64}"))) return null
+        return legacy.takeIf { runCatching { sha256Hex(it) == expected }.getOrDefault(false) }
+    }
+
+    /**
+     * Copy referenced artwork originals from the legacy cache into the persistent data directory.
+     * Copied files are verified against the database hash before an atomic move. Old cache files
+     * are never deleted, already migrated files only need a size check, and failures retry later.
+     */
+    suspend fun migrateLegacyCache(): Int = withContext(Dispatchers.IO) {
+        if (rootDir == legacyRootDir) return@withContext 0
+        val rows = db.dbRead {
+            ArtworksTable.selectAll().map {
+                Triple(it[ArtworksTable.storagePath], it[ArtworksTable.contentHash], it[ArtworksTable.fileSize])
+            }
+        }
+        var migrated = 0
+        for ((storagePath, contentHash, fileSize) in rows) {
+            if (migrateOne(storagePath, contentHash, fileSize)) migrated++
+        }
+        migrated
+    }
+
+    private fun resolveExistingIn(root: Path, storagePath: String): Path? {
+        val candidate = runCatching { root.resolve(storagePath).normalize() }.getOrNull() ?: return null
+        if (!candidate.startsWith(root) || !Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) return null
         return try {
-            val realRoot = rootDir.toRealPath()
+            val realRoot = root.toRealPath()
             val realFile = candidate.toRealPath()
             if (realFile.startsWith(realRoot)) realFile else null
         } catch (_: IOException) {
@@ -105,18 +140,88 @@ class ArtworkStore(
         }
     }
 
+    private fun hasExpectedSize(root: Path, storagePath: String, expectedSize: Long): Boolean {
+        val file = resolveExistingIn(root, storagePath) ?: return false
+        return runCatching { Files.size(file) == expectedSize }.getOrDefault(false)
+    }
+
+    private fun prepareSafeParent(relativePath: String): Path {
+        val target = resolvePath(relativePath)
+        val parent = target.parent ?: throw IOException("Missing artwork parent")
+        Files.createDirectories(rootDir)
+        val realRoot = rootDir.toRealPath()
+        val relativeParent = rootDir.relativize(parent)
+        var current = rootDir
+        for (part in relativeParent) {
+            current = current.resolve(part)
+            Files.createDirectories(current)
+            if (Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+                throw IOException("Unsafe artwork directory component")
+            }
+        }
+        val realParent = parent.toRealPath()
+        if (!realParent.startsWith(realRoot)) throw IOException("Artwork path escapes storage root")
+        return parent
+    }
+
+    private fun migrateOne(storagePath: String, expectedHash: String, expectedSize: Long): Boolean {
+        if (hasExpectedSize(rootDir, storagePath, expectedSize)) return false
+        val source = resolveExistingIn(legacyRootDir, storagePath) ?: return false
+        val destination = runCatching { resolvePath(storagePath) }.getOrNull() ?: return false
+        if (source == destination) return false
+        return try {
+            if (Files.size(source) != expectedSize || sha256Hex(source) != expectedHash) {
+                logger.warn("Skipping legacy artwork with mismatched digest: {}", storagePath)
+                return false
+            }
+            val parent = prepareSafeParent(storagePath)
+            if (Files.isSymbolicLink(destination)) throw IOException("Artwork destination is a symlink")
+            val temp = Files.createTempFile(parent, ".tmp-", ".art")
+            try {
+                Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING)
+                FileChannel.open(temp, StandardOpenOption.WRITE).use { it.force(true) }
+                if (Files.size(temp) != expectedSize || sha256Hex(temp) != expectedHash) {
+                    throw IOException("Migrated artwork verification failed")
+                }
+                try {
+                    Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: Exception) {
+                    Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING)
+                }
+                if (!isValidFile(rootDir, storagePath, expectedHash, expectedSize)) {
+                    throw IOException("Migrated artwork destination verification failed")
+                }
+            } finally {
+                runCatching { Files.deleteIfExists(temp) }
+            }
+            true
+        } catch (e: Exception) {
+            logger.warn("Failed to migrate legacy artwork {}; old cache is kept for retry", storagePath, e)
+            false
+        }
+    }
+
     private suspend fun ensureFileOnDisk(storagePath: String, data: ByteArray) {
-        if (resolveExistingFile(storagePath) != null) return
+        val hash = sha256Hex(data)
+        if (isValidFile(rootDir, storagePath, hash, data.size.toLong())) return
+        if (rootDir != legacyRootDir) migrateOne(storagePath, hash, data.size.toLong())
+        if (isValidFile(rootDir, storagePath, hash, data.size.toLong())) return
         val ext = storagePath.substringAfterLast('.', "bin")
         writeFileAtomically(storagePath, data, ext)
+    }
+
+    private fun isValidFile(root: Path, storagePath: String, expectedHash: String, expectedSize: Long): Boolean {
+        val file = resolveExistingIn(root, storagePath) ?: return false
+        return runCatching {
+            Files.size(file) == expectedSize && sha256Hex(file) == expectedHash
+        }.getOrDefault(false)
     }
 
     private suspend fun writeFileAtomically(relativePath: String, data: ByteArray, ext: String) {
         withContext(Dispatchers.IO) {
             val targetPath = resolvePath(relativePath)
-            if (Files.isRegularFile(targetPath, LinkOption.NOFOLLOW_LINKS)) return@withContext
-            val parent = targetPath.parent ?: return@withContext
-            Files.createDirectories(parent)
+            val parent = prepareSafeParent(relativePath)
+            if (Files.isSymbolicLink(targetPath)) throw IOException("Artwork destination is a symlink")
             val tempFile = parent.resolve(".tmp-${UUID.randomUUID()}.$ext")
             try {
                 Files.write(tempFile, data)
@@ -128,9 +233,7 @@ class ArtworkStore(
                         StandardCopyOption.ATOMIC_MOVE,
                     )
                 } catch (_: Exception) {
-                    if (!Files.isRegularFile(targetPath, LinkOption.NOFOLLOW_LINKS)) {
-                        Files.move(tempFile, targetPath, StandardCopyOption.REPLACE_EXISTING)
-                    }
+                    Files.move(tempFile, targetPath, StandardCopyOption.REPLACE_EXISTING)
                 }
             } finally {
                 runCatching { Files.deleteIfExists(tempFile) }
@@ -148,8 +251,22 @@ class ArtworkStore(
         else -> "bin"
     }
 
-    private fun sha256Hex(data: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(data)
+    private fun sha256Hex(data: ByteArray): String = digestHex(MessageDigest.getInstance("SHA-256").digest(data))
+
+    private fun sha256Hex(file: Path): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS).use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digestHex(digest.digest())
+    }
+
+    private fun digestHex(digest: ByteArray): String {
         val sb = StringBuilder(digest.size * 2)
         for (b in digest) {
             sb.append(Character.forDigit((b.toInt() shr 4) and 0xF, 16))
@@ -159,6 +276,7 @@ class ArtworkStore(
     }
 
     companion object {
+        private val logger = LoggerFactory.getLogger(ArtworkStore::class.java)
         const val MAX_ARTWORK_BYTES: Int = 16 * 1024 * 1024
 
         val SAFE_ARTWORK_MIMES: Set<String> = setOf(
