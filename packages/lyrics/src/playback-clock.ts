@@ -17,6 +17,17 @@ export type WordAnimationLike = Pick<
   'currentTime' | 'playbackRate' | 'playState' | 'play' | 'pause'
 >
 
+// Must match the gradient fade length in style.css.
+export const WORD_REVEAL_FEATHER = '0.25em'
+
+export function wordRevealKeyframes(): Keyframe[] {
+  return [
+    { backgroundSize: '0% 100%' },
+    // Overrun by one feather so the fade is clipped away at completion.
+    { backgroundSize: `calc(100% + ${WORD_REVEAL_FEATHER}) 100%` },
+  ]
+}
+
 export interface WordAnimationItem {
   animation: WordAnimationLike
   endOffset: number

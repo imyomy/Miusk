@@ -1,6 +1,11 @@
 import { memo, useLayoutEffect, useRef } from 'react'
 import type { DisplayLine } from './lyrics-timeline'
-import { syncWordAnimations, type ClockSnapshot, type WordAnimationItem } from './playback-clock'
+import {
+  syncWordAnimations,
+  wordRevealKeyframes,
+  type ClockSnapshot,
+  type WordAnimationItem,
+} from './playback-clock'
 
 interface TimedProps {
   line: DisplayLine
@@ -69,14 +74,11 @@ function TimedWords({
         const delay = word.timeMs - line.timeMs
         const duration = Math.max(1, word.endTimeMs - word.timeMs)
         return {
-          animation: elements[i].animate(
-            [{ backgroundSize: '0% 100%' }, { backgroundSize: '100% 100%' }],
-            {
-              delay,
-              duration,
-              fill: 'both',
-            },
-          ),
+          animation: elements[i].animate(wordRevealKeyframes(), {
+            delay,
+            duration,
+            fill: 'both',
+          }),
           endOffset: delay + duration,
         }
       })

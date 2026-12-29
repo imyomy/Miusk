@@ -81,7 +81,13 @@
 }
 
 .miusk-lc-word {
-  background: linear-gradient(currentColor, currentColor) no-repeat left center;
+  background-image: linear-gradient(
+    to right,
+    currentColor calc(100% - 0.25em),
+    transparent 100%
+  );
+  background-repeat: no-repeat;
+  background-position: left center;
   background-color: color-mix(
     in srgb,
     currentColor calc(var(--miusk-lc-inactive-opacity, 0.4) * 100%),
@@ -104,5 +110,10 @@
 }
 
 .miusk-lc-text:dir(rtl) .miusk-lc-word {
+  background-image: linear-gradient(
+    to left,
+    currentColor calc(100% - 0.25em),
+    transparent 100%
+  );
   background-position: right center;
 }
