@@ -119,7 +119,10 @@ internal fun JdbcTransaction.syncSearchIndex(type: SearchEntityType, ids: Collec
             DELETE FROM library_search_docs
             WHERE entity_type = '${type.name}'
                 AND entity_id IN ($placeholders)
-                AND entity_id NOT IN ($idSource)
+                AND NOT EXISTS (
+                    SELECT 1 FROM ($idSource) src
+                    WHERE src.id = library_search_docs.entity_id
+                )
             """.trimIndent(),
             "INSERT OR IGNORE INTO library_search_docs(entity_type, entity_id) SELECT '${type.name}', id FROM ($idSource) WHERE id IN ($placeholders)",
             """

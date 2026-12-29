@@ -99,6 +99,7 @@ class MetadataService(
             outcome.metadata
         }
         refreshAffectedCatalog(this@MetadataService.db.isSqlite, albums, artists, genres)
+        if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, patches.keys)
         results
     }
 
@@ -111,6 +112,7 @@ class MetadataService(
         if (allowed.isEmpty()) return@dbWrite state
         val outcome = persist(row, state, MetadataPatch(state.revision, JsonObject(allowed)), policy)
         refreshAffectedCatalog(this@MetadataService.db.isSqlite, outcome.albumIds, outcome.artistIds, outcome.genreIds)
+        if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
         outcome.metadata
     }
 
@@ -149,6 +151,7 @@ class MetadataService(
         if (patch.isNotEmpty()) {
             val outcome = persist(row, snapshot(row), MetadataPatch(revision, patch))
             refreshAffectedCatalog(sqlite, outcome.albumIds, outcome.artistIds, outcome.genreIds)
+            if (sqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
         } else {
             val status = row.writebackState().status
             TracksTable.update({ TracksTable.id eq id }) { it[writebackStatus] = status.name }
@@ -196,7 +199,8 @@ class MetadataService(
         val relationChanged = patch.targetAlbumId != null ||
             relationFields.any { it != "artworkId" && values[it] != state.values[it] }
         val oldAlbumId = row[TracksTable.albumId]
-        val oldArtistIds = if (relationChanged) trackArtistIds(id) + albumArtistIds(oldAlbumId) else emptySet()
+        val oldTrackArtistIds = if (relationChanged) trackArtistIds(id) else emptySet()
+        val oldAlbumArtistIds = if (relationChanged) albumArtistIds(oldAlbumId) else emptySet()
         val relationUpdate = if (relationChanged) {
             updateRelations(row, state.values, values, patch.targetAlbumId)
         } else null
@@ -219,11 +223,11 @@ class MetadataService(
             albumIds += listOfNotNull(oldAlbumId, newAlbumId)
         }
         if (relationUpdate != null) {
-            artistIds += oldArtistIds
+            artistIds += oldTrackArtistIds
+            artistIds += oldAlbumArtistIds
             artistIds += relationUpdate.artistIds
             artistIds += trackArtistIds(id)
-            artistIds += albumArtistIds(oldAlbumId)
-            artistIds += albumArtistIds(newAlbumId)
+            if (newAlbumId != oldAlbumId) artistIds += albumArtistIds(newAlbumId)
         }
         if (newAlbumId != null && listOf("discNumber", "discTotal", "trackNumber", "artworkId")
                 .any { state.values[it] != values[it] }
@@ -235,7 +239,6 @@ class MetadataService(
         ) {
             artistIds += trackArtistIds(id)
         }
-        if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
         return PersistOutcome(snapshot(load(id)), albumIds, artistIds, genreIds)
     }
 

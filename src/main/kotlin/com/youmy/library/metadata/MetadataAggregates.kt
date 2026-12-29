@@ -73,24 +73,18 @@ internal fun JdbcTransaction.refreshAffectedCatalog(
                 .withDistinct()
                 .where { TracksTable.albumId inList chunk }
                 .mapNotNullTo(referenced) { it[TracksTable.albumId] }
-            for (id in existing) {
-                if (id !in referenced) {
-                    orphanAlbums += id
-                    AlbumArtistsTable.select(AlbumArtistsTable.artistId)
-                        .where { AlbumArtistsTable.albumId eq id }
-                        .forEach { artists += it[AlbumArtistsTable.artistId] }
-                    AlbumsTable.select(AlbumsTable.primaryArtistId)
-                        .where { AlbumsTable.id eq id }
-                        .singleOrNull()
-                        ?.get(AlbumsTable.primaryArtistId)
-                        ?.let { artists += it }
-                    AlbumGenresTable.select(AlbumGenresTable.genreId)
-                        .where { AlbumGenresTable.albumId eq id }
-                        .forEach { genres += it[AlbumGenresTable.genreId] }
-                }
-            }
+            for (id in existing) if (id !in referenced) orphanAlbums += id
         }
         orphanAlbums.chunked(400).forEach { chunk ->
+            AlbumArtistsTable.select(AlbumArtistsTable.albumId, AlbumArtistsTable.artistId)
+                .where { AlbumArtistsTable.albumId inList chunk }
+                .forEach { row -> artists += row[AlbumArtistsTable.artistId] }
+            AlbumsTable.select(AlbumsTable.id, AlbumsTable.primaryArtistId)
+                .where { AlbumsTable.id inList chunk }
+                .forEach { row -> row[AlbumsTable.primaryArtistId]?.let { artists += it } }
+            AlbumGenresTable.select(AlbumGenresTable.albumId, AlbumGenresTable.genreId)
+                .where { AlbumGenresTable.albumId inList chunk }
+                .forEach { row -> genres += row[AlbumGenresTable.genreId] }
             deleteFavorites(FavoriteEntityType.ALBUM, chunk)
             AlbumArtistsTable.deleteWhere { AlbumArtistsTable.albumId inList chunk }
             AlbumGenresTable.deleteWhere { AlbumGenresTable.albumId inList chunk }
@@ -128,7 +122,7 @@ internal fun JdbcTransaction.refreshAffectedCatalog(
             exec("""INSERT INTO album_genres(album_id, genre_id)
                 SELECT t.album_id, tg.genre_id FROM tracks t JOIN track_genres tg ON tg.track_id=t.id
                 WHERE t.album_id IN ($ph) AND t.missing_since IS NULL
-                EXCEPT SELECT album_id, genre_id FROM album_genres""", args)
+                EXCEPT SELECT album_id, genre_id FROM album_genres WHERE album_id IN ($ph)""", args + args)
             AlbumGenresTable.select(AlbumGenresTable.genreId)
                 .where { AlbumGenresTable.albumId inList chunk }
                 .forEach { genres += it[AlbumGenresTable.genreId] }
@@ -226,16 +220,14 @@ internal fun JdbcTransaction.refreshAffectedCatalog(
                     WHERE ta.artist_id = artists.id AND t.missing_since IS NULL
                 ),
                 album_count = (
-                    SELECT COUNT(*)
-                    FROM albums a
-                    WHERE a.track_count > 0
-                      AND (
-                          a.primary_artist_id = artists.id
-                          OR EXISTS (
-                              SELECT 1 FROM album_artists aa
-                              WHERE aa.album_id = a.id AND aa.artist_id = artists.id
-                          )
-                      )
+                    SELECT COUNT(*) FROM (
+                        SELECT a.id FROM albums a
+                        WHERE a.primary_artist_id = artists.id AND a.track_count > 0
+                        UNION
+                        SELECT aa.album_id FROM album_artists aa
+                        JOIN albums a ON a.id = aa.album_id
+                        WHERE aa.artist_id = artists.id AND a.track_count > 0
+                    )
                 )
             WHERE id IN ($ph)
             """.trimIndent(),

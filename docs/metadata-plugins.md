@@ -31,8 +31,21 @@ Miusk 不预装音乐源。首期 QQ 音乐和网易云音乐由独立仓库 `mi
 - 元数据每个字段可选「跳过」「仅补空」「覆盖」。歌词和封面可选「仅补空」或「覆盖」。默认仅补空，可一键全部跳过、全部补空或全部覆盖。已锁定标签始终跳过。缺失值不会清空原内容。仅补空时也不会用不同年份的发行日期覆盖已有年份。
 - 按优先级尝试来源时，默认来源排在首位，默认最多尝试四个来源。也可只勾选指定来源。默认同时匹配两首，可选一首或四首。
 - [匹配服务](../src/main/kotlin/com/youmy/library/scraping/BatchMatcher.kt)检查每个来源的前十个候选，要求规范化曲名一致且艺术家有交集。双方时长已知时，允许相差四秒。多个候选仅在专辑唯一命中时采用。按文件名搜索时使用去掉扩展名和曲序前缀的文件名，匹配曲名与艺术家的组合，只有曲名时还需时长佐证。
-- 无匹配、多个版本或来源缺少所需内容时可继续尝试后续来源。结果每页展示 50 首，每条结果都能打开「单曲匹配」。手动保存后该曲目会移出待保存项。可逐首展开检查变更，再跨页统一确认勾选项。
-- 队列在当前页面运行。停止后已发出的请求会完成，可继续匹配剩余曲目或重新匹配失败项。保存按曲目分别提交，失败不会回滚已经成功保存的歌曲。关闭页面不会继续派发请求。
+- 无匹配、多个版本或来源缺少所需内容时可继续尝试后续来源。每条结果都能打开「单曲匹配」。手动保存后该曲目会移出待保存项。
+
+### 核对、保存与重试
+
+**手动勾选**的曲目一起匹配，结果每页显示 50 首，可跨结果页勾选后统一确认。**跨页全选**时，点击「开始匹配」才固定范围，每次只取 50 首进行匹配。先保存本批想保留的结果，或取消勾选不想保存的项，再点「匹配下一批」。进入下一批后，上一批未保存的预览不再显示。
+
+| 遇到的情况 | 如何处理 |
+| --- | --- |
+| 开始时筛选结果数量变化 | 刷新列表，重新全选并核对排除项。创建快照前只检查数量，数量相同也可能有曲目替换 |
+| 本批加载失败 | 点「重试加载本批」，使用原快照和原位置，避免重复匹配前面的曲目 |
+| 选择已失效 | 点「重新开始」重新确定范围，从第一批开始。已保存的修改保留 |
+| 主动停止匹配 | 已发出的请求可能完成。点「继续匹配」处理本批剩余曲目，再进入下一批 |
+| 个别曲目失败 | 可「重新匹配失败项」。保存逐首提交，其他曲目已成功的修改不会回滚 |
+
+队列由当前页面驱动。关闭或刷新页面会停止派发新请求，不能在重开页面后接着上次的进度运行。
 
 ## 统一契约与运行时
 
@@ -46,10 +59,14 @@ Miusk 不预装音乐源。首期 QQ 音乐和网易云音乐由独立仓库 `mi
 
 ## 宿主接口和保存
 
-见 [Ktor 路由](../src/main/kotlin/com/youmy/library/scraping/ScrapingRoutes.kt) 和 [共享类型](../packages/shared/src/library.ts)。下表省略 `/api/v1`。设置要求 `PLUGINS_MANAGE`，其他操作要求 `METADATA_EDIT`。
+见[选择与编辑路由](../src/main/kotlin/com/youmy/library/metadata/MetadataRoutes.kt)、[匹配路由](../src/main/kotlin/com/youmy/library/scraping/ScrapingRoutes.kt) 和 [共享类型](../packages/shared/src/library.ts)。下表省略 `/api/v1`。设置要求 `PLUGINS_MANAGE`，其他操作要求 `METADATA_EDIT`。
 
 | 方法与路径 | 用途 |
 | --- | --- |
+| `POST /tracks/selection` | 传入筛选条件和 `excludeIds`，返回 `selectionId` 与排除后的 `total` |
+| `POST /tracks/selection/page` | 传入 `selectionId`、`offset` 和 `limit`，返回 `items`、`total`、`offset` 和 `nextOffset`。每项含 `track` 和 `revision` |
+| `POST /tracks/metadata/batch` | 按 `ids` 读取 1–500 首曲目的元数据 |
+| `PATCH /tracks/metadata/batch` | 按曲目 ID 提交 `patches`，每项带版本号。1–500 首在同一事务提交 |
 | `GET /metadata/providers` | 获取已启用的来源和默认值 |
 | `GET/PUT /libraries/settings/metadata-providers` | 管理全局来源设置，更新时清空临时结果 |
 | `POST /libraries/settings/metadata-providers/catalog` | 输入 url，返回 catalogId 与插件清单，要求 PLUGINS_MANAGE |
@@ -58,18 +75,31 @@ Miusk 不预装音乐源。首期 QQ 音乐和网易云音乐由独立仓库 `mi
 | `POST /tracks/{id}/scrape/resolve` | 输入 candidateId 和 revision，并行查详情、歌词，校验封面，返回 resultId、内容及失败项 |
 | `GET /tracks/{id}/scrape/covers/{key}?revision=…` | 使用 candidateId 获取缩略图、resultId 获取单曲封面或批量 previewId 获取预览封面 |
 | `POST /tracks/{id}/scrape/preview` | 输入 revision 和 choices，键为字段名，值为 resultId。省略项沿用本地编辑规则。返回差异与 previewId |
-| `POST /tracks/{id}/scrape/batch-preview` | 输入 providerId、filename、fields，每个字段为 FILL 或 OVERWRITE，省略表示跳过。返回单首状态、版本、差异与可用的 previewId |
+| `POST /tracks/{id}/scrape/batch-preview` | 输入 providerId、filename、fields，使用选择快照时还要传入该项的 revision。每个字段为 FILL 或 OVERWRITE，省略表示跳过。返回单首状态、版本、差异与可用的 previewId |
 | `POST /tracks/{id}/scrape/apply` | 输入 previewId 和 revision，确认后返回 TrackMetadata |
+
+### 选择快照与预览的有效期
+
+[选择快照](../src/main/kotlin/com/youmy/library/metadata/TrackSelection.kt)支持 `libraryId`、`albumId`、`artistId`、`genreId`、`q`，默认排除缺失曲目。服务端按 ID 升序固定曲目及其元数据版本。分页读取当前曲目详情，返回的版本仍取自快照。即使编辑改变排序或筛选结果，后续分页仍按原位置读取。批量预览会检查传入的版本，冲突时需重新核对。
+
+- `offset` 从 0 开始，`limit` 默认为 50，范围为 1–500。按服务端返回的 `nextOffset` 翻页，缺失或为空时结束。已删除或标记为缺失的曲目不会返回详情，不能用本页实际条数推算下一页。
+- 快照只供创建者使用。服务进程内最多保留 8 份，新建时按创建顺序淘汰。每次成功读取快照续期 30 分钟。过期、被淘汰、服务重启或使用其他用户的快照都会返回 `409 TRACK_SELECTION_EXPIRED`。
 
 [临时缓存](../src/main/kotlin/com/youmy/library/scraping/ScrapeCache.kt) 将候选、结果及预览绑定至用户、曲目和版本。有效期 10 分钟，最多 512 项，按估算数据量限制为 32 MiB。批量预览单独缓存 30 分钟，最多 8192 项、32 MiB。封面原图被淘汰后重新下载并核对摘要。批量保存时遇到过期预览，会用原来源和规则重新请求一次，只有曲目版本、候选、变更内容以及歌词或封面摘要一致才会继续保存。平台 ID 与 URL 仅在后端短期使用，前端只能提交本次结果的标识。
 
-[保存服务](../src/main/kotlin/com/youmy/library/scraping/ScrapingService.kt) 在写事务外完成网络请求和图像校验，确认时复用现有内容寻址封面存储。曲目变更、主歌词、关系、索引和审计在一次写事务中提交，重新检查预览及版本，成功只增加一次 revision。失败时已落盘且未被引用的封面可能留在缓存中。手动确认按 MANUAL 处理，自动刮削策略仍独立生效。
+[保存服务](../src/main/kotlin/com/youmy/library/scraping/ScrapingService.kt) 在写事务外完成网络请求和图像校验，确认时复用现有内容寻址封面存储。曲目变更、主歌词、关系、索引和审计在一次写事务中提交，重新检查预览及版本，成功只增加一次 revision。失败时已落盘且未被引用的封面可能留在数据目录的 `artworks/` 中。手动确认按 MANUAL 处理，自动刮削策略仍独立生效。
+
+### 编辑后的统计与检索
+
+[元数据服务](../src/main/kotlin/com/youmy/library/metadata/MetadataService.kt)在普通批改中合并受影响的新旧专辑、艺术家和流派，统一[刷新统计和封面](../src/main/kotlin/com/youmy/library/metadata/MetadataAggregates.kt)，并按本批曲目 ID 更新[搜索索引](../src/main/kotlin/com/youmy/library/LibrarySearchIndex.kt)。在线匹配仍逐首提交，每次只刷新相关实体。删除无引用的实体前会检查其他曲库和缺失宽限期内的引用。扫描仍保留全库统计刷新。
 
 ## 验证
 
-在仓库根目录执行，联网测试会向两个平台发送固定曲名与歌手，检查搜索、详情、主歌词及封面解码。
+在仓库根目录执行。前两条命令验证选择、统计和浏览器交互。最后一条为可选联网测试，会向两个平台发送固定曲名与歌手，检查搜索、详情、主歌词及封面解码。
 
 ```sh
+sh gradlew :test --tests '*TrackSelectionAndAggregatesTest'
+bun test apps/web/src/features/music/track-selection.test.ts apps/web/tests/selection.browser.test.ts
 sh gradlew test buildFatJar
 MIUSK_TEST_CATALOG="$PWD/../miusk-plugins/catalog.json" sh gradlew :test --tests '*ProviderSmokeTest' --rerun-tasks
 ```
