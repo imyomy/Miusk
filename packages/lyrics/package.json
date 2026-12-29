@@ -4,6 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./parse": "./src/lrc.ts",
+    "./timeline": "./src/lyrics-timeline.ts",
+    "./render": "./src/synced-lyrics.tsx",
     "./style.css": "./src/style.css"
   },
   "scripts": {

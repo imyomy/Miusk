@@ -1,25 +1,16 @@
-export interface LrcWord {
-  startTimeMs: number
-  endTimeMs?: number
-  text: string
-}
+import type {
+  LrcLine,
+  LrcWord,
+  ParsedLyrics,
+} from './model'
 
-export interface LrcLine {
-  timeMs: number
-  endTimeMs?: number
-  text: string
-  words?: LrcWord[]
-  translation?: string
-  romanization?: string
-}
-
-export interface ParsedLyrics {
-  isSynced: boolean
-  isWordSynced: boolean
-  lines: LrcLine[]
-  plainText: string
-  offsetMs: number
-}
+export type {
+  LrcLine,
+  LrcWord,
+  ParsedLyricLine,
+  ParsedLyricWord,
+  ParsedLyrics,
+} from './model'
 
 interface TimestampMatch {
   start: number
@@ -522,32 +513,4 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
     plainText,
     offsetMs,
   }
-}
-
-/**
- * Finds the active lyric line index for the given playback position in milliseconds.
- * Returns -1 when before the first line or when there are no lines.
- */
-export function findActiveLyricIndex(
-  lines: readonly Pick<LrcLine, 'timeMs'>[],
-  currentTimeMs: number,
-): number {
-  if (lines.length === 0 || !Number.isFinite(currentTimeMs)) return -1
-  if (currentTimeMs < lines[0].timeMs) return -1
-
-  let low = 0
-  let high = lines.length - 1
-  let result = -1
-
-  while (low <= high) {
-    const mid = (low + high) >> 1
-    if (lines[mid].timeMs <= currentTimeMs) {
-      result = mid
-      low = mid + 1
-    } else {
-      high = mid - 1
-    }
-  }
-
-  return result
 }

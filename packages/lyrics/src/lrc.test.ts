@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { findActiveLyricIndex, parseLyrics } from './lrc'
+import { parseLyrics } from './lrc'
 
 describe('parseLyrics', () => {
   test('parses mm:ss.xx and mm:ss.xxx timestamps and sorts chronologically', () => {
@@ -298,28 +298,6 @@ describe('parseLyrics', () => {
     expect(result.isSynced).toBe(false)
     expect(result.isWordSynced).toBe(false)
     expect(result.plainText).toBe('Gotta make a change')
-  })
-})
-
-describe('findActiveLyricIndex', () => {
-  const lines = [
-    { timeMs: 2000, text: 'A' },
-    { timeMs: 5000, text: 'B' },
-    { timeMs: 9000, text: 'C' },
-  ]
-
-  test('returns -1 before the first lyric or for empty lines', () => {
-    expect(findActiveLyricIndex([], 3000)).toBe(-1)
-    expect(findActiveLyricIndex(lines, 1999)).toBe(-1)
-    expect(findActiveLyricIndex(lines, Number.NaN)).toBe(-1)
-  })
-
-  test('matches exact boundary and intermediate timestamps', () => {
-    expect(findActiveLyricIndex(lines, 2000)).toBe(0)
-    expect(findActiveLyricIndex(lines, 4999)).toBe(0)
-    expect(findActiveLyricIndex(lines, 5000)).toBe(1)
-    expect(findActiveLyricIndex(lines, 8500)).toBe(1)
-    expect(findActiveLyricIndex(lines, 12000)).toBe(2)
   })
 })
 

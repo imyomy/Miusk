@@ -2,6 +2,15 @@
 
 Miusk 的 React 19 歌词组件，支持 LRC、eLRC、译文和罗马音。解析器以毫秒为单位，播放器跳转回调使用秒。
 
+## 分层入口
+
+解析、时间轴与渲染相互独立，可按需导入：
+
+- `@miusk/lyrics/parse`：`parseLyrics` 与格式无关的解析结果类型（`ParsedLyricLine`、`ParsedLyricWord`、`ParsedLyrics`），不依赖 React。`LrcLine` / `LrcWord` 为这些类型的兼容别名。
+- `@miusk/lyrics/timeline`：`buildLyricsTimeline` 接受格式无关的解析结果（`ParsedLyricLine[]`）并归一化为 `LyricLine[]`；`buildDisplayLines`、`linePosition` 与 `findActiveLyricIndex` 基于归一化后的 `LyricLine`（或其展示行）工作。整个入口不依赖 React 或任何解析器，可直接归一化其他格式的歌词数据。
+- `@miusk/lyrics/render`：`Lyrics` 组件及其 Props / Handle 类型，只依赖时间轴归一化模型与播放逻辑，不加载解析器。
+- `@miusk/lyrics`：保留原有统一导出，同时提供上述类型。
+
 ## 接入
 
 ```tsx

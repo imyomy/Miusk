@@ -1,4 +1,4 @@
-import { findActiveLyricIndex, type LrcLine, type LrcWord } from './lrc'
+import type { ParsedLyricLine, ParsedLyricWord } from './model'
 
 export interface LyricWord {
   timeMs: number
@@ -16,6 +16,34 @@ export interface LyricLine {
   romanization: string
 }
 
+/**
+ * Finds the active lyric line index for the given playback position in milliseconds.
+ * Returns -1 when before the first line or when there are no lines.
+ */
+export function findActiveLyricIndex(
+  lines: readonly { timeMs: number }[],
+  currentTimeMs: number,
+): number {
+  if (lines.length === 0 || !Number.isFinite(currentTimeMs)) return -1
+  if (currentTimeMs < lines[0].timeMs) return -1
+
+  let low = 0
+  let high = lines.length - 1
+  let result = -1
+
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (lines[mid].timeMs <= currentTimeMs) {
+      result = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+
+  return result
+}
+
 export function linePosition(lines: LyricLine[], ms: number) {
   const last = findActiveLyricIndex(lines, ms)
   const index = last >= 0 && ms < lines[last].endTimeMs ? last : -1
@@ -25,7 +53,7 @@ export function linePosition(lines: LyricLine[], ms: number) {
 const FALLBACK_LAST_LINE_DURATION_MS = 5000
 
 function normalizeWords(
-  rawWords: readonly LrcWord[],
+  rawWords: readonly ParsedLyricWord[],
   explicitLineEndMs: number | undefined,
   fallbackEndMs: number,
 ): LyricWord[] {
@@ -88,7 +116,7 @@ function normalizeWords(
 }
 
 export function buildLyricsTimeline(
-  lines: readonly LrcLine[],
+  lines: readonly ParsedLyricLine[],
   trackDurationMs = 0,
 ): LyricLine[] {
   if (lines.length === 0) return []

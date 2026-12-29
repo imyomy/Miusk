@@ -2,6 +2,8 @@ export {
   parseLyrics,
   type LrcLine,
   type LrcWord,
+  type ParsedLyricLine,
+  type ParsedLyricWord,
   type ParsedLyrics,
 } from './lrc'
 export {

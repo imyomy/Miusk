@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { buildDisplayLines, buildLyricsTimeline, linePosition } from './lyrics-timeline'
+import {
+  buildDisplayLines,
+  buildLyricsTimeline,
+  findActiveLyricIndex,
+  linePosition,
+} from './lyrics-timeline'
 
 describe('buildLyricsTimeline', () => {
   test('returns empty array for empty input', () => {
@@ -258,6 +263,28 @@ describe('buildLyricsTimeline', () => {
 
     expect(result[0].isWordSynced).toBe(false)
     expect(result[1].isWordSynced).toBe(true)
+  })
+})
+
+describe('findActiveLyricIndex', () => {
+  const lines = [
+    { timeMs: 2000, text: 'A' },
+    { timeMs: 5000, text: 'B' },
+    { timeMs: 9000, text: 'C' },
+  ]
+
+  test('returns -1 before the first lyric or for empty lines', () => {
+    expect(findActiveLyricIndex([], 3000)).toBe(-1)
+    expect(findActiveLyricIndex(lines, 1999)).toBe(-1)
+    expect(findActiveLyricIndex(lines, Number.NaN)).toBe(-1)
+  })
+
+  test('matches exact boundary and intermediate timestamps', () => {
+    expect(findActiveLyricIndex(lines, 2000)).toBe(0)
+    expect(findActiveLyricIndex(lines, 4999)).toBe(0)
+    expect(findActiveLyricIndex(lines, 5000)).toBe(1)
+    expect(findActiveLyricIndex(lines, 8500)).toBe(1)
+    expect(findActiveLyricIndex(lines, 12000)).toBe(2)
   })
 })
 
