@@ -1,6 +1,9 @@
 package com.youmy.plugins
 
 import com.youmy.config.AppConfig
+import com.youmy.media.DELIVERY
+import com.youmy.media.OUTPUT_RATE
+import com.youmy.media.SOURCE_HASH
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.server.application.Application
@@ -34,6 +37,9 @@ fun Application.configureHttp(config: AppConfig) {
         exposeHeader(HttpHeaders.ETag)
         exposeHeader(HttpHeaders.CacheControl)
         exposeHeader(HttpHeaders.XRequestId)
+        exposeHeader(DELIVERY)
+        exposeHeader(OUTPUT_RATE)
+        exposeHeader(SOURCE_HASH)
 
         val hosts = config.cors.allowedHosts
         if (hosts.isEmpty() || hosts.contains("*")) {

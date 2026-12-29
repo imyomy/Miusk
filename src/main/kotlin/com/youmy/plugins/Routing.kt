@@ -50,8 +50,9 @@ fun Application.configureRouting(
         }
 
         configureAuthRoutes(authService, clientIpResolver)
-        configureLibraryRoutes(libraryService)
+        val transcoder = FfmpegTranscoder(config.transcode)
+        configureLibraryRoutes(libraryService, transcoder)
         configureCollectionRoutes(collectionService)
-        configureSubsonicRoutes(subsonicService, FfmpegTranscoder(config.transcode))
+        configureSubsonicRoutes(subsonicService, transcoder)
     }
 }

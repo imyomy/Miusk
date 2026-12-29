@@ -17,6 +17,10 @@ const FORWARDED_RESPONSE_HEADERS = [
   'cache-control',
   'last-modified',
   'content-disposition',
+  'x-miusk-delivery',
+  'x-miusk-bitrate-kbps',
+  'x-miusk-source-sha256',
+  'x-request-id',
 ] as const
 
 async function handleAudioProxy(
@@ -30,8 +34,14 @@ async function handleAudioProxy(
     if (value) headers[key] = value
   }
 
+  const params = new URL(request.url).searchParams
+  const audio = new URLSearchParams()
+  for (const key of ['format', 'maxBitRate', 'timeOffset', 'verify']) {
+    const value = params.get(key)
+    if (value !== null) audio.set(key, value)
+  }
   const upstream = await authenticatedRawFetch(
-    `/api/v1/tracks/${encodeURIComponent(trackId)}/stream`,
+    `/api/v1/tracks/${encodeURIComponent(trackId)}/stream${audio.size ? `?${audio}` : ''}`,
     { method, headers, signal: request.signal },
   )
 
@@ -48,14 +58,10 @@ async function handleAudioProxy(
     })
   }
 
-  if (upstream.status === 200 || upstream.status === 206) {
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: responseHeaders,
-    })
-  }
-
-  return new Response(null, { status: upstream.status })
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: responseHeaders,
+  })
 }
 
 export const Route = createFileRoute('/api/tracks/$id/stream')({

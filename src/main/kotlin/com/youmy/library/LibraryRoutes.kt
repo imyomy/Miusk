@@ -11,9 +11,14 @@ import com.youmy.common.ValidationException
 import com.youmy.common.pageLimit
 import com.youmy.common.pageOffset
 import com.youmy.library.scanner.ScanStreamItem
+import com.youmy.media.FfmpegTranscoder
+import com.youmy.media.deliverAudio
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.install
+import io.ktor.server.http.HttpRequestLifecycle
 import io.ktor.server.http.content.LocalFileContent
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
@@ -41,7 +46,7 @@ private val sseJson = Json {
     ignoreUnknownKeys = true
 }
 
-fun Route.configureLibraryRoutes(libraryService: LibraryService) {
+fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: FfmpegTranscoder) {
     route("/api/v1") {
         metadataRoutes(libraryService.metadata, libraryService.artworkStore)
         scrapingRoutes(ScrapingService(libraryService.metadata, libraryService.artworkStore, pluginsDir = libraryService.pluginsDir))
@@ -97,45 +102,36 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService) {
                 call.respond(HttpStatusCode.OK, libraryService.getTrackLyrics(trackId))
             }
 
-            /**
-             * Streams raw local audio bytes with HTTP Range support (206 Partial Content).
-             */
-            get("/tracks/{id}/stream") {
-                val trackId = call.parameters["id"]?.takeIf { it.isNotBlank() }
-                    ?: throw ValidationException("Track id is required")
-                val stream = libraryService.resolveTrackStream(trackId)
-                val contentType = parseContentTypeSafe(stream.mimeType, ContentType.Application.OctetStream)
-                call.respond(
-                    LockedFileAudioContent(
-                        path = stream.path,
-                        contentType = contentType,
-                        contentLength = stream.fileSize,
-                        lockManager = libraryService.fileLockManager,
-                        coroutineScope = call,
-                        etag = stream.etag,
-                        lastModifiedMs = stream.lastModifiedMs,
-                        fileName = stream.fileName,
-                    ),
-                )
-            }
+            route("/tracks/{id}/stream") {
+                install(HttpRequestLifecycle) { cancelCallOnClose = true }
+                suspend fun serve(call: ApplicationCall) {
+                    val trackId = call.parameters["id"]?.takeIf { it.isNotBlank() }
+                        ?: throw ValidationException("Track id is required")
+                    val stream = libraryService.resolveTrackStream(trackId)
+                    call.deliverAudio(stream, libraryService.fileLockManager, transcoder, call.request.queryParameters)
+                }
 
-            /**
-             * Returns audio stream headers (Content-Length, Accept-Ranges, Content-Type, ETag) without body.
-             */
-            head("/tracks/{id}/stream") {
-                val trackId = call.parameters["id"]?.takeIf { it.isNotBlank() }
-                    ?: throw ValidationException("Track id is required")
-                val stream = libraryService.resolveTrackStream(trackId)
-                val contentType = parseContentTypeSafe(stream.mimeType, ContentType.Application.OctetStream)
-                call.respond(
-                    AudioHeadContent(
-                        contentType = contentType,
-                        contentLength = stream.fileSize,
-                        etag = stream.etag,
-                        lastModifiedMs = stream.lastModifiedMs,
-                        fileName = stream.fileName,
-                    ),
-                )
+                /**
+                 * Streams original audio by default. X-Miusk-Delivery indicates original or transcoded.
+                 * Query: format raw, mp3 or opus
+                 * Query: maxBitRate Maximum bitrate in kbps
+                 * Query: timeOffset Transcode start in seconds
+                 * Query: verify sha256 to request X-Miusk-Source-SHA256
+                 * Response: 200 application/octet-stream [ByteArray] Audio stream with negotiated Content-Type
+                 * Response: 206 application/octet-stream [ByteArray] Original byte range
+                 * Response: 406 application/json [com.youmy.common.ApiErrorResponse] Unsupported quality
+                 * Response: 503 application/json [com.youmy.common.ApiErrorResponse] Encoder failure
+                 */
+                get { serve(call) }
+                /**
+                 * Negotiates the same delivery headers without starting an encoder.
+                 * Query: format raw, mp3 or opus
+                 * Query: maxBitRate Maximum bitrate in kbps
+                 * Query: timeOffset Transcode start in seconds
+                 * Query: verify sha256 to request X-Miusk-Source-SHA256
+                 * Response: 200 Audio headers
+                 */
+                head { serve(call) }
             }
 
             /**

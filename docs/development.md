@@ -174,9 +174,9 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 - `MIUSK_API_URL`：Web 服务端访问后端的地址；Compose 内为 `http://miusk:8080`
 - `MIUSK_COOKIE_SECURE`：Web Cookie 的 `Secure` 属性，`auto` 按请求协议或 `X-Forwarded-Proto` 判定
 
-## OpenSubsonic 音频播放
+## 原生与 OpenSubsonic 音频播放
 
-`/rest/stream` 默认发送原文件，支持 HTTP Range。客户端可通过以下参数请求实时转码，参数也适用于 `/rest/stream.view`。
+`GET` 或 `HEAD /api/v1/tracks/{id}/stream`、`/rest/stream` 和 `/rest/stream.view` 默认发送原文件，支持 HTTP Range。客户端确认无法解码或用户主动选择后，再传入转码参数。Web 同源代理 `/api/tracks/{id}/stream` 转发相同参数与音频响应头。类型见 `AudioStreamQuery` 和 `AudioDeliveryHeaders`。
 
 | 参数 | 行为 |
 | --- | --- |
@@ -184,6 +184,11 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 | `format=mp3` 或 `format=opus` | 输出 MP3 或 Ogg Opus。源格式和码率已符合要求且没有偏移时，直接发送原文件 |
 | `maxBitRate` | 单位为 kbps，0 表示不限制。仅要求限速时，超出上限或码率未知才转码，优先选 MP3 |
 | `timeOffset` | 从指定的整数秒开始转码。支持时服务器声明 `transcodeOffset` v1 |
+| `verify=sha256` | 按需读取完整源文件，返回小写十六进制 `X-Miusk-Source-SHA256`。大文件有额外读取开销，建议校验时单独请求一次 HEAD |
+
+`X-Miusk-Delivery` 为 `original` 或 `transcoded`。转码时 `Content-Type` 给出输出格式，`X-Miusk-Bitrate-Kbps` 给出目标码率，服务器记录源文件 ETag、目标格式、码率与偏移。HEAD 只协商，不启动编码器。原生请求参数错误返回 400；格式或编码器不可用返回 406 `AUDIO_QUALITY_UNAVAILABLE`；编码器繁忙或启动失败返回 503 `AUDIO_TRANSCODE_FAILED`。不会改发另一种音质。
+
+校验时把本地文件和完整原始响应分别计算 SHA-256，与源摘要比较。分段响应须先按顺序拼回完整文件。转码流的摘要头仍指向输入文件，不能拿转码结果直接比较。摘要不一致时重新检查文件版本，不能认定副本可用。同源校验不保证客户端解码和输出设备全链路无损。
 
 转码默认使用 192 kbps，目标范围为 8–320 kbps，MP3 取不超过上限的可用档位。转码流按需生成，使用 `timeOffset` 跳转，不提供字节范围或预估长度。下载原文件可使用 `/rest/download` 或 `/rest/download.view`。
 

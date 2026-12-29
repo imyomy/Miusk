@@ -3,8 +3,8 @@ package com.youmy
 import com.youmy.library.ResolvedAudioStream
 import com.youmy.media.AudioFormat
 import com.youmy.media.TranscodeRequest
-import com.youmy.subsonic.SubsonicApiException
-import com.youmy.subsonic.transcodeRequest
+import com.youmy.common.ValidationException
+import com.youmy.media.transcodeRequest
 import io.ktor.http.parseQueryString
 import java.nio.file.Path
 import kotlin.test.Test
@@ -46,7 +46,7 @@ class TranscodeRequestTest {
     @Test
     fun `invalid limits and out of bounds offsets fail before encoding`() {
         for (query in listOf("maxBitRate=bad", "maxBitRate=7", "timeOffset=-1", "timeOffset=100")) {
-            assertEquals(10, assertFailsWith<SubsonicApiException> { plan(query) }.code)
+            assertFailsWith<ValidationException> { plan(query) }
         }
     }
 }

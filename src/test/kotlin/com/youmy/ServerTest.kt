@@ -15,6 +15,7 @@ import io.ktor.util.cio.ChannelWriteException
 import io.ktor.utils.io.ClosedByteChannelException
 import io.ktor.utils.io.ConnectionClosedException
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
 import java.io.EOFException
 import java.io.IOException
 import kotlin.test.Test
@@ -99,6 +100,15 @@ class ServerTest {
             assertTrue(openApiBody.contains("\"/api/v1/auth/register\""))
             assertTrue(openApiBody.contains("\"/api/v1/auth/login\""))
             assertTrue(openApiBody.contains("\"/api/v1/auth/me\""))
+            assertTrue(openApiBody.contains("\"/api/v1/plays/history\""))
+            val paths = Json.parseToJsonElement(openApiBody).jsonObject.getValue("paths").jsonObject
+            val stream = paths.getValue("/api/v1/tracks/{id}/stream").jsonObject
+            for (method in listOf("get", "head")) {
+                val operation = stream.getValue(method).jsonObject
+                val params = operation.getValue("parameters").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+                assertTrue(params.containsAll(listOf("format", "maxBitRate", "timeOffset", "verify")), params.toString())
+                assertTrue("200" in operation.getValue("responses").jsonObject)
+            }
             assertTrue(openApiBody.contains("\"/api/v1/admin/users\""))
             assertTrue(openApiBody.contains("securitySchemes"))
 
