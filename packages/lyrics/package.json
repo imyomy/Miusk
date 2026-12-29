@@ -11,7 +11,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test src",
+    "test:browser": "bun test ./tests/word-reveal.browser.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0"
