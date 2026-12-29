@@ -17,6 +17,7 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { SegmentedList, SegmentedListItem } from '@/components/ui/segmented-list'
 import { batchPreviewFn, applyMatchFn } from '@/server/scrape.functions'
+import { createTrackSelectionFn, loadTrackSelectionPageFn } from '@/server/catalog.functions'
 import {
   MatchChanges,
   MatchCover,
@@ -37,10 +38,12 @@ import {
   runQueue,
   samePreview,
   type BatchKind,
+  type BatchMatchSource,
   type BatchRow,
 } from './batch-match'
 
 const pageSize = 50
+const selectionBatchSize = 50
 
 const statusNames = {
   READY: '待保存',
@@ -49,6 +52,11 @@ const statusNames = {
   UNMATCHED: '未找到可靠匹配',
   UNCHANGED: '内容相同',
   UNAVAILABLE: '来源没有可用字段',
+}
+
+interface BatchItem {
+  track: TrackResponse
+  revision?: number
 }
 
 const ResultItem = memo(function ResultItem({
@@ -145,13 +153,15 @@ const ResultItem = memo(function ResultItem({
 
 export function BatchMatchDialog({
   kind,
-  tracks,
+  source,
   close,
 }: {
   kind: BatchKind
-  tracks: TrackResponse[]
+  source: BatchMatchSource
   close: () => void
 }) {
+  const paged = source.kind === 'selection'
+  const initialCount = source.kind === 'selection' ? source.total : source.tracks.length
   const sources = useMatchSources()
   const compatible =
     sources.data?.filter(
@@ -159,10 +169,21 @@ export function BatchMatchDialog({
     ) ?? []
   const preview = useServerFn(batchPreviewFn)
   const apply = useServerFn(applyMatchFn)
+  const createSelection = useServerFn(createTrackSelectionFn)
+  const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
   const client = useQueryClient()
   const router = useRouter()
   const [options, setOptions] = useState(() => initialOptions(kind))
   const providers = activeSources(compatible, options)
+  const [items, setItems] = useState<BatchItem[]>(() =>
+    source.kind === 'tracks' ? source.tracks.map((track) => ({ track })) : [],
+  )
+  const [selectionId, setSelectionId] = useState<string>()
+  const [nextOffset, setNextOffset] = useState<number | null>(null)
+  const [batchOffset, setBatchOffset] = useState(0)
+  const [total, setTotal] = useState(initialCount)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState('')
   const [rows, setRows] = useState<Record<string, BatchRow>>({})
   const [page, setPage] = useState(1)
   const [manual, inspect] = useState<TrackResponse>()
@@ -171,36 +192,48 @@ export function BatchMatchDialog({
   const [stopping, setStopping] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
+  const tracks = items.map((item) => item.track)
   const results = tracks.map((t) => rows[t.id]).filter(Boolean)
   const pending = results.filter((row) => row.result?.previewId && !row.saved && !row.error)
   const chosen = pending.filter((row) => row.selected)
   const saved = results.filter((row) => row.saved).length
   const errors = results.filter((row) => row.error)
-  const busy = !!progress
+  const busy = !!progress || starting
   const allowed = providers.length > 0 && Object.keys(options.fields).length > 0
   const update = useCallback(
     (row: BatchRow) => setRows((old) => ({ ...old, [row.track.id]: row })),
     [],
   )
-  async function run(items: TrackResponse[], saving = false) {
-    if (controller.current || !items.length) return
+  async function run(
+    batchItems: BatchItem[],
+    saving = false,
+    baseRows: Record<string, BatchRow> = rows,
+  ) {
+    if (controller.current || !batchItems.length) return
     const current = new AbortController()
     controller.current = current
     setReview(true)
     setStopping(false)
-    setProgress({ saving, done: 0, total: items.length })
+    setProgress({ saving, done: 0, total: batchItems.length })
     // Publish snapshots at a bounded rate even when thousands of tracks are skipped locally.
-    const next = { ...rows }
+    const next = { ...baseRows }
     let done = 0
     let lastPaint = 0
     try {
-      await runQueue(items, saving ? 1 : options.concurrent, current.signal, async (track) => {
+      await runQueue(batchItems, saving ? 1 : options.concurrent, current.signal, async (item) => {
+        const track = item.track
         const id = track.id
-        const row = rows[id]
+        const row = baseRows[id]
         const lookup = async (providerId: string) =>
           unwrap(
             await preview({
-              data: { id, providerId, filename: options.filename, fields: options.fields },
+              data: {
+                id,
+                providerId,
+                filename: options.filename,
+                fields: options.fields,
+                ...(item.revision !== undefined ? { revision: item.revision } : {}),
+              },
             }),
           )
         try {
@@ -226,7 +259,7 @@ export function BatchMatchDialog({
         if (performance.now() - lastPaint > 150) {
           lastPaint = performance.now()
           setRows({ ...next })
-          setProgress({ saving, done, total: items.length })
+          setProgress({ saving, done, total: batchItems.length })
         }
       })
       setRows(next)
@@ -239,9 +272,84 @@ export function BatchMatchDialog({
       }
     }
   }
-  const unprocessed = tracks.filter(
-    (track) => !rows[track.id]?.result && !rows[track.id]?.error && !rows[track.id]?.saved,
-  )
+  async function start() {
+    if (busy || !allowed) return
+    setStartError('')
+    if (source.kind === 'tracks') {
+      const batchItems = source.tracks.map((track) => ({ track }))
+      setItems(batchItems)
+      setTotal(source.tracks.length)
+      setBatchOffset(0)
+      setNextOffset(null)
+      setRows({})
+      if (!batchItems.length) {
+        setReview(true)
+        return
+      }
+      await run(batchItems, false, {})
+      return
+    }
+    setStarting(true)
+    try {
+      const created = unwrap(
+        await createSelection({
+          data: { ...source.filters, excludeIds: source.excludeIds },
+        }),
+      )
+      setSelectionId(created.selectionId)
+      setTotal(created.total)
+      const first = unwrap(
+        await loadSelectionPage({
+          data: { selectionId: created.selectionId, offset: 0, limit: selectionBatchSize },
+        }),
+      )
+      const batchItems = first.items.map(({ track, revision }) => ({ track, revision }))
+      setItems(batchItems)
+      setBatchOffset(first.offset)
+      setNextOffset(first.nextOffset ?? null)
+      setRows({})
+      if (!batchItems.length) {
+        setReview(true)
+        return
+      }
+      await run(batchItems, false, {})
+    } catch (error) {
+      setStartError((error as Error).message)
+    } finally {
+      setStarting(false)
+    }
+  }
+  async function nextBatch() {
+    if (busy || !selectionId || nextOffset == null) return
+    setStartError('')
+    setStarting(true)
+    try {
+      const next = unwrap(
+        await loadSelectionPage({
+          data: { selectionId, offset: nextOffset, limit: selectionBatchSize },
+        }),
+      )
+      const batchItems = next.items.map(({ track, revision }) => ({ track, revision }))
+      setItems(batchItems)
+      setBatchOffset(next.offset)
+      setNextOffset(next.nextOffset ?? null)
+      setPage(1)
+      setRows({})
+      if (!batchItems.length) {
+        setReview(true)
+        return
+      }
+      await run(batchItems, false, {})
+    } catch (error) {
+      setStartError((error as Error).message)
+    } finally {
+      setStarting(false)
+    }
+  }
+  const unprocessed = items.filter(({ track }) => {
+    const row = rows[track.id]
+    return !row?.result && !row?.error && !row?.saved
+  })
   const skipped = results.length - pending.length - saved - errors.length
   const summary = [
     pending.length && `待保存 ${pending.length} 首`,
@@ -251,6 +359,10 @@ export function BatchMatchDialog({
   ]
     .filter(Boolean)
     .join(' · ')
+  const range =
+    paged && total > 0 && (review || progress)
+      ? `第 ${batchOffset + 1}–${batchOffset + items.length} 首 / 共 ${total} 首`
+      : ''
   return (
     <Dialog
       open
@@ -267,7 +379,8 @@ export function BatchMatchDialog({
               ? `${progress.saving ? '正在保存' : '正在匹配'} · ${progress.done} / ${progress.total}`
               : review
                 ? summary
-                : `已选 ${tracks.length} 首`}
+                : `已选 ${initialCount} 首`}
+            {range && ` · ${range}`}
           </DialogDescription>
           {progress && (
             <Progress
@@ -278,9 +391,10 @@ export function BatchMatchDialog({
           )}
         </DialogHeader>
         <DialogPanel
-          key={review ? `results-${page}` : 'options'}
+          key={review ? `results-${page}-${batchOffset}` : 'options'}
           className="space-y-4 [--card:var(--background)]"
         >
+          {startError && <MatchError message={startError} retry={() => void start()} />}
           {!review ? (
             sources.error ? (
               <MatchError message={sources.error.message} retry={() => void sources.refetch()} />
@@ -320,7 +434,12 @@ export function BatchMatchDialog({
                     </label>
                   )}
                   {!!unprocessed.length && (
-                    <Button size="sm" variant="secondary" onClick={() => void run(unprocessed)}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void run(unprocessed, false, rows)}
+                    >
                       继续匹配 {unprocessed.length} 首
                     </Button>
                   )}
@@ -328,7 +447,17 @@ export function BatchMatchDialog({
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => void run(errors.map((row) => row.track))}
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          errors.map((row) => ({
+                            track: row.track,
+                            revision: items.find((item) => item.track.id === row.track.id)?.revision,
+                          })),
+                          false,
+                          rows,
+                        )
+                      }
                     >
                       重新匹配失败项
                     </Button>
@@ -343,12 +472,14 @@ export function BatchMatchDialog({
                   ) && '部分曲目的专辑归属可能变化。'}
                 </p>
               )}
-              <PaginationBar
-                page={page}
-                limit={pageSize}
-                total={results.length}
-                onPageChange={setPage}
-              />
+              {(results.length > pageSize || nextOffset != null) && (
+                <PaginationBar
+                  page={page}
+                  limit={pageSize}
+                  total={results.length}
+                  onPageChange={setPage}
+                />
+              )}
               <SegmentedList>
                 {results.slice((page - 1) * pageSize, page * pageSize).map((row) => (
                   <ResultItem
@@ -364,7 +495,7 @@ export function BatchMatchDialog({
           )}
         </DialogPanel>
         <DialogFooter className="flex-row justify-end">
-          {busy ? (
+          {progress ? (
             <Button
               disabled={stopping}
               variant="secondary"
@@ -379,35 +510,53 @@ export function BatchMatchDialog({
             <>
               <Button
                 variant="ghost"
+                disabled={busy}
                 onClick={() => {
                   setPage(1)
                   setRows({})
                   setReview(false)
+                  setSelectionId(undefined)
+                  setNextOffset(null)
+                  setBatchOffset(0)
                 }}
               >
                 返回设置
               </Button>
               {chosen.length ? (
                 <Button
+                  disabled={busy}
                   onClick={() =>
                     void run(
-                      chosen.map((r) => r.track),
+                      chosen.map((row) => ({
+                        track: row.track,
+                        revision: items.find((item) => item.track.id === row.track.id)?.revision,
+                      })),
                       true,
+                      rows,
                     )
                   }
                 >
                   保存到曲库（{chosen.length}）
                 </Button>
               ) : (
-                <Button onClick={close}>完成</Button>
+                <>
+                  {paged && nextOffset != null && (
+                    <Button disabled={busy} onClick={() => void nextBatch()}>
+                      {starting ? '加载中…' : '匹配下一批'}
+                    </Button>
+                  )}
+                  <Button disabled={busy} onClick={close}>
+                    完成
+                  </Button>
+                </>
               )}
             </>
           ) : (
             <>
-              <Button variant="ghost" onClick={close}>
+              <Button variant="ghost" disabled={busy} onClick={close}>
                 取消
               </Button>
-              <Button disabled={!allowed} onClick={() => void run(tracks)}>
+              <Button disabled={!allowed || busy} loading={starting} onClick={() => void start()}>
                 开始匹配
               </Button>
             </>

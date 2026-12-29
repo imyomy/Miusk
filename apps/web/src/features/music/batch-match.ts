@@ -3,11 +3,20 @@ import type {
   BatchMatchResult,
   MetadataProvider,
   TrackResponse,
+  TrackSelectionFilters,
 } from '@miusk/shared'
 import { onlineFields } from './match-selection'
 
 export const batchKinds = { tags: '元数据', lyrics: '歌词', artworkId: '封面' }
 export type BatchKind = keyof typeof batchKinds
+export type BatchMatchSource =
+  | { kind: 'tracks'; tracks: TrackResponse[] }
+  | {
+      kind: 'selection'
+      filters: TrackSelectionFilters
+      excludeIds: string[]
+      total: number
+    }
 export interface Options {
   fields: BatchMatchFields
   filename: boolean

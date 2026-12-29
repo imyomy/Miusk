@@ -16,6 +16,9 @@ import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
 @Serializable
+internal data class WritebackError(val code: String, val message: String)
+
+@Serializable
 internal data class TrackMedia(
     val revision: Long,
     val artworkId: String?,
@@ -24,6 +27,7 @@ internal data class TrackMedia(
     val pendingTags: Set<String>,
     val writebackStatus: WritebackStatus,
     val albumRevisions: Map<String, Long>,
+    val writebackError: WritebackError? = null,
 )
 
 @Serializable
@@ -81,7 +85,7 @@ internal suspend fun MetadataService.media(id: String) = db.dbRead {
     val lyrics = variants.firstOrNull()?.get(LyricsTable.content).orEmpty()
     val state = row.writebackState(variants = variants)
     TrackMedia(row[TracksTable.metadataRevision], row[TracksTable.artworkId], lyrics, variants.originalLyrics()?.get(LyricsTable.content),
-        state.pending, state.status, row.albumRevisions())
+        state.pending, state.status, row.albumRevisions(), tagWritePreviewError(row, state.pending))
 }
 
 internal fun checkRevision(matches: Boolean) {

@@ -86,6 +86,17 @@ async function run() {
   if (!window.saved.restore || window.saved.content) throw new Error('restore lyrics')
   await open('writeback', { writebackStatus: 'READ_ONLY' })
   if (document.querySelector('fieldset')) throw new Error('readonly submission')
+  for (const [key, expected] of [
+    ['datePrecision', '完整日期或年份'],
+    ['commentAmbiguous', '多个无法区分'],
+    ['commentProtected', '已保护'],
+  ]) {
+    await open('writeback', { writebackError: window.errors[key] })
+    if (!document.body.innerText.includes(expected)) throw new Error('precheck reason ' + key)
+    const submit = document.querySelector('fieldset [data-slot=dialog-footer] button')
+    if (!submit?.disabled) throw new Error('precheck must disable submit ' + key)
+    if (window.saved) throw new Error('precheck must not submit ' + key)
+  }
   await open('writeback')
   const switches = document.querySelectorAll('[role=switch]')
   if (switches.length !== 2 || [...switches].some(el => el.getAttribute('aria-checked') !== 'false'))

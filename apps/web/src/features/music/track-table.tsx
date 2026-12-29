@@ -1,7 +1,8 @@
 import { Checkbox } from '@/components/ui/checkbox'
 import { useState } from 'react'
-import { hasPermission } from '@miusk/shared'
+import { hasPermission, formatLibraryError } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
 import type { TrackResponse } from '@miusk/shared'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
 import GraphicEqIcon from '~icons/material-symbols/graphic-eq-rounded'
@@ -31,15 +32,16 @@ import {
   formatTrackDuration,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { createTrackSelectionFn, loadTrackSelectionPageFn } from '@/server/catalog.functions'
+import { toastManager } from '@/components/ui/toast'
 import { ArtworkImage } from './artwork'
 import { BatchMatchDialog } from './batch-match-dialog'
-import { batchKinds, type BatchKind } from './batch-match'
+import { batchKinds, type BatchKind, type BatchMatchSource } from './batch-match'
 import { TrackTagDialog } from './track-tag-dialog'
 import { FavoriteButton } from './favorite-button'
 import type { TrackSelection } from './track-actions'
 
 interface TrackTableProps {
-  selectingAll?: boolean
   selection: TrackSelection
   tracks: TrackResponse[]
   queueTracks?: TrackResponse[]
@@ -55,7 +57,6 @@ interface TrackTableProps {
 
 export function TrackTable({
   selection,
-  selectingAll,
   tracks,
   queueTracks,
   mode = 'cover',
@@ -71,9 +72,18 @@ export function TrackTable({
     usePlayer()
 
   const { user } = useRouteContext({ from: '/_authenticated' })
-  const { tracks: selected, select: setSelected } = selection
+  const selected = selection.active
+  const chosen = selection.tracks ?? []
+  const excluded = new Set(selection.excludedIds)
+  const selectedIds = new Set(chosen.map((track) => track.id))
+  const isSelected = (id: string) =>
+    selection.kind === 'filtered' ? !excluded.has(id) : selectedIds.has(id)
   const [batchOpen, setBatchOpen] = useState(false)
-  const [batch, setBatch] = useState<{ kind: BatchKind; tracks: TrackResponse[] }>()
+  const [editTracks, setEditTracks] = useState<TrackResponse[]>()
+  const [editResolving, setEditResolving] = useState(false)
+  const [batch, setBatch] = useState<{ kind: BatchKind; source: BatchMatchSource }>()
+  const createSelection = useServerFn(createTrackSelectionFn)
+  const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
   const byId = new Map<string, TrackResponse>()
   const duplicates = new Set<string>()
   for (const track of queueTracks ?? tracks) {
@@ -81,28 +91,62 @@ export function TrackTable({
     byId.set(track.id, track)
   }
   const unique = [...byId.values()]
-  const chosen = selected ?? []
-  const selectedIds = new Set(chosen.map((track) => track.id))
-  const pageCount = unique.filter((track) => selectedIds.has(track.id)).length
+  const chosenCount = selection.count
+  const pageCount = unique.filter((track) => isSelected(track.id)).length
   const canEdit = hasPermission(user, 'METADATA_EDIT')
-  const disabled = !canEdit || !chosen.length
-  const toggleSelection = (track: TrackResponse) => {
-    if (selected) {
-      setSelected(selectedIds.has(track.id) ? selected.filter((t) => t.id !== track.id) : [...selected, track])
+  const disabled = !canEdit || !chosenCount
+  const toggleSelection = (track: TrackResponse) => selection.toggle(track)
+  const allSelected = pageCount === unique.length && unique.length > 0
+  const toggleAll = () => selection.togglePage(unique)
+  async function openTagEditor() {
+    if (!canEdit || !chosenCount || chosenCount > 500 || editResolving) return
+    if (selection.kind !== 'filtered') {
+      setEditTracks(chosen)
+      return
+    }
+    setEditResolving(true)
+    try {
+      const created = await createSelection({
+        data: { ...selection.filters, excludeIds: selection.excludedIds },
+      })
+      if (!created.ok) throw Error(formatLibraryError(created.error))
+      if (created.data.total > 500)
+        throw Error('批量编辑标签一次最多 500 首')
+      if (created.data.total !== chosenCount)
+        throw Error('所选曲目已变化，请重新选择')
+      const page = await loadSelectionPage({
+        data: { selectionId: created.data.selectionId, offset: 0, limit: 500 },
+      })
+      if (!page.ok) throw Error(formatLibraryError(page.error))
+      const resolved = page.data.items.map((item) => item.track)
+      if (resolved.length !== page.data.total)
+        throw Error('所选曲目已变化，请重新选择')
+      setEditTracks(resolved)
+    } catch (error) {
+      toastManager.add({ type: 'error', title: (error as Error).message })
+    } finally {
+      setEditResolving(false)
     }
   }
-  const allSelected = pageCount === unique.length
-  const toggleAll = () =>
-    setSelected(
-      allSelected
-        ? chosen.filter((track) => !byId.has(track.id))
-        : [...chosen, ...unique.filter((track) => !selectedIds.has(track.id))],
-    )
+  function openBatchMatch(kind: BatchKind) {
+    if (selection.kind === 'filtered') {
+      setBatch({
+        kind,
+        source: {
+          kind: 'selection',
+          filters: selection.filters ?? {},
+          excludeIds: selection.excludedIds,
+          total: chosenCount,
+        },
+      })
+    } else {
+      setBatch({ kind, source: { kind: 'tracks', tracks: chosen } })
+    }
+  }
   const activeQueue = queueTracks ?? tracks
 
   const table = (
     <Table
-      inert={selectingAll}
       className="table-fixed"
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
@@ -125,9 +169,9 @@ export function TrackTable({
             {selected ? (
               <div className="flex items-center gap-1">
                 <span className="text-foreground tabular-nums" role="status">
-                  已选 {chosen.length} 首
+                  已选 {chosenCount.toLocaleString('zh-CN')} 首
                 </span>
-                <Button className="hidden @lg:inline-flex" variant="ghost" size="xs" onClick={() => setSelected(null)}>
+                <Button className="hidden @lg:inline-flex" variant="ghost" size="xs" onClick={selection.clear}>
                   取消
                 </Button>
               </div>
@@ -144,9 +188,9 @@ export function TrackTable({
                   className="px-2"
                   size="xs"
                   variant="secondary"
-                  disabled={disabled || chosen.length > 500}
-                  title={chosen.length > 500 ? '批量编辑标签一次最多 500 首' : undefined}
-                  onClick={() => setBatchOpen(true)}
+                  disabled={disabled || chosenCount > 500 || editResolving}
+                  title={chosenCount > 500 ? '批量编辑标签一次最多 500 首' : undefined}
+                  onClick={() => void openTagEditor()}
                 >
                   编辑标签
                 </Button>
@@ -156,7 +200,7 @@ export function TrackTable({
                   </MenuTrigger>
                   <MenuPopup align="end">
                     {(Object.keys(batchKinds) as BatchKind[]).map((kind) => (
-                      <MenuItem key={kind} onClick={() => setBatch({ kind, tracks: chosen })}>
+                      <MenuItem key={kind} onClick={() => openBatchMatch(kind)}>
                         批量匹配{batchKinds[kind]}
                       </MenuItem>
                     ))}
@@ -182,8 +226,8 @@ export function TrackTable({
 
           return (
             <TableRow
-              aria-selected={selected ? selectedIds.has(track.id) : undefined}
-              data-state={selectedIds.has(track.id) ? 'selected' : undefined}
+              aria-selected={selected ? isSelected(track.id) : undefined}
+              data-state={selected && isSelected(track.id) ? 'selected' : undefined}
               className="group"
               key={`${track.id}-${index}`}
             >
@@ -192,7 +236,7 @@ export function TrackTable({
                   <TableRowControls className="pointer-events-none h-9 w-9 justify-center [&>[role=checkbox]]:pointer-events-auto">
                     <Checkbox
                       aria-label={`选择《${track.title}》`}
-                      checked={selectedIds.has(track.id)}
+                      checked={isSelected(track.id)}
                       onCheckedChange={() => toggleSelection(track)}
                     />
                   </TableRowControls>
@@ -387,13 +431,22 @@ export function TrackTable({
   return (
     <>
       {table}
-      {batch && <BatchMatchDialog {...batch} close={() => setBatch(undefined)} />}
-      {batchOpen && chosen[0] && (
+      {batch && (
+        <BatchMatchDialog
+          kind={batch.kind}
+          source={batch.source}
+          close={() => setBatch(undefined)}
+        />
+      )}
+      {batchOpen && editTracks?.[0] && (
         <TrackTagDialog
-          track={chosen[0]}
-          selection={chosen}
-          onClose={() => setBatchOpen(false)}
-          onSaved={() => setSelected(null)}
+          track={editTracks[0]}
+          selection={editTracks}
+          onClose={() => {
+            setBatchOpen(false)
+            setEditTracks(undefined)
+          }}
+          onSaved={() => selection.clear()}
         />
       )}
     </>

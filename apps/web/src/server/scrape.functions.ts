@@ -113,6 +113,7 @@ export const batchPreviewFn = createServerFn({ method: 'POST' })
         providerId: z.string(),
         fields: z.record(z.string(), z.enum(['FILL', 'OVERWRITE'])),
         filename: z.boolean(),
+        revision: z.number().int().optional(),
       })
       .parse(input),
   )

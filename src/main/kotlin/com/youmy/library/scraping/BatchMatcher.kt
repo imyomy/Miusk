@@ -47,6 +47,7 @@ internal class BatchMatcher(
             invalid("Invalid batch fields")
         val row = metadata.load(id)
         val state = metadata.snapshot(row)
+        if (request.revision != null) checkRevision(state.revision == request.revision)
         val filename = if (request.filename) row[TracksTable.relativePath].substringAfterLast('/')
             .substringBeforeLast('.').replaceFirst(Regex("""^\d{1,3}[ ._-]+"""), "").trim() else null
         val fields = keys.filterTo(mutableSetOf()) { key ->

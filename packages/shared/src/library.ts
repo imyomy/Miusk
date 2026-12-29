@@ -337,6 +337,36 @@ export interface TrackPageResponse {
   offset: number
 }
 
+export interface TrackSelectionFilters {
+  q?: string
+  libraryId?: string
+  albumId?: string
+  artistId?: string
+  genreId?: string
+  includeMissing?: boolean
+}
+
+export interface TrackSelectionRequest extends TrackSelectionFilters {
+  excludeIds?: string[]
+}
+
+export interface TrackSelectionResponse {
+  selectionId: string
+  total: number
+}
+
+export interface TrackSelectionItem {
+  track: TrackResponse
+  revision: number
+}
+
+export interface TrackSelectionPageResponse {
+  items: TrackSelectionItem[]
+  total: number
+  offset: number
+  nextOffset?: number | null
+}
+
 export interface AlbumPageResponse {
   items: AlbumResponse[]
   total: number
@@ -383,6 +413,7 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   SCAN_NOT_RUNNING: '当前没有正在进行的扫描任务',
   SCAN_JOB_NOT_FOUND: '未找到指定的扫描任务',
   METADATA_VERSION_CONFLICT: '元数据已更新，请重新加载后再保存',
+  TRACK_SELECTION_EXPIRED: '所选曲目已失效，请重新全选',
   CATALOG_INVALID: '无法读取插件目录，请检查链接或目录文件',
   CATALOG_UNTRUSTED: '插件目录签名无效，请向发布者核对链接',
   SCRAPE_EXPIRED: '结果已失效，请重新搜索',
@@ -395,6 +426,9 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   TAG_SCAN_ACTIVE: '曲库正在扫描，请在完成后再写回',
   TAG_UNSUPPORTED: '目前支持写回标准 FLAC、MP3 和 RIFF WAV 文件',
   TAG_WRITE_FAILED: '写回失败。请检查文件权限、可用空间和标签格式',
+  TAG_DATE_PRECISION: 'ID3v2.3 无法精确写回年月日期，请使用完整日期或年份',
+  TAG_COMMENT_AMBIGUOUS: '音频包含多个无法区分的备注帧，无法安全写回备注',
+  TAG_COMMENT_PROTECTED: '音频备注带有描述信息，已保护，无法安全覆盖',
   TAG_RECOVERY_REQUIRED: '自动恢复失败，请检查同目录备份',
   INVALID_METADATA: '元数据字段或操作无效',
   TRACK_NOT_FOUND: '未找到目标曲目',
@@ -516,6 +550,11 @@ export interface ProfileEdit {
   restore: string[]
 }
 
+export interface WritebackError {
+  code: string
+  message: string
+}
+
 export interface TrackMedia {
   originalLyrics?: string | null
   writebackStatus: WritebackStatus
@@ -524,6 +563,7 @@ export interface TrackMedia {
   revision: number
   artworkId?: string | null
   albumRevisions: Record<string, number>
+  writebackError?: WritebackError | null
 }
 
 export interface MetadataProvider {

@@ -145,6 +145,7 @@ object TracksTable : Table("tracks") {
     init {
         uniqueIndex("uq_tracks_library_path", libraryId, relativePath)
         index("idx_tracks_library_external", false, libraryId, externalItemId)
+        index("idx_tracks_default_list", false, missingSince, sortTitle, id)
     }
 }
 

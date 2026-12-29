@@ -105,6 +105,50 @@ private fun replaceEmbeddedLyrics(id: String, lyrics: EmbeddedLyrics) {
     }
 }
 
+internal fun ResultRow.writebackPreviewTarget(): Path? {
+    if (this[TracksTable.storageType] != "LOCAL" || this[TracksTable.missingSince] != null) return null
+    val library = libraryRow()
+    if (library[MusicLibrariesTable.sourceType] != "LOCAL_FS") return null
+    val root = runCatching { Path.of(library[MusicLibrariesTable.rootUri]).toRealPath() }.getOrNull() ?: return null
+    val relative = runCatching { Path.of(this[TracksTable.relativePath]) }.getOrNull() ?: return null
+    val path = root.resolve(relative).normalize()
+    if (relative.isAbsolute || !path.startsWith(root)) return null
+    if (path.fileName.toString().substringAfterLast('.').lowercase() !in SafeTagWriter.writableExtensions) return null
+    if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null
+    val real = runCatching { path.toRealPath() }.getOrNull() ?: return null
+    return real.takeIf { it == path }
+}
+
+internal fun MetadataState.writebackValidationPatch(pending: Set<String>): TagWritePatch? {
+    val keys = pending.filterTo(mutableSetOf()) { it in setOf("comment", "releaseDate") }
+    if (keys.isEmpty()) return null
+    fun value(key: String): String? {
+        if (key !in keys) return null
+        val element = overrides[key]?.value ?: return ""
+        if (element is JsonNull) return ""
+        return (element as? JsonPrimitive)?.contentOrNull ?: ""
+    }
+    return TagWritePatch(
+        comment = value("comment"),
+        releaseDate = value("releaseDate"),
+    )
+}
+
+
+internal fun tagWritePreviewError(row: ResultRow, pending: Set<String>): WritebackError? {
+    val patch = MetadataState(row).writebackValidationPatch(pending) ?: return null
+    val path = row.writebackPreviewTarget() ?: return null
+    return try {
+        SafeTagWriter.validate(path, patch)
+        null
+    } catch (e: TagWriteException) {
+        val code = e.code ?: return null
+        WritebackError(code, e.message ?: "Unsupported tag write")
+    } catch (_: Exception) {
+        null
+    }
+}
+
 internal suspend fun MetadataService.writeback(id: String, request: WritebackRequest, store: ArtworkStore, actor: UserPrincipal) =
     withContext(Dispatchers.IO) {
         try {
@@ -115,7 +159,14 @@ internal suspend fun MetadataService.writeback(id: String, request: WritebackReq
                 row.target() to state.patch(id, request.fields, row.writebackState(state, readonly = false).pending, store)
             }
             target.checkSource()
-            SafeTagWriter.prepare(target.path, patch).use { write ->
+            val prepared = try {
+                SafeTagWriter.prepare(target.path, patch)
+            } catch (e: TagWriteException) {
+                val code = e.code
+                if (code != null) throw ValidationException(e.message ?: "Unsupported tag write", code)
+                throw e
+            }
+            prepared.use { write ->
                 val backup = write.backup.fileName.toString()
                 val size = Files.size(write.staged)
                 val hash = checkNotNull(computeQuickHashSafe(write.staged, size))

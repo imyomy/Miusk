@@ -77,6 +77,65 @@ interface LibraryCatalogRepository {
     suspend fun getArtworkById(id: String): ArtworkRecord?
 }
 
+internal fun JdbcTransaction.trackFilterWhere(filter: TrackQueryFilter): Op<Boolean>? {
+    val conditions = mutableListOf<Op<Boolean>>()
+    if (filter.libraryId != null) conditions += (TracksTable.libraryId eq filter.libraryId)
+    if (filter.albumId != null) conditions += (TracksTable.albumId eq filter.albumId)
+    if (!filter.includeMissing) conditions += TracksTable.missingSince.isNull()
+
+    if (filter.artistId != null) {
+        val artistTracksSubQuery = TrackArtistsTable
+            .select(TrackArtistsTable.trackId)
+            .where { TrackArtistsTable.artistId eq filter.artistId }
+        conditions += (TracksTable.id inSubQuery artistTracksSubQuery)
+    }
+
+    if (filter.genreId != null) {
+        val genreTracksSubQuery = TrackGenresTable
+            .select(TrackGenresTable.trackId)
+            .where { TrackGenresTable.genreId eq filter.genreId }
+        conditions += (TracksTable.id inSubQuery genreTracksSubQuery)
+    }
+
+    val trimmedGenreName = filter.genreName?.trim().orEmpty()
+    if (trimmedGenreName.isNotEmpty()) {
+        val matchedGenreId = GenresTable
+            .select(GenresTable.id)
+            .where { GenresTable.normalizedName eq trimmedGenreName.lowercase() }
+            .firstOrNull()
+            ?.get(GenresTable.id)
+        if (matchedGenreId == null) {
+            conditions += (TracksTable.id eq "")
+        } else {
+            val genreTracksSubQuery = TrackGenresTable
+                .select(TrackGenresTable.trackId)
+                .where { TrackGenresTable.genreId eq matchedGenreId }
+            conditions += (TracksTable.id inSubQuery genreTracksSubQuery)
+        }
+    }
+
+    if (filter.fromYear != null && filter.toYear != null) {
+        val minYear = minOf(filter.fromYear, filter.toYear)
+        val maxYear = maxOf(filter.fromYear, filter.toYear)
+        conditions += (TracksTable.year greaterEq minYear) and (TracksTable.year lessEq maxYear)
+    } else if (filter.fromYear != null) {
+        conditions += (TracksTable.year greaterEq filter.fromYear)
+    } else if (filter.toYear != null) {
+        conditions += (TracksTable.year lessEq filter.toYear)
+    }
+
+    val trimmedQuery = filter.query?.trim().orEmpty()
+    if (trimmedQuery.isNotEmpty()) {
+        val pattern = LikePattern("%${escapeLikePattern(trimmedQuery.lowercase())}%", escapeChar = '\\')
+        conditions += (
+            (TracksTable.title.lowerCase() like pattern) or
+                (TracksTable.displayArtist.lowerCase() like pattern) or
+                (TracksTable.relativePath.lowerCase() like pattern)
+            )
+    }
+    return conditions.reduceOrNull { acc, op -> acc and op }
+}
+
 class ExposedLibraryCatalogRepository(
     private val db: DatabaseManager,
 ) : LibraryCatalogRepository {
@@ -672,60 +731,7 @@ class ExposedLibraryCatalogRepository(
     }
 
     override suspend fun queryTracks(filter: TrackQueryFilter): PageResult<TrackRecord> = db.dbRead {
-        val conditions = mutableListOf<Op<Boolean>>()
-        if (filter.libraryId != null) conditions += (TracksTable.libraryId eq filter.libraryId)
-        if (filter.albumId != null) conditions += (TracksTable.albumId eq filter.albumId)
-        if (!filter.includeMissing) conditions += TracksTable.missingSince.isNull()
-
-        if (filter.artistId != null) {
-            val artistTracksSubQuery = TrackArtistsTable
-                .select(TrackArtistsTable.trackId)
-                .where { TrackArtistsTable.artistId eq filter.artistId }
-            conditions += (TracksTable.id inSubQuery artistTracksSubQuery)
-        }
-
-        if (filter.genreId != null) {
-            val genreTracksSubQuery = TrackGenresTable
-                .select(TrackGenresTable.trackId)
-                .where { TrackGenresTable.genreId eq filter.genreId }
-            conditions += (TracksTable.id inSubQuery genreTracksSubQuery)
-        }
-
-        val trimmedGenreName = filter.genreName?.trim().orEmpty()
-        if (trimmedGenreName.isNotEmpty()) {
-            val matchedGenreId = GenresTable
-                .select(GenresTable.id)
-                .where { GenresTable.normalizedName eq trimmedGenreName.lowercase() }
-                .firstOrNull()
-                ?.get(GenresTable.id)
-                ?: return@dbRead PageResult(emptyList(), 0L)
-            val genreTracksSubQuery = TrackGenresTable
-                .select(TrackGenresTable.trackId)
-                .where { TrackGenresTable.genreId eq matchedGenreId }
-            conditions += (TracksTable.id inSubQuery genreTracksSubQuery)
-        }
-
-        if (filter.fromYear != null && filter.toYear != null) {
-            val minYear = minOf(filter.fromYear, filter.toYear)
-            val maxYear = maxOf(filter.fromYear, filter.toYear)
-            conditions += (TracksTable.year greaterEq minYear) and (TracksTable.year lessEq maxYear)
-        } else if (filter.fromYear != null) {
-            conditions += (TracksTable.year greaterEq filter.fromYear)
-        } else if (filter.toYear != null) {
-            conditions += (TracksTable.year lessEq filter.toYear)
-        }
-
-        val trimmedQuery = filter.query?.trim().orEmpty()
-        if (trimmedQuery.isNotEmpty()) {
-            val pattern = LikePattern("%${escapeLikePattern(trimmedQuery.lowercase())}%", escapeChar = '\\')
-            conditions += (
-                (TracksTable.title.lowerCase() like pattern) or
-                    (TracksTable.displayArtist.lowerCase() like pattern) or
-                    (TracksTable.relativePath.lowerCase() like pattern)
-                )
-        }
-
-        val whereOp = conditions.reduceOrNull { acc, op -> acc and op }
+        val whereOp = trackFilterWhere(filter)
         val countQuery = if (whereOp != null) TracksTable.selectAll().where { whereOp } else TracksTable.selectAll()
         val total = countQuery.count()
         if (total == 0L) return@dbRead PageResult(emptyList(), 0L)
@@ -1234,7 +1240,7 @@ internal fun ResultRow.toArtist(): ArtistRecord = ArtistRecord(
 )
 
 /** First available track cover in the artist's catalog order. */
-private const val DEFAULT_ARTIST_ARTWORK_SQL = """(SELECT t.artwork_id FROM track_artists ta
+internal const val DEFAULT_ARTIST_ARTWORK_SQL = """(SELECT t.artwork_id FROM track_artists ta
     JOIN tracks t ON t.id = ta.track_id
     WHERE ta.artist_id = artists.id AND t.missing_since IS NULL AND t.artwork_id IS NOT NULL
     ORDER BY t.year DESC, t.disc_number, t.track_number, t.sort_title, t.id LIMIT 1)"""

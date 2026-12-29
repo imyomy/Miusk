@@ -49,7 +49,7 @@ class LibraryScannerLifecycleTest {
                 settingsRepository = ExposedLibrarySettingsRepository(db, config.library),
                 catalogRepository = ExposedLibraryCatalogRepository(db),
                 scanJobRepository = jobs,
-                artworkStore = ArtworkStore(db, temp.toString()),
+                artworkStore = ArtworkStore(db, temp.toString(), temp.resolve("cache").toString()),
                 fileLockManager = AudioFileLockManager(),
                 eventBus = events,
                 sourceScanners = mapOf(LibrarySourceType.LOCAL_FS to source),

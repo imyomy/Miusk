@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type {
   GenreResponse,
@@ -9,8 +9,7 @@ import type {
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError } from '@miusk/shared'
 import { queryTracksFn } from '@/server/catalog.functions'
-import { toastManager } from '@/components/ui/toast'
-import { collectTracks, shuffleTracks } from './track-row-utils'
+import { shuffleTracks } from './track-row-utils'
 import SelectAllIcon from '~icons/material-symbols/select-all-rounded'
 import DeselectIcon from '~icons/material-symbols/deselect-rounded'
 import { TrackIcon } from '@/components/icons'
@@ -77,16 +76,6 @@ export function TracksPage({
   const navigate = useNavigate({ from: '/tracks' })
   const selectionScope = JSON.stringify({ ...search, page: undefined })
   const selection = useTrackSelection(selectionScope)
-  const collecting = useRef<AbortController | null>(null)
-  const [selectingAll, setSelectingAll] = useState(false)
-  const selecting = selection.tracks !== null
-  useEffect(() => {
-    setSelectingAll(false)
-    return () => {
-      collecting.current?.abort()
-      collecting.current = null
-    }
-  }, [selectionScope, selecting])
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
@@ -171,24 +160,16 @@ export function TracksPage({
     return result.data
   }
 
-  const allSelected = selection.tracks?.length === total
+  const selectionFilters = {
+    q: search.q?.trim() || undefined,
+    libraryId: search.libraryId,
+    genreId: search.genreId,
+  }
+  const allSelected = selection.active && selection.count === total
   const SelectionIcon = allSelected ? DeselectIcon : SelectAllIcon
-  const selectAll = async () => {
-    if (collecting.current) return
-    const controller = new AbortController()
-    collecting.current = controller
-    setSelectingAll(true)
-    try {
-      const all = await collectTracks(total, loadPage, controller.signal)
-      if (!controller.signal.aborted) selection.select(all)
-    } catch (error) {
-      if (!controller.signal.aborted) toastManager.add({ type: 'error', title: (error as Error).message })
-    } finally {
-      if (collecting.current === controller) {
-        collecting.current = null
-        setSelectingAll(false)
-      }
-    }
+  const selectAll = () => {
+    if (selection.kind === 'filtered') selection.selectAllFiltered()
+    else selection.selectFiltered(selectionFilters, total)
   }
 
   const playResults = async (shuffle: boolean, index = 0) => {
@@ -275,12 +256,11 @@ export function TracksPage({
           {!!displayedTracks.length && (
             <SelectTracksButton selection={selection} />
           )}
-          {selection.tracks && scope === 'all' && total > tracks.length ? (
+          {selection.active && scope === 'all' && total > tracks.length ? (
             <Button
               variant="secondary"
               className="gap-1.5 @max-xl:px-3"
-              loading={selectingAll}
-              onClick={() => allSelected ? selection.select([]) : void selectAll()}
+              onClick={() => (allSelected ? selection.select([]) : selectAll())}
             >
               <SelectionIcon aria-hidden="true" className="size-5" />
               {allSelected ? '清空选择' : hasFilters ? '全选筛选结果' : '全选曲库'}
@@ -348,7 +328,6 @@ export function TracksPage({
         <TrackTable
           selection={selection}
           key={selectionScope}
-          selectingAll={selectingAll}
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
           onPlay={playAt}

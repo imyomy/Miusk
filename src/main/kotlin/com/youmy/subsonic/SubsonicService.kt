@@ -365,46 +365,29 @@ class SubsonicService(
                 emptyList()
             }
         } else {
-            val allowedArtistIds = if (libraryId != null && safeArtistCount > 0) {
-                catalogRepository.listAllArtists(libraryId).map { it.id }.toSet()
-            } else {
-                null
-            }
             artists = if (safeArtistCount > 0) {
-                val searchLimit = if (allowedArtistIds != null) 1000 else (safeArtistOffset + safeArtistCount).coerceIn(1, 1000)
-                val ids = searchIndex.search(normalizedQuery, SearchEntityType.ARTIST, searchLimit)
-                    .map { it.entityId }
-                    .distinct()
-                    .let { list -> if (allowedArtistIds != null) list.filter { it in allowedArtistIds } else list }
-                    .drop(safeArtistOffset)
-                    .take(safeArtistCount)
+                val ids = searchIndex.searchPage(
+                    normalizedQuery, SearchEntityType.ARTIST, libraryId, safeArtistCount, safeArtistOffset,
+                ).map { it.entityId }.distinct()
                 catalogRepository.getArtistsByIds(ids)
             } else {
                 emptyList()
             }
 
             albums = if (safeAlbumCount > 0) {
-                val searchLimit = if (libraryId != null) 1000 else (safeAlbumOffset + safeAlbumCount).coerceIn(1, 1000)
-                val ids = searchIndex.search(normalizedQuery, SearchEntityType.ALBUM, searchLimit)
-                    .map { it.entityId }
-                    .distinct()
-                if (libraryId == null) {
-                    catalogRepository.getAlbumsByIds(ids.drop(safeAlbumOffset).take(safeAlbumCount))
-                } else {
-                    catalogRepository.getAlbumsByIds(ids, libraryId).drop(safeAlbumOffset).take(safeAlbumCount)
-                }
+                val ids = searchIndex.searchPage(
+                    normalizedQuery, SearchEntityType.ALBUM, libraryId, safeAlbumCount, safeAlbumOffset,
+                ).map { it.entityId }.distinct()
+                catalogRepository.getAlbumsByIds(ids, libraryId)
             } else {
                 emptyList()
             }
 
             tracks = if (safeSongCount > 0) {
-                val searchLimit = if (libraryId != null) 1000 else (safeSongOffset + safeSongCount).coerceIn(1, 1000)
-                val ids = searchIndex.search(normalizedQuery, SearchEntityType.TRACK, searchLimit)
-                    .map { it.entityId }
-                    .distinct()
-                val hydrated = catalogRepository.getTracksByIds(ids)
-                val filtered = if (libraryId != null) hydrated.filter { it.libraryId == libraryId } else hydrated
-                filtered.drop(safeSongOffset).take(safeSongCount)
+                val ids = searchIndex.searchPage(
+                    normalizedQuery, SearchEntityType.TRACK, libraryId, safeSongCount, safeSongOffset,
+                ).map { it.entityId }.distinct()
+                catalogRepository.getTracksByIds(ids)
             } else {
                 emptyList()
             }
@@ -877,7 +860,7 @@ class SubsonicService(
         }
 
         var offsetMs = 0L
-        val timedEntries = mutableListOf<Pair<Long, String>>()
+        val rawEntries = mutableListOf<Pair<Long, String>>()
         for (rawLine in rawLines) {
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty()) continue
@@ -892,11 +875,11 @@ class SubsonicService(
             if (leadingTimes.isEmpty()) continue
             val lyricText = LRC_ANY_TIMESTAMP_REGEX.replace(body, "").trim()
             if (lyricText.isEmpty()) continue
-            for (rawMs in leadingTimes) {
-                // Standard LRC: positive [offset:ms] shifts lyrics earlier.
-                val adjustedMs = (rawMs - offsetMs).coerceAtLeast(0L)
-                timedEntries.add(adjustedMs to lyricText)
-            }
+            for (rawMs in leadingTimes) rawEntries.add(rawMs to lyricText)
+        }
+        // Standard LRC offset applies to every line regardless of where the tag appears.
+        val timedEntries = rawEntries.map { (rawMs, lyricText) ->
+            (rawMs - offsetMs).coerceAtLeast(0L) to lyricText
         }
 
         if (timedEntries.isEmpty()) {
