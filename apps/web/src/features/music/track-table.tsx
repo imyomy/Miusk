@@ -1,5 +1,5 @@
 import { Checkbox } from '@/components/ui/checkbox'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hasPermission, formatLibraryError } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
@@ -78,9 +78,28 @@ export function TrackTable({
   const selectedIds = new Set(chosen.map((track) => track.id))
   const isSelected = (id: string) =>
     selection.kind === 'filtered' ? !excluded.has(id) : selectedIds.has(id)
-  const [batchOpen, setBatchOpen] = useState(false)
   const [editTracks, setEditTracks] = useState<TrackResponse[]>()
   const [editResolving, setEditResolving] = useState(false)
+  const editRequest = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      editRequest.current += 1
+    }
+  }, [])
+  useEffect(() => {
+    editRequest.current += 1
+    setEditResolving(false)
+    setEditTracks(undefined)
+  }, [
+    selection.filters,
+    selection.kind === 'filtered' ? selection.excludedIds : undefined,
+    selection.tracks,
+    selection.total,
+    selection.kind,
+  ])
   const [batch, setBatch] = useState<{ kind: BatchKind; source: BatchMatchSource }>()
   const createSelection = useServerFn(createTrackSelectionFn)
   const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
@@ -100,6 +119,8 @@ export function TrackTable({
   const toggleAll = () => selection.togglePage(unique)
   async function openTagEditor() {
     if (!canEdit || !chosenCount || chosenCount > 500 || editResolving) return
+    const request = ++editRequest.current
+    setEditTracks(undefined)
     if (selection.kind !== 'filtered') {
       setEditTracks(chosen)
       return
@@ -109,6 +130,7 @@ export function TrackTable({
       const created = await createSelection({
         data: { ...selection.filters, excludeIds: selection.excludedIds },
       })
+      if (!mounted.current || editRequest.current !== request) return
       if (!created.ok) throw Error(formatLibraryError(created.error))
       if (created.data.total > 500)
         throw Error('批量编辑标签一次最多 500 首')
@@ -117,16 +139,23 @@ export function TrackTable({
       const page = await loadSelectionPage({
         data: { selectionId: created.data.selectionId, offset: 0, limit: 500 },
       })
+      if (!mounted.current || editRequest.current !== request) return
       if (!page.ok) throw Error(formatLibraryError(page.error))
       const resolved = page.data.items.map((item) => item.track)
       if (resolved.length !== page.data.total)
         throw Error('所选曲目已变化，请重新选择')
       setEditTracks(resolved)
     } catch (error) {
+      if (!mounted.current || editRequest.current !== request) return
       toastManager.add({ type: 'error', title: (error as Error).message })
     } finally {
-      setEditResolving(false)
+      if (mounted.current && editRequest.current === request) setEditResolving(false)
     }
+  }
+  function closeTagEditor() {
+    editRequest.current += 1
+    setEditResolving(false)
+    setEditTracks(undefined)
   }
   function openBatchMatch(kind: BatchKind) {
     if (selection.kind === 'filtered') {
@@ -438,14 +467,11 @@ export function TrackTable({
           close={() => setBatch(undefined)}
         />
       )}
-      {batchOpen && editTracks?.[0] && (
+      {editTracks?.[0] && (
         <TrackTagDialog
           track={editTracks[0]}
           selection={editTracks}
-          onClose={() => {
-            setBatchOpen(false)
-            setEditTracks(undefined)
-          }}
+          onClose={closeTagEditor}
           onSaved={() => selection.clear()}
         />
       )}

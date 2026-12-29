@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
+import { formatLibraryError } from '@miusk/shared'
 import type { TrackResponse } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -58,6 +59,12 @@ interface BatchItem {
   track: TrackResponse
   revision?: number
 }
+
+type LoadError =
+  | { kind: 'start'; message: string }
+  | { kind: 'page'; message: string; selectionId: string; offset: number }
+  | { kind: 'expired'; message: string }
+  | { kind: 'changed'; message: string }
 
 const ResultItem = memo(function ResultItem({
   row,
@@ -183,7 +190,7 @@ export function BatchMatchDialog({
   const [batchOffset, setBatchOffset] = useState(0)
   const [total, setTotal] = useState(initialCount)
   const [starting, setStarting] = useState(false)
-  const [startError, setStartError] = useState('')
+  const [loadError, setLoadError] = useState<LoadError>()
   const [rows, setRows] = useState<Record<string, BatchRow>>({})
   const [page, setPage] = useState(1)
   const [manual, inspect] = useState<TrackResponse>()
@@ -191,15 +198,30 @@ export function BatchMatchDialog({
   const [progress, setProgress] = useState<{ saving: boolean; done: number; total: number }>()
   const [stopping, setStopping] = useState(false)
   const controller = useRef<AbortController | null>(null)
-  useEffect(() => () => controller.current?.abort(), [])
+  const mounted = useRef(true)
+  const loadRequest = useRef(0)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      loadRequest.current += 1
+      controller.current?.abort()
+    }
+  }, [])
   const tracks = items.map((item) => item.track)
   const results = tracks.map((t) => rows[t.id]).filter(Boolean)
   const pending = results.filter((row) => row.result?.previewId && !row.saved && !row.error)
   const chosen = pending.filter((row) => row.selected)
   const saved = results.filter((row) => row.saved).length
   const errors = results.filter((row) => row.error)
+  const unprocessed = items.filter(({ track }) => {
+    const row = rows[track.id]
+    return !row?.result && !row?.error && !row?.saved
+  })
   const busy = !!progress || starting
   const allowed = providers.length > 0 && Object.keys(options.fields).length > 0
+  const retryBlocked =
+    !!loadError && !allowed && (loadError.kind === 'start' || loadError.kind === 'expired')
   const update = useCallback(
     (row: BatchRow) => setRows((old) => ({ ...old, [row.track.id]: row })),
     [],
@@ -209,7 +231,7 @@ export function BatchMatchDialog({
     saving = false,
     baseRows: Record<string, BatchRow> = rows,
   ) {
-    if (controller.current || !batchItems.length) return
+    if (controller.current || !batchItems.length || !mounted.current) return
     const current = new AbortController()
     controller.current = current
     setReview(true)
@@ -242,8 +264,12 @@ export function BatchMatchDialog({
             const commit = (revision: number, previewId: string) =>
               apply({ data: { id, revision, previewId } })
             let response = await commit(plan.revision, plan.previewId!)
-            if (!response.ok && response.error.code === 'SCRAPE_EXPIRED' && row.providerId) {
+            if (!current.signal.aborted && !response.ok && response.error.code === 'SCRAPE_EXPIRED' && row.providerId) {
               const fresh = await lookup(row.providerId)
+              if (current.signal.aborted) {
+                next[id] = row
+                return
+              }
               if (!samePreview(plan, fresh)) throw Error('匹配内容已变化，请重新核对')
               response = await commit(fresh.revision, fresh.previewId!)
             }
@@ -253,28 +279,80 @@ export function BatchMatchDialog({
             next[id] = await matchTrack(track, providers, lookup, current.signal)
           }
         } catch (e) {
-          next[id] = { track, error: (e as Error).message }
+          if (saving && current.signal.aborted && row) next[id] = row
+          else next[id] = { track, error: (e as Error).message }
         }
         done++
-        if (performance.now() - lastPaint > 150) {
+        if (mounted.current && performance.now() - lastPaint > 150) {
           lastPaint = performance.now()
           setRows({ ...next })
           setProgress({ saving, done, total: batchItems.length })
         }
       })
-      setRows(next)
+      if (mounted.current) setRows(next)
     } finally {
-      controller.current = null
-      setProgress(undefined)
-      if (saving) {
+      if (controller.current === current) controller.current = null
+      if (mounted.current) setProgress(undefined)
+      if (saving && mounted.current) {
         void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'online-match' })
         void router.invalidate()
       }
     }
   }
+  async function loadBatchPage(
+    selectionId: string,
+    offset: number,
+    request = ++loadRequest.current,
+  ) {
+    if (!mounted.current || controller.current) return
+    setStarting(true)
+    setLoadError(undefined)
+    try {
+      const result = await loadSelectionPage({
+        data: { selectionId, offset, limit: selectionBatchSize },
+      })
+      if (!mounted.current || loadRequest.current !== request) return
+      if (!result.ok) {
+        if (result.error.code === 'TRACK_SELECTION_EXPIRED') {
+          setLoadError({ kind: 'expired', message: formatLibraryError(result.error) })
+        } else {
+          setLoadError({
+            kind: 'page',
+            message: formatLibraryError(result.error),
+            selectionId,
+            offset,
+          })
+        }
+        return
+      }
+      const next = result.data
+      const batchItems = next.items.map(({ track, revision }) => ({ track, revision }))
+      setItems(batchItems)
+      setBatchOffset(next.offset)
+      setNextOffset(next.nextOffset ?? null)
+      setPage(1)
+      setRows({})
+      if (!batchItems.length) {
+        setReview(true)
+        return
+      }
+      await run(batchItems, false, {})
+    } catch (error) {
+      if (!mounted.current || loadRequest.current !== request) return
+      setLoadError({
+        kind: 'page',
+        message: (error as Error).message,
+        selectionId,
+        offset,
+      })
+    } finally {
+      if (mounted.current && loadRequest.current === request) setStarting(false)
+    }
+  }
   async function start() {
     if (busy || !allowed) return
-    setStartError('')
+    const request = ++loadRequest.current
+    setLoadError(undefined)
     if (source.kind === 'tracks') {
       const batchItems = source.tracks.map((track) => ({ track }))
       setItems(batchItems)
@@ -291,65 +369,45 @@ export function BatchMatchDialog({
     }
     setStarting(true)
     try {
-      const created = unwrap(
-        await createSelection({
-          data: { ...source.filters, excludeIds: source.excludeIds },
-        }),
-      )
-      setSelectionId(created.selectionId)
-      setTotal(created.total)
-      const first = unwrap(
-        await loadSelectionPage({
-          data: { selectionId: created.selectionId, offset: 0, limit: selectionBatchSize },
-        }),
-      )
-      const batchItems = first.items.map(({ track, revision }) => ({ track, revision }))
-      setItems(batchItems)
-      setBatchOffset(first.offset)
-      setNextOffset(first.nextOffset ?? null)
-      setRows({})
-      if (!batchItems.length) {
-        setReview(true)
+      const created = await createSelection({
+        data: { ...source.filters, excludeIds: source.excludeIds },
+      })
+      if (!mounted.current || loadRequest.current !== request) return
+      if (!created.ok) {
+        if (created.error.code === 'TRACK_SELECTION_EXPIRED') {
+          setLoadError({ kind: 'expired', message: formatLibraryError(created.error) })
+        } else {
+          setLoadError({ kind: 'start', message: formatLibraryError(created.error) })
+        }
         return
       }
-      await run(batchItems, false, {})
+      if (created.data.total !== source.total) {
+        setLoadError({
+          kind: 'changed',
+          message: `筛选结果数量已变化（原 ${source.total} 首，现 ${created.data.total} 首），请刷新列表后重新全选`,
+        })
+        return
+      }
+      setSelectionId(created.data.selectionId)
+      setTotal(created.data.total)
+      await loadBatchPage(created.data.selectionId, 0, request)
     } catch (error) {
-      setStartError((error as Error).message)
+      if (!mounted.current || loadRequest.current !== request) return
+      setLoadError({ kind: 'start', message: (error as Error).message })
     } finally {
-      setStarting(false)
+      if (mounted.current && loadRequest.current === request) setStarting(false)
     }
   }
   async function nextBatch() {
-    if (busy || !selectionId || nextOffset == null) return
-    setStartError('')
-    setStarting(true)
-    try {
-      const next = unwrap(
-        await loadSelectionPage({
-          data: { selectionId, offset: nextOffset, limit: selectionBatchSize },
-        }),
-      )
-      const batchItems = next.items.map(({ track, revision }) => ({ track, revision }))
-      setItems(batchItems)
-      setBatchOffset(next.offset)
-      setNextOffset(next.nextOffset ?? null)
-      setPage(1)
-      setRows({})
-      if (!batchItems.length) {
-        setReview(true)
-        return
-      }
-      await run(batchItems, false, {})
-    } catch (error) {
-      setStartError((error as Error).message)
-    } finally {
-      setStarting(false)
-    }
+    if (busy || !selectionId || nextOffset == null || unprocessed.length || controller.current) return
+    await loadBatchPage(selectionId, nextOffset)
   }
-  const unprocessed = items.filter(({ track }) => {
-    const row = rows[track.id]
-    return !row?.result && !row?.error && !row?.saved
-  })
+  function retryLoad() {
+    const error = loadError
+    if (!error || busy || controller.current) return
+    if (error.kind === 'page') void loadBatchPage(error.selectionId, error.offset)
+    else if (error.kind === 'start' || error.kind === 'expired') void start()
+  }
   const skipped = results.length - pending.length - saved - errors.length
   const summary = [
     pending.length && `待保存 ${pending.length} 首`,
@@ -394,7 +452,20 @@ export function BatchMatchDialog({
           key={review ? `results-${page}-${batchOffset}` : 'options'}
           className="space-y-4 [--card:var(--background)]"
         >
-          {startError && <MatchError message={startError} retry={() => void start()} />}
+          {loadError && (
+            <MatchError
+              message={loadError.message}
+              retry={loadError.kind === 'changed' ? undefined : () => retryLoad()}
+              retryLabel={
+                loadError.kind === 'expired'
+                  ? '重新开始'
+                  : loadError.kind === 'page'
+                    ? '重试加载本批'
+                    : '重试'
+              }
+              retryDisabled={retryBlocked}
+            />
+          )}
           {!review ? (
             sources.error ? (
               <MatchError message={sources.error.message} retry={() => void sources.refetch()} />
@@ -512,6 +583,8 @@ export function BatchMatchDialog({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
+                  loadRequest.current += 1
+                  setLoadError(undefined)
                   setPage(1)
                   setRows({})
                   setReview(false)
@@ -540,7 +613,7 @@ export function BatchMatchDialog({
                 </Button>
               ) : (
                 <>
-                  {paged && nextOffset != null && (
+                  {paged && nextOffset != null && !unprocessed.length && !loadError && (
                     <Button disabled={busy} onClick={() => void nextBatch()}>
                       {starting ? '加载中…' : '匹配下一批'}
                     </Button>
@@ -556,7 +629,11 @@ export function BatchMatchDialog({
               <Button variant="ghost" disabled={busy} onClick={close}>
                 取消
               </Button>
-              <Button disabled={!allowed || busy} loading={starting} onClick={() => void start()}>
+              <Button
+                disabled={!allowed || busy || loadError?.kind === 'changed'}
+                loading={starting}
+                onClick={() => void start()}
+              >
                 开始匹配
               </Button>
             </>

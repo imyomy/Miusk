@@ -38,7 +38,17 @@ export function useMatchSources() {
   })
 }
 
-export function MatchError({ message, retry }: { message: string; retry?: () => void }) {
+export function MatchError({
+  message,
+  retry,
+  retryLabel = '重试',
+  retryDisabled = false,
+}: {
+  message: string
+  retry?: () => void
+  retryLabel?: string
+  retryDisabled?: boolean
+}) {
   return (
     <Alert variant="error">
       <ErrorIcon />
@@ -46,8 +56,8 @@ export function MatchError({ message, retry }: { message: string; retry?: () => 
         <div className="flex items-center justify-between gap-2">
           {message}
           {retry && (
-            <Button size="xs" variant="ghost" onClick={retry}>
-              重试
+            <Button disabled={retryDisabled} size="xs" variant="ghost" onClick={retry}>
+              {retryLabel}
             </Button>
           )}
         </div>

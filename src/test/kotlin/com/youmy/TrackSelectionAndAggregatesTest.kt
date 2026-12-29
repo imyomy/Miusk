@@ -250,5 +250,64 @@ class TrackSelectionAndAggregatesTest {
         val genre = genres.single { it.name == "Batch Genre" }
         assertEquals(2, genre.trackCount)
         assertEquals(1, genre.albumCount)
+        // The merged batch refresh updates every changed track's search document in one pass.
+        val hits = get<SearchResponse>("search?q=Batch+Album&type=TRACK&limit=10").tracks
+        assertEquals(tracks.map { it.id }.toSet(), hits.map { it.id }.toSet())
+        assertTrue(get<SearchResponse>("search?q=Artist+One&type=TRACK").tracks.isEmpty())
+    }
+
+    @Test
+    fun `album counts do not double count primary and album credits and multi-genre albums stay exact`() = withLibrary {
+        Files.write(music.resolve("two.wav"), buildTestWav("Second song", "Second Artist", "Second Album", "2021", "Pop"))
+        scan()
+        val tracks = get<TrackPageResponse>("tracks?limit=50").items.associateBy { it.relativePath }
+        suspend fun edit(id: String, changes: String) {
+            val state = get<TrackMetadata>("tracks/$id/metadata")
+            val response = client.patch("/api/v1/tracks/$id/metadata") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody("""{"revision":${state.revision},"changes":$changes}""")
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        edit(tracks.getValue("one.wav").id,
+            """{"artists":["Main"],"albumTitle":"Shared","albumArtists":["Main","Feature"],"genres":["Rock","Jazz"]}""")
+        edit(tracks.getValue("two.wav").id,
+            """{"artists":["Other"],"albumTitle":"Other Album","albumArtists":["Other","Main"],"genres":["Rock"]}""")
+
+        val artists = get<ArtistPageResponse>("artists?limit=50").items.associateBy { it.name }
+        // Main is both primary artist and album artist on Shared; it must only count Shared once.
+        assertEquals(2, artists.getValue("Main").albumCount)
+        assertEquals(1, artists.getValue("Feature").albumCount)
+        assertEquals(1, artists.getValue("Other").albumCount)
+
+        val albums = get<AlbumPageResponse>("albums?limit=50").items.associateBy { it.title }
+        assertEquals(listOf("Feature", "Main"), albums.getValue("Shared").let { album ->
+            get<AlbumDetailResponse>("albums/${album.id}").artists.map { it.name }.sorted()
+        })
+        val genres = get<GenreListResponse>("genres").genres.associateBy { it.name }
+        assertEquals(2, genres.getValue("Rock").trackCount)
+        assertEquals(2, genres.getValue("Rock").albumCount)
+        assertEquals(1, genres.getValue("Jazz").trackCount)
+        assertEquals(1, genres.getValue("Jazz").albumCount)
+    }
+
+    @Test
+    fun `incremental search index removes missing tracks and keeps existing updates`() = withLibrary {
+        Files.write(music.resolve("two.wav"), buildTestWav("Second unique marker", "Artist Two", "Album Two", "2021", "Rock"))
+        scan()
+        val track = get<TrackPageResponse>("tracks?limit=50").items.single { it.relativePath == "two.wav" }
+        val state = get<TrackMetadata>("tracks/${track.id}/metadata")
+        val renamed = client.patch("/api/v1/tracks/${track.id}/metadata") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"revision":${state.revision},"changes":{"title":"Indexed title marker"}}""")
+        }
+        assertEquals(HttpStatusCode.OK, renamed.status)
+        assertEquals(track.id, get<SearchResponse>("search?q=Indexed+title&type=TRACK").tracks.single().id)
+        Files.delete(music.resolve("two.wav"))
+        val missing = scan(TriggerScanRequest(ScanType.FULL))
+        assertEquals(1, missing.missingCount)
+        assertTrue(get<SearchResponse>("search?q=Indexed+title&type=TRACK").tracks.isEmpty())
     }
 }
