@@ -22,7 +22,8 @@ test.skipIf(!chrome)('player transitions and delayed lyrics binding in Chromium'
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
               export const useServerFn = fn => fn
-              export const scrobbleTrackFn = async () => {}
+              window.playEvents = []
+              export const scrobbleTrackFn = async ({ data }) => window.playEvents.push(data)
               export const toastManager = { add() {} }
             `,
             loader: 'js',

@@ -53,6 +53,21 @@ flushSync(() => player.playTrack(b, [a, b], 1, 9))
 check(media.currentTime === 9, 'same-track lyric seek failed')
 flushSync(() => player.playTrack(b, [a, b], 1, 0))
 check(media.currentTime === 0, 'normal selection did not restart')
+Object.defineProperty(media, 'paused', { configurable: true, value: false })
+function advance(seconds) {
+  media.currentTime = seconds
+  flushSync(() => media.dispatchEvent(new Event('timeupdate')))
+}
+advance(1)
+const started = Date.now()
+advance(11)
+advance(12)
+check(window.playEvents.length === 1, 'duplicate listening event')
+const event = window.playEvents[0]
+check(event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
+  event.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone &&
+  event.listenedMs === undefined, 'invalid listening event')
+delete media.paused
 delete media.readyState
 flushSync(() => player.playQueue([a, a, b]))
 flushSync(() => player.seek(15))

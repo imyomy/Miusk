@@ -57,6 +57,25 @@ class PlayHistoryTest {
         }
 
     @Test
+    fun `untimed scrobbles do not acquire a server date or an invented duration`() = withLibrary {
+        scan()
+        val track = get<TrackPageResponse>("tracks").items.single().id
+        val response = client.post("/api/v1/scrobble") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(ScrobbleRequest(track))
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val play = get<PlayHistoryPage>("plays/history").items.single()
+        assertEquals(PlaySource.SCROBBLE, play.source)
+        assertNull(play.playedAtMs)
+        assertNull(play.timeZone)
+        assertNull(play.localDate)
+        assertNull(play.listenedMs)
+        assertNull(play.deviceId)
+    }
+
+    @Test
     fun `late plays sync by insertion cursor and retain original date across retries`() = withLibrary {
         scan()
         val id = get<TrackPageResponse>("tracks").items.single().id
