@@ -205,21 +205,34 @@ docker compose up -d
 
 `MIUSK_VERSION` 已在 `.env` 中固定为该发布版本，可按需调整其余配置。音乐目录只读挂载；命名卷由 Compose 管理并保留在 `docker compose down` 之后，**不要执行 `docker compose down -v`**，否则会删除 `/data`、`/plugins`、`/cache` 对应的命名卷。
 
-发布 Compose 默认把 Web 和后端都绑定在 `127.0.0.1`，且 `MIUSK_AUTH_ALLOW_REGISTRATION=false`（首位注册用户仍会成为管理员，初始化完成后不再开放公开注册）。请先在本机打开 `http://127.0.0.1:${MIUSK_WEB_PORT:-3000}` 完成首个管理员注册，再根据需要通过 `MIUSK_WEB_BIND=0.0.0.0` 或反向代理开放访问。后端直接端口只供本机或 OpenSubsonic 客户端使用；对外提供服务时请通过防火墙或反向代理限制，并保留 `X-Forwarded-Proto` 以便 `MIUSK_COOKIE_SECURE=auto` 判定 HTTPS Cookie。反向代理需为 `/api/scans/events` 与 `/api/tracks/` 关闭响应缓冲，以保持 SSE 与 Range 流式播放。
+发布 Compose 默认把 Web 和后端都绑定在 `127.0.0.1`，且 `MIUSK_AUTH_ALLOW_REGISTRATION=false`（首位注册用户仍会成为管理员，初始化完成后不再开放公开注册）。请先在本机打开 `http://127.0.0.1:${MIUSK_WEB_PORT:-3000}` 完成首个管理员注册，再根据需要通过 `MIUSK_WEB_BIND=0.0.0.0` 或反向代理开放访问。后端直接端口只供本机或 OpenSubsonic 客户端使用；对外提供服务时请通过防火墙或反向代理限制，并按下节配置可信代理。反向代理需为 `/api/scans/events` 与 `/api/tracks/` 关闭响应缓冲，以保持 SSE 与 Range 流式播放。
+
+### 客户端地址与 HTTPS 反代
+
+- Web 直连时留空 `MIUSK_WEB_TRUSTED_PROXIES`。生产 Web 会忽略客户端传入的 `X-Forwarded-For/Host/Proto`，使用 TCP 对端地址。
+- 通过反代接入时，将 **Web 实际看到的反代 IP** 写入 `MIUSK_WEB_TRUSTED_PROXIES`（逗号分隔的单个 IP，不支持 CIDR）。入口代理必须覆盖 `X-Forwarded-Host` 和 `X-Forwarded-Proto`，并将已核实的客户端地址放在 `X-Forwarded-For` 最右侧。多级代理需在最后一跳先解析出真实地址。HTTPS 可用 `MIUSK_COOKIE_SECURE=true` 强制安全 Cookie。
+- 如需按客户端地址审计和限流，将 **后端实际看到的 Web IP** 加入 `MIUSK_TRUSTED_PROXIES`。可用下面的命令查看当前 Web 容器地址。修改 `.env` 后运行 `docker compose up -d` 并在会话列表核对地址。容器重建后 IP 可能变化，需重新核对。留空时后端只认直连地址，Web 用户共享限流额度。
+- 只信任受控入口。若 Docker 网关或 NAT 使直连用户和代理共用来源 IP，先限制 Web 端口仅供代理访问。不要把普通客户端所在网段加入信任列表。
+
+```bash
+docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q miusk-web)"
+```
 
 ### 发布流程
 
 在 GitHub 创建并发布预发布（例如 `gh release create v0.1.0-alpha.1 --prerelease --title ... --notes ...`）后，[release 工作流](.github/workflows/release.yml)自动执行：
 
 1. 用支持 SHA-256 Git 仓库的 `actions/checkout@v7.0.1` 检出主仓与公开子模块，运行后端子模块锁校验、测试、Fat JAR 构建、Web 构建、类型校验和 Web 浏览器测试；
-2. 以本地构建上下文（不使用依赖 40 位 SHA 的远程 Git 构建上下文）构建并推送后端与 Web 的多架构镜像，仅推送固定版本标签及 alpha 标签；
-3. 生成与标签版本同步的 `docker-compose.yml` 与 `env.example` 附件并上传到同一个 Release（`env.example` 不带开头点号；重复执行使用 `--clobber`）。
+2. 从检出的提交读取 OCI revision，构建并推送两个固定版本多架构镜像；
+3. 在 AMD64 runner 上按 digest 拉取两个镜像，验证初始化、认证、Cookie 轮换、客户端 IP、扫描、Range 和 SSE；
+4. 发布任务按队列串行执行。冒烟测试通过后，数字编号的 Alpha 版本才更新两个 `alpha` 标签，旧版本重跑会跳过更新。手动重发要求目标标签包含检查脚本，Alpha.1 这类缺少脚本的历史标签会在推送前停止。两个包分步更新，推送失败时尝试恢复原 digest。需要严格配对时使用固定版本；
+5. 上传 `docker-compose.yml`、`env.example` 和 `backup.sh` 到同一个 Release，重复执行使用 `--clobber`。
 
 工作流顶层只有 `contents: read`，镜像任务额外仅授予 `packages: write`，附件任务仅授予 `contents: write`，不持久化 checkout 凭据。`verify.yml` 同样使用 `actions/checkout@v7.0.1`；两仓公开，子模块通过 HTTPS 访问。
 
 ### 升级
 
-先停服备份数据（见下节），再修改 `.env` 中的 `MIUSK_VERSION` 为新的固定版本（或 `alpha`），然后：
+从 Alpha.1 升级时，先备份数据（见下节），再同步新版本的 Compose 文件并保留本地配置。已有 HTTPS 反代部署需按上节设置 `MIUSK_WEB_TRUSTED_PROXIES`，否则 Web 将忽略转发协议。之后每次升级都先备份，再修改 `.env` 中的 `MIUSK_VERSION` 为新的固定版本（或 `alpha`），然后：
 
 ```bash
 docker compose pull
@@ -238,18 +251,13 @@ docker compose up -d
 - `/cache`（`MIUSK_CACHE_DIR`）仅用于可重建的临时缓存和缩略图，不能替代 `/data/artworks` 中的封面原件。配置和环境变量（`.env` 等）也需一并保存。
 - `.jwt-secret`、`.subsonic-key` 等隐藏文件默认权限为 `600`，属于容器镜像内的运行用户 `miusk` 而不是宿主机当前用户。
 
-发布 Compose 命名卷备份示例把 `/data` 打包成单个压缩归档。归档通过宿主 shell 重定向写入，文件属于宿主当前用户，容器只读取卷数据，因此非 root 的 `miusk` 不需要写入宿主的 `backup/` 目录；`set -C` 防止覆盖已有归档。该命令会包含 `.jwt-secret`、`.subsonic-key` 等隐藏文件以及 `artworks/` 等目录：
+下载 Release 附件 [backup.sh](deploy/release/backup.sh) 到发布 Compose 目录（Alpha.1 没有此附件，可从当前源码复制），在该目录执行：
 
 ```bash
-mkdir -p backup
-archive="backup/miusk-data-$(date +%Y%m%d-%H%M%S).tgz"
-test ! -e "$archive" || { echo "backup already exists: $archive"; exit 1; }
-docker compose stop miusk
-CID="$(docker compose ps -aq miusk)"
-IMAGE="ghcr.io/iyoumy/miusk:$(sed -n 's/^MIUSK_VERSION=//p' .env)"
-( set -C; docker run --rm --volumes-from "$CID" --entrypoint tar "$IMAGE" -C /data -czf - . > "$archive" )
-docker compose start miusk
+sh backup.sh
 ```
+
+脚本仅备份 `/data`，包括隐藏密钥、SQLite 和封面原件。脚本会停止正在运行的后端，以只读方式挂载卷，检查压缩包可读后才生成 `backup/miusk-data-*.tgz`，权限为 `600`，同名文件不会被覆盖。正常完成或出错时都会尝试恢复原来的运行状态。请确认脚本成功退出，另存归档和配置。已有旧归档也请核对权限。
 
 如使用 `/plugins` 中的本地插件文件，请按同样方式另存归档；从仓库安装的插件及其设置保存在数据库内，已包含在 `/data` 归档中。
 

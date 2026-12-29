@@ -1,7 +1,6 @@
 package com.youmy.common
 
 import io.ktor.server.application.ApplicationCall
-import io.ktor.server.plugins.origin
 import org.slf4j.LoggerFactory
 
 /**
@@ -15,9 +14,10 @@ class ClientIpResolver(
     private val matchers: List<CidrMatcher> = buildMatchers(trustedProxies)
 
     fun resolve(call: ApplicationCall): String {
-        val remoteHost = normalizeHost(call.request.origin.remoteHost)
-        if (matchers.isEmpty() || !isTrusted(remoteHost)) {
-            return remoteHost.take(MAX_IP_LENGTH)
+        // Netty may reverse-resolve remoteHost to a container DNS name. Match the socket IP.
+        val peer = normalizeHost(call.request.local.remoteAddress)
+        if (matchers.isEmpty() || !isTrusted(peer)) {
+            return peer.take(MAX_IP_LENGTH)
         }
 
         val forwarded = call.request.headers["X-Forwarded-For"]
@@ -26,7 +26,7 @@ class ClientIpResolver(
             ?.filter { it.isNotEmpty() }
             .orEmpty()
         if (forwarded.isEmpty()) {
-            return remoteHost.take(MAX_IP_LENGTH)
+            return peer.take(MAX_IP_LENGTH)
         }
 
         for (idx in forwarded.indices.reversed()) {

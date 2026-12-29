@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published prerelease tag (for example v0.1.0-alpha.1)
+        description: Published tag containing the release smoke tests
         required: true
         type: string
 
@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || inputs.tag }}
-  cancel-in-progress: false
+  group: miusk-release
+  queue: max
 
 env:
   RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
           submodules: recursive
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
           submodules: recursive
           persist-credentials: false
       - name: Resolve release tags
@@ -82,22 +82,13 @@ jobs:
             echo "::error::Unsupported release tag: $tag"
             exit 1
           fi
+          # An older tag may predate the release checks. Detect this before overwriting images.
+          for file in .github/scripts/{smoke-release.sh,smoke-release.mjs,promote-alpha.sh} deploy/release/backup.sh; do
+            test -f "$file" || { echo "::error::$tag lacks $file"; exit 1; }
+          done
           version="${tag#v}"
-          backend_tags="ghcr.io/iyoumy/miusk:${version}"
-          web_tags="ghcr.io/iyoumy/miusk-web:${version}"
-          if [[ "$version" == *-alpha.* || "$version" == *-alpha ]]; then
-            backend_tags+=$'\n'"ghcr.io/iyoumy/miusk:alpha"
-            web_tags+=$'\n'"ghcr.io/iyoumy/miusk-web:alpha"
-          fi
-          {
-            echo "version=${version}"
-            echo "backend_tags<<EOF"
-            echo "$backend_tags"
-            echo "EOF"
-            echo "web_tags<<EOF"
-            echo "$web_tags"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v4.4.0
         with:
           platforms: arm64
@@ -108,37 +99,52 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push backend image
+        id: backend
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.backend_tags }}
+          tags: ghcr.io/iyoumy/miusk:${{ steps.meta.outputs.version }}
           build-args: |
             MIUSK_VERSION=${{ steps.meta.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.revision }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=miusk-backend
           cache-to: type=gha,mode=max,scope=miusk-backend
       - name: Build and push Web image
+        id: web
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ./Dockerfile.web
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.web_tags }}
+          tags: ghcr.io/iyoumy/miusk-web:${{ steps.meta.outputs.version }}
           build-args: |
             MIUSK_VERSION=${{ steps.meta.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.revision }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=miusk-web
           cache-to: type=gha,mode=max,scope=miusk-web
+      - name: Smoke test the published images by digest
+        env:
+          BACKEND: ghcr.io/iyoumy/miusk@${{ steps.backend.outputs.digest }}
+          WEB: ghcr.io/iyoumy/miusk-web@${{ steps.web.outputs.digest }}
+        run: |
+          docker pull "$BACKEND"
+          docker pull "$WEB"
+          bash .github/scripts/smoke-release.sh "$BACKEND" "$WEB"
+      - name: Promote verified images to alpha
+        env:
+          BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
+          WEB_DIGEST: ${{ steps.web.outputs.digest }}
+        run: bash .github/scripts/promote-alpha.sh
 
   assets:
     needs: [verify, images]
@@ -149,7 +155,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
           persist-credentials: false
       - name: Prepare release assets synced to the tag
         env:
@@ -160,6 +166,7 @@ jobs:
           mkdir -p "$assets"
           sed -E "s/\\\$\{MIUSK_VERSION:-[^}]+\}/\${MIUSK_VERSION:-${version}}/g" \
             deploy/release/docker-compose.yml > "$assets/docker-compose.yml"
+          cp deploy/release/backup.sh "$assets/"
           sed -E "s/^MIUSK_VERSION=.*/MIUSK_VERSION=${version}/" \
             deploy/release/.env.example > "$assets/env.example"
           grep -Fq "ghcr.io/iyoumy/miusk:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
@@ -167,8 +174,10 @@ jobs:
           grep -Fq 'miusk_data:/data' "$assets/docker-compose.yml"
           grep -Fq 'miusk_plugins:/plugins' "$assets/docker-compose.yml"
           grep -Fq 'miusk_cache:/cache' "$assets/docker-compose.yml"
-          ! grep -Fq ':latest' "$assets/docker-compose.yml"
-          ! grep -Fq 'HOST_DATA_DIR' "$assets/env.example"
+          if grep -Fq ':latest' "$assets/docker-compose.yml" || grep -Fq 'HOST_DATA_DIR' "$assets/env.example"; then
+            echo "::error::Unexpected release image tag or data mount"
+            exit 1
+          fi
           grep -Fqx "MIUSK_VERSION=${version}" "$assets/env.example"
       - name: Upload release assets
         env:
@@ -178,4 +187,5 @@ jobs:
           gh release upload "$RELEASE_TAG" \
             "$RUNNER_TEMP/release-assets/docker-compose.yml" \
             "$RUNNER_TEMP/release-assets/env.example" \
+            "$RUNNER_TEMP/release-assets/backup.sh" \
             --clobber

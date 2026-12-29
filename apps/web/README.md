@@ -44,6 +44,7 @@ Docker 构建使用仓库根目录的 `Dockerfile.web`；非 root 用户运行�
 | 变量 | 说明 |
 | --- | --- |
 | `MIUSK_API_URL` | 后端地址，默认 `http://127.0.0.1:8080` |
+| `MIUSK_WEB_TRUSTED_PROXIES` | 生产入口信任的反代 IP，逗号分隔。默认忽略转发头，[部署说明](../../README.md#客户端地址与-https-反代) |
 | `MIUSK_COOKIE_SECURE` | 设为 `true` 或 `false` 可强制指定 Cookie 的 Secure 属性，默认按请求协议判断 |
 | `PORT` / `HOST` | 生产服务监听端口与地址，默认 `3000` / `0.0.0.0` |
 | `MIUSK_VERSION` | 镜像版本标签与 `/healthz` 返回的版本 |

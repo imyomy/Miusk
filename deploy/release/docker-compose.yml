@@ -64,6 +64,7 @@ services:
       HOST: "0.0.0.0"
       PORT: "3000"
       MIUSK_API_URL: "http://miusk:8080"
+      MIUSK_WEB_TRUSTED_PROXIES: "${MIUSK_WEB_TRUSTED_PROXIES:-}"
       MIUSK_COOKIE_SECURE: "${MIUSK_COOKIE_SECURE:-auto}"
       MIUSK_VERSION: "${MIUSK_VERSION:-0.1.0-alpha.1}"
     ports:

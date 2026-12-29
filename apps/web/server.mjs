@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import http from 'node:http'
+import { isIP } from 'node:net'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +11,13 @@ const clientDir = path.resolve(rootDir, 'dist/client')
 const port = Number(process.env.PORT || 3000)
 const host = process.env.HOST || '0.0.0.0'
 const version = process.env.MIUSK_VERSION || '0.1.0-alpha.1'
+
+const trustedProxies = new Set(
+  (process.env.MIUSK_WEB_TRUSTED_PROXIES || '').split(',').map(ip => ip.trim()).filter(Boolean),
+)
+for (const ip of trustedProxies) {
+  if (!isIP(ip)) throw new Error('MIUSK_WEB_TRUSTED_PROXIES requires literal IP addresses')
+}
 
 const { default: startServer } = await import('./dist/server/server.js')
 
@@ -77,10 +85,10 @@ function serveStatic(req, res, pathname, file) {
   createReadStream(file.absolute).on('error', () => res.destroy()).pipe(res)
 }
 
-function buildRequestUrl(req) {
-  const forwardedProto = req.headers['x-forwarded-proto']?.split(',')[0]?.trim()
+function buildRequestUrl(req, headers) {
+  const forwardedProto = headers.get('x-forwarded-proto')?.split(',')[0]?.trim()
   const proto = forwardedProto || 'http'
-  const forwardedHost = req.headers['x-forwarded-host']?.split(',')[0]?.trim()
+  const forwardedHost = headers.get('x-forwarded-host')?.split(',')[0]?.trim()
   const hostHeader = forwardedHost || req.headers.host || `localhost:${port}`
   return `${proto}://${hostHeader}${req.url || '/'}`
 }
@@ -125,6 +133,17 @@ async function handleRequest(req, res) {
     }
   }
 
+  // Trust one ingress hop. Discard any client-supplied prefix before the BFF
+  // constructs a fresh X-Forwarded-For header for Ktor.
+  const peer = req.socket.remoteAddress
+  const trusted = trustedProxies.has(peer)
+  const forwarded = headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()
+  headers.delete('x-forwarded-for')
+  if (!trusted) {
+    headers.delete('x-forwarded-host')
+    headers.delete('x-forwarded-proto')
+  }
+
   const init = {
     method: req.method,
     headers,
@@ -135,7 +154,9 @@ async function handleRequest(req, res) {
     init.duplex = 'half'
   }
 
-  const request = new Request(buildRequestUrl(req), init)
+  const request = new Request(buildRequestUrl(req, headers), init)
+  // TanStack Start reads request.ip for getRequestIP({ xForwardedFor: false }).
+  request.ip = trusted && isIP(forwarded) ? forwarded : peer
   const response = await startServer.fetch(request)
 
   res.statusCode = response.status
