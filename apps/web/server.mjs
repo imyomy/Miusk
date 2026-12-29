@@ -1,0 +1,201 @@
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import http from 'node:http'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url))
+const clientDir = path.resolve(rootDir, 'dist/client')
+const port = Number(process.env.PORT || 3000)
+const host = process.env.HOST || '0.0.0.0'
+const version = process.env.MIUSK_VERSION || '0.1.0-alpha.1'
+
+const { default: startServer } = await import('./dist/server/server.js')
+
+const CONTENT_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.woff2': 'font/woff2',
+}
+
+function cacheControlFor(pathname) {
+  if (pathname.startsWith('/assets/')) return 'public, max-age=31536000, immutable'
+  if (
+    pathname === '/sw.js' ||
+    pathname === '/offline.html' ||
+    pathname === '/manifest.webmanifest'
+  ) {
+    return 'no-cache'
+  }
+  return 'public, max-age=3600'
+}
+
+async function resolveStaticFile(pathname) {
+  let decoded
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\0')) return null
+
+  const absolute = path.resolve(clientDir, `.${decoded}`)
+  if (absolute !== clientDir && !absolute.startsWith(`${clientDir}${path.sep}`)) {
+    return null
+  }
+
+  try {
+    const info = await stat(absolute)
+    if (!info.isFile()) return null
+    return { absolute, info }
+  } catch {
+    return null
+  }
+}
+
+function serveStatic(req, res, pathname, file) {
+  const ext = path.extname(file.absolute).toLowerCase()
+  const type = CONTENT_TYPES[ext] || 'application/octet-stream'
+  res.statusCode = 200
+  res.setHeader('Content-Type', type)
+  res.setHeader('Content-Length', file.info.size)
+  res.setHeader('Cache-Control', cacheControlFor(pathname))
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (req.method === 'HEAD') {
+    res.end()
+    return
+  }
+  createReadStream(file.absolute).on('error', () => res.destroy()).pipe(res)
+}
+
+function buildRequestUrl(req) {
+  const forwardedProto = req.headers['x-forwarded-proto']?.split(',')[0]?.trim()
+  const proto = forwardedProto || 'http'
+  const forwardedHost = req.headers['x-forwarded-host']?.split(',')[0]?.trim()
+  const hostHeader = forwardedHost || req.headers.host || `localhost:${port}`
+  return `${proto}://${hostHeader}${req.url || '/'}`
+}
+
+async function handleRequest(req, res) {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+
+  if (url.pathname === '/healthz') {
+    const body = JSON.stringify({ status: 'UP', service: 'miusk-web', version })
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    res.end(req.method === 'HEAD' ? undefined : body)
+    return
+  }
+
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const file = await resolveStaticFile(url.pathname)
+    if (file) {
+      serveStatic(req, res, url.pathname, file)
+      return
+    }
+  }
+
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  req.once('aborted', abort)
+  res.once('close', () => {
+    if (!res.writableEnded) abort()
+  })
+
+  const headers = new Headers()
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(name, item)
+    } else {
+      headers.append(name, value)
+    }
+  }
+
+  const init = {
+    method: req.method,
+    headers,
+    signal: controller.signal,
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    init.body = Readable.toWeb(req)
+    init.duplex = 'half'
+  }
+
+  const request = new Request(buildRequestUrl(req), init)
+  const response = await startServer.fetch(request)
+
+  res.statusCode = response.status
+  for (const [name, value] of response.headers) {
+    if (name.toLowerCase() === 'set-cookie') continue
+    res.setHeader(name, value)
+  }
+  const cookies = typeof response.headers.getSetCookie === 'function'
+    ? response.headers.getSetCookie()
+    : []
+  if (cookies.length > 0) res.setHeader('set-cookie', cookies)
+
+  if (req.method === 'HEAD' || !response.body) {
+    await response.body?.cancel()
+    res.end()
+    return
+  }
+
+  const body = Readable.fromWeb(response.body)
+  body.on('error', () => {
+    if (!res.writableEnded) res.destroy()
+  })
+  res.on('close', () => {
+    if (!body.destroyed) body.destroy()
+  })
+  body.pipe(res)
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((error) => {
+    if (controllerAborted(error)) {
+      if (!res.writableEnded) res.destroy()
+      return
+    }
+    console.error('[miusk-web] Request failed:', req.method, req.url, error)
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    res.writeHead(500, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(JSON.stringify({ code: 'INTERNAL_SERVER_ERROR', message: 'Web server error' }))
+  })
+})
+
+function controllerAborted(error) {
+  return error?.name === 'AbortError'
+}
+
+server.listen(port, host, () => {
+  console.log(`[miusk-web] listening on http://${host}:${port} (version ${version})`)
+})
+
+function shutdown() {
+  server.close(() => process.exit(0))
+  server.closeIdleConnections?.()
+  setTimeout(() => process.exit(0), 10_000).unref()
+}
+
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)

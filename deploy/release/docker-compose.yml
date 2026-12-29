@@ -1,0 +1,87 @@
+services:
+  miusk:
+    image: ghcr.io/iyoumy/miusk:${MIUSK_VERSION:-0.1.0-alpha.1}
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      MIUSK_HOST: "0.0.0.0"
+      MIUSK_MUSIC_DIR: "/music"
+      MIUSK_DATA_DIR: "/data"
+      MIUSK_PLUGINS_DIR: "/plugins"
+      MIUSK_CACHE_DIR: "/cache"
+
+      MIUSK_CORS_ALLOWED_HOSTS: "${MIUSK_CORS_ALLOWED_HOSTS:-*}"
+      MIUSK_CORS_ALLOW_CREDENTIALS: "${MIUSK_CORS_ALLOW_CREDENTIALS:-false}"
+      MIUSK_TRUSTED_PROXIES: "${MIUSK_TRUSTED_PROXIES:-}"
+      MIUSK_OPENAPI_ENABLED: "${MIUSK_OPENAPI_ENABLED:-true}"
+      MIUSK_DB_URL: "${MIUSK_DB_URL:-}"
+      MIUSK_DB_MAX_POOL_SIZE: "${MIUSK_DB_MAX_POOL_SIZE:-4}"
+      MIUSK_JWT_SECRET: "${MIUSK_JWT_SECRET:-}"
+      MIUSK_JWT_ISSUER: "${MIUSK_JWT_ISSUER:-miusk}"
+      MIUSK_JWT_AUDIENCE: "${MIUSK_JWT_AUDIENCE:-miusk-api}"
+      MIUSK_JWT_REALM: "${MIUSK_JWT_REALM:-Miusk}"
+      MIUSK_JWT_TTL_SECONDS: "${MIUSK_JWT_TTL_SECONDS:-900}"
+      MIUSK_REFRESH_TTL_SECONDS: "${MIUSK_REFRESH_TTL_SECONDS:-2592000}"
+      MIUSK_AUTH_ALLOW_REGISTRATION: "${MIUSK_AUTH_ALLOW_REGISTRATION:-false}"
+      MIUSK_AUTH_BCRYPT_COST: "${MIUSK_AUTH_BCRYPT_COST:-12}"
+      MIUSK_SUBSONIC_ENC_KEY: "${MIUSK_SUBSONIC_ENC_KEY:-}"
+      MIUSK_AUTH_RATE_LIMIT_ENABLED: "${MIUSK_AUTH_RATE_LIMIT_ENABLED:-true}"
+      MIUSK_AUTH_RATE_LIMIT_MAX: "${MIUSK_AUTH_RATE_LIMIT_MAX:-20}"
+      MIUSK_AUTH_RATE_LIMIT_WINDOW_SECONDS: "${MIUSK_AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}"
+      MIUSK_FFMPEG_PATH: "${MIUSK_FFMPEG_PATH:-ffmpeg}"
+      MIUSK_TRANSCODE_CONCURRENCY: "${MIUSK_TRANSCODE_CONCURRENCY:-2}"
+      MIUSK_SCAN_CONCURRENCY: "${MIUSK_SCAN_CONCURRENCY:-4}"
+      MIUSK_SCAN_BATCH_SIZE: "${MIUSK_SCAN_BATCH_SIZE:-150}"
+      MIUSK_SCAN_MISSING_GRACE_HOURS: "${MIUSK_SCAN_MISSING_GRACE_HOURS:-24}"
+      MIUSK_ARTIST_SEPARATORS: "${MIUSK_ARTIST_SEPARATORS:-;||；|| / ||／||、|| feat. || ft. || featuring }"
+      MIUSK_ARTIST_SPLIT_WHITELIST: "${MIUSK_ARTIST_SPLIT_WHITELIST:-AC/DC||Simon & Garfunkel||Earth, Wind & Fire||Tyler, The Creator||Guns N' Roses||B'z||24/7}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      JAVA_OPTS: "${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -XX:+UseG1GC}"
+    ports:
+      - "${MIUSK_BACKEND_BIND:-127.0.0.1}:${MIUSK_PORT:-8080}:8080"
+    volumes:
+      - "${HOST_MUSIC_DIR:-./music}:/music:ro"
+      - miusk_data:/data
+      - miusk_plugins:/plugins
+      - miusk_cache:/cache
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    networks:
+      - miusk
+
+  miusk-web:
+    image: ghcr.io/iyoumy/miusk-web:${MIUSK_VERSION:-0.1.0-alpha.1}
+    restart: unless-stopped
+    depends_on:
+      miusk:
+        condition: service_healthy
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      MIUSK_API_URL: "http://miusk:8080"
+      MIUSK_COOKIE_SECURE: "${MIUSK_COOKIE_SECURE:-auto}"
+      MIUSK_VERSION: "${MIUSK_VERSION:-0.1.0-alpha.1}"
+    ports:
+      - "${MIUSK_WEB_BIND:-127.0.0.1}:${MIUSK_WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - miusk
+
+networks:
+  miusk:
+    driver: bridge
+
+volumes:
+  miusk_data:
+  miusk_plugins:
+  miusk_cache:
