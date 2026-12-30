@@ -17,4 +17,4 @@
 
 - [开发与发布](development.md)：从源码运行 Miusk、构建镜像、发布新版本。
 - [OpenSubsonic 音频播放](development.md#opensubsonic-音频播放)：原文件播放、转码和跳转参数。
-- [在线元数据插件](metadata-plugins.md)：插件格式、接口和测试方法。
+- [miusk-plugins](https://github.com/iyoumy/miusk-plugins)：在线元数据插件的安装、开发与宿主接口文档。
