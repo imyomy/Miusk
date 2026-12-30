@@ -154,7 +154,7 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-20 mx-auto w-full max-w-lg px-3 sm:px-6 md:sticky md:bottom-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] z-20 mx-auto w-full max-w-lg px-3 sm:px-6 md:sticky md:bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)]">
         <div
           aria-label="全局试听播放器"
           className="pointer-events-auto flex touch-pinch-zoom select-none items-center gap-1 overflow-hidden overscroll-y-contain rounded-(--player-r) bg-popover p-(--player-p) text-popover-foreground shadow-lg/12 ring-1 ring-border/60 [--player-p:8px] [--player-r:24px] dark:shadow-xl/40"

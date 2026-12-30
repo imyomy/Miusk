@@ -57,7 +57,7 @@ export function DialogViewport({
   return (
     <DialogPrimitive.Viewport
       className={cn(
-        "fixed inset-0 z-50 overflow-hidden overscroll-y-contain grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
+        "fixed inset-0 z-50 overflow-hidden overscroll-y-contain grid grid-rows-[1fr_auto_3fr] justify-items-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]",
         className,
       )}
       data-slot="dialog-viewport"
@@ -86,14 +86,14 @@ export function DialogPopup({
       <DialogViewport
         className={cn(
           bottomStickOnMobile &&
-            "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+            "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-[calc(env(safe-area-inset-top,0px)+3rem)]",
         )}
       >
         <DialogPrimitive.Popup
           className={cn(
             "relative row-start-2 flex max-h-full min-h-0 w-full min-w-0 max-w-lg origin-center flex-col rounded-[28px] border border-border/70 bg-popover text-popover-foreground opacity-[calc(1-var(--nested-dialogs))] shadow-xl/14 outline-none transition-[scale,opacity,translate] duration-200 ease-in-out will-change-transform data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-opacity sm:scale-[calc(1-0.1*var(--nested-dialogs))] motion-safe:sm:data-ending-style:scale-98 motion-safe:sm:data-starting-style:scale-98 dark:shadow-xl/50",
             bottomStickOnMobile &&
-              "max-sm:max-w-none max-sm:origin-bottom max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 motion-safe:max-sm:data-ending-style:translate-y-4 motion-safe:max-sm:data-starting-style:translate-y-4",
+              "max-sm:max-w-none max-sm:origin-bottom max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 motion-safe:max-sm:data-ending-style:translate-y-4 motion-safe:max-sm:data-starting-style:translate-y-4 max-sm:pb-[env(safe-area-inset-bottom,0px)]",
             className,
           )}
           data-slot="dialog-popup"

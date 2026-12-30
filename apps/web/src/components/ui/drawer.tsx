@@ -139,7 +139,7 @@ export function DrawerViewport({
         "fixed inset-0 z-50 overflow-hidden overscroll-y-contain [--bleed:--spacing(12)] [--inset:0px]",
         "touch-none",
         position === "bottom" &&
-          "grid grid-rows-[1fr_auto] pt-[max(--spacing(2),env(safe-area-inset-top,0px))] after:pointer-events-none after:fixed after:inset-x-0 after:bottom-0 after:h-(--bleed) after:bg-popover data-closed:after:opacity-0 has-[[data-swiping]]:after:opacity-0",
+          "grid grid-rows-[1fr_auto] pt-[calc(env(safe-area-inset-top,0px)+--spacing(2))] after:pointer-events-none after:fixed after:inset-x-0 after:bottom-0 after:h-(--bleed) after:bg-popover data-closed:after:opacity-0 has-[[data-swiping]]:after:opacity-0",
         position === "top" && "grid grid-rows-[auto_1fr] pb-12",
         position === "left" && "flex justify-start",
         position === "right" && "flex justify-end",
@@ -214,6 +214,16 @@ export function DrawerPopup({
             position === "right" &&
               "data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)))_scale(var(--scale))] rtl:data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)))_scale(var(--scale))] origin-left rtl:origin-right",
             className,
+            (position === "left" || position === "right") &&
+              "pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]",
+            position === "left" &&
+              "ps-[env(safe-area-inset-left,0px)]",
+            position === "right" &&
+              "pe-[env(safe-area-inset-right,0px)]",
+            position === "top" &&
+              "pt-[env(safe-area-inset-top,0px)] ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)]",
+            position === "bottom" &&
+              "ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)]",
           )}
           data-slot="drawer-popup"
           {...props}
@@ -225,7 +235,15 @@ export function DrawerPopup({
                 render={
                   <DrawerPrimitive.Close
                     aria-label="关闭"
-                    className="absolute end-3.5 top-3.5 z-1"
+                    className={cn(
+                      "absolute z-1",
+                      position === "bottom"
+                        ? "top-3.5"
+                        : "top-[calc(env(safe-area-inset-top,0px)+0.875rem)]",
+                      position === "left"
+                        ? "end-3.5"
+                        : "end-[calc(env(safe-area-inset-right,0px)+0.875rem)]",
+                    )}
                     render={<Button size="icon" variant="ghost" />}
                   />
                 }
@@ -284,7 +302,7 @@ export function DrawerFooter({
 }): React.ReactElement {
   const defaultProps = {
     className: cn(
-      "flex flex-col-reverse gap-2 px-6 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+--spacing(6))] sm:flex-row sm:justify-end",
+      "flex flex-col-reverse gap-2 px-6 pt-4 pb-6 sm:flex-row sm:justify-end",
       !allowSelection && "cursor-default",
       className,
     ),

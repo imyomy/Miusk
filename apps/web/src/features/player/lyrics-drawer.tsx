@@ -375,7 +375,7 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
                 {panel}
               </div>
               <footer
-                className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-5">
+                className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]">
                 {footer}
               </footer>
               <div

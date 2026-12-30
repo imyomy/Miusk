@@ -262,7 +262,7 @@ export function QueueDrawer({ open, onOpenChange }: {
           </div>
         </DrawerPanel>
         <DrawerFooter className={compact
-          ? 'flex-row items-center justify-end pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]'
+          ? 'flex-row items-center justify-end pt-1 pb-1'
           : 'flex-row items-center justify-end'}>
           {confirm && <Button onClick={() => setConfirm(false)} variant="ghost">取消</Button>}
           <Button

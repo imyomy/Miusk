@@ -37,7 +37,7 @@ export function AuthStage({
 
   return (
     <main className="grid min-h-dvh bg-background lg:grid-cols-2">
-      <div className="flex min-h-dvh flex-col px-6 py-6 sm:px-10">
+      <div className="flex min-h-dvh flex-col ps-[calc(env(safe-area-inset-left,0px)+1.5rem)] pe-[calc(env(safe-area-inset-right,0px)+1.5rem)] pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:ps-[calc(env(safe-area-inset-left,0px)+2.5rem)] sm:pe-[calc(env(safe-area-inset-right,0px)+2.5rem)]">
         <header className="flex items-center justify-between">
           <Link
             className="flex items-center gap-2 rounded-lg font-heading font-semibold text-base tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"

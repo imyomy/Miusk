@@ -257,8 +257,8 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
 
         <div
           className={cn(
-            'mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8',
-            currentTrack && 'pb-[calc(10rem+max(0.75rem,env(safe-area-inset-bottom,0px)))] md:pb-12',
+            'mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:px-6 lg:px-8',
+            currentTrack && 'pb-[calc(10rem+0.75rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(env(safe-area-inset-bottom,0px)+3rem)]',
           )}
           data-slot="app-main"
           tabIndex={-1}
