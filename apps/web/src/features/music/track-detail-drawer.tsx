@@ -51,6 +51,7 @@ import {
   formatWritebackStatus,
   getDsdRateLabel,
 } from '@/lib/format'
+import { useTaskLayer } from '@/hooks/task-history'
 import { getTrackDetailFn } from '@/server/catalog.functions'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
@@ -67,6 +68,7 @@ interface TrackDetailDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   user: UserProfileResponse
+  editorLayer?: string
 }
 
 export function TrackDetailDrawer({
@@ -77,11 +79,12 @@ export function TrackDetailDrawer({
   open,
   onOpenChange,
   user,
+  editorLayer = 'editor',
 }: TrackDetailDrawerProps) {
   const fetchDetail = useServerFn(getTrackDetailFn)
   const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
   const canEdit = hasPermission(user, 'METADATA_EDIT')
-  const [editor, setEditor] = useState<'tags' | 'recording' | 'match' | MediaSelection['mode'] | null>(null)
+  const [editor, setEditor] = useTaskLayer<'tags' | 'recording' | 'match' | MediaSelection['mode']>(editorLayer)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
   const [selectedLyricsId, setSelectedLyricsId] = useState<string | null>(null)
 
@@ -191,8 +194,8 @@ export function TrackDetailDrawer({
                           {' · '}
                           <Link
                             className="underline-offset-4 hover:underline focus-visible:underline"
-                            onClick={() => onOpenChange(false)}
                             params={{ albumId: detail.album.id }}
+                            replace
                             to="/albums/$albumId"
                           >
                             {detail.album.title}
@@ -290,8 +293,8 @@ export function TrackDetailDrawer({
                       <SegmentedListActionItem
                         render={
                           <Link
-                            onClick={() => onOpenChange(false)}
                             params={{ albumId: detail.album.id }}
+                            replace
                             to="/albums/$albumId"
                           />
                         }
@@ -336,7 +339,7 @@ export function TrackDetailDrawer({
                                 key={genre.id}
                                 render={
                                   <Link
-                                    onClick={() => onOpenChange(false)}
+                                    replace
                                     search={{ genreId: genre.id }}
                                     to="/tracks"
                                   />
@@ -455,8 +458,8 @@ export function TrackDetailDrawer({
                           key={`${credit.artistId}-${credit.role}-${index}`}
                           render={
                             <Link
-                              onClick={() => onOpenChange(false)}
                               params={{ artistId: credit.artistId }}
+                              replace
                               to="/artists/$artistId"
                             />
                           }
@@ -676,7 +679,7 @@ export function TrackDetailDrawer({
           </DrawerPanel>
         </DrawerPopup>
       </Drawer>
-      {canEdit && track && editor && (
+      {open && canEdit && track && editor && (
         editor === 'match' ? <MatchDialog key={track.id} track={track} close={() => setEditor(null)} /> : editor === 'tags' || editor === 'recording'
           ? <TrackTagDialog removeRecording={editor === 'recording'} track={track} onClose={() => setEditor(null)} />
           : <MediaDialog mode={editor} track={track} close={() => setEditor(null)} />

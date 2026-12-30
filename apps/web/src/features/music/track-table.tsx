@@ -1,5 +1,5 @@
 import { Checkbox } from '@/components/ui/checkbox'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { hasPermission, formatLibraryError } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
@@ -26,6 +26,7 @@ import {
   TableRowControls,
 } from '@/components/ui/table'
 import { usePlayer } from '@/features/player/player-context'
+import { useBrowseSession, useTaskLayer } from '@/hooks/task-history'
 import {
   formatAudioBadgeLabel,
   formatAudioSpecSummary,
@@ -72,6 +73,11 @@ export function TrackTable({
     usePlayer()
 
   const { user } = useRouteContext({ from: '/_authenticated' })
+  const session = useBrowseSession()
+  const tableId = useId()
+  const tagLayerName = `batch-tag-${tableId}`
+  const [tagLayer, setTagLayer] = useTaskLayer<string>(tagLayerName)
+  const previousTagLayer = useRef<string | null>(null)
   const selected = selection.active
   const chosen = selection.tracks ?? []
   const excluded = new Set(selection.excludedIds)
@@ -100,6 +106,20 @@ export function TrackTable({
     selection.total,
     selection.kind,
   ])
+  useEffect(() => {
+    if (previousTagLayer.current && !tagLayer) {
+      editRequest.current += 1
+      setEditResolving(false)
+      setEditTracks(undefined)
+    }
+    previousTagLayer.current = tagLayer
+  }, [tagLayer])
+  useEffect(() => {
+    const saved = session?.batchTracks?.[tagLayerName]
+    if (tagLayer && !editTracks && saved?.length) {
+      setEditTracks(saved)
+    }
+  }, [tagLayer, editTracks, session, tagLayerName])
   const [batch, setBatch] = useState<{ kind: BatchKind; source: BatchMatchSource }>()
   const createSelection = useServerFn(createTrackSelectionFn)
   const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
@@ -117,12 +137,20 @@ export function TrackTable({
   const toggleSelection = (track: TrackResponse) => selection.toggle(track)
   const allSelected = pageCount === unique.length && unique.length > 0
   const toggleAll = () => selection.togglePage(unique)
+  function showTagEditor(tracks: TrackResponse[]) {
+    if (session) {
+      session.batchTracks ??= {}
+      session.batchTracks[tagLayerName] = tracks
+    }
+    setEditTracks(tracks)
+    setTagLayer('open')
+  }
   async function openTagEditor() {
     if (!canEdit || !chosenCount || chosenCount > 500 || editResolving) return
     const request = ++editRequest.current
     setEditTracks(undefined)
     if (selection.kind !== 'filtered') {
-      setEditTracks(chosen)
+      showTagEditor(chosen)
       return
     }
     setEditResolving(true)
@@ -144,7 +172,7 @@ export function TrackTable({
       const resolved = page.data.items.map((item) => item.track)
       if (resolved.length !== page.data.total)
         throw Error('所选曲目已变化，请重新选择')
-      setEditTracks(resolved)
+      showTagEditor(resolved)
     } catch (error) {
       if (!mounted.current || editRequest.current !== request) return
       toastManager.add({ type: 'error', title: (error as Error).message })
@@ -156,6 +184,7 @@ export function TrackTable({
     editRequest.current += 1
     setEditResolving(false)
     setEditTracks(undefined)
+    setTagLayer(null)
   }
   function openBatchMatch(kind: BatchKind) {
     if (selection.kind === 'filtered') {

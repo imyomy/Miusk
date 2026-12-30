@@ -8,6 +8,7 @@ import {
   selectionCount,
   togglePageSelection,
   toggleTrackSelection,
+  validateSelectionState,
 } from './track-selection'
 
 const track = (id: string) => ({ id, title: id }) as TrackResponse
@@ -41,4 +42,60 @@ test('page toggles preserve manual and exclusion selections across pages', () =>
   expect(filtered.kind === 'filtered' && filtered.excludedIds).toEqual(['2'])
   filtered = clearSelectionExclusions(filtered)!
   expect(selectionCount(filtered)).toBe(10)
+})
+
+
+test('restored selections drop removed objects and refresh filtered totals', () => {
+  const manual = createManualSelection('scope', [track('a'), track('b'), track('c')])
+  const pruned = validateSelectionState(manual, {
+    visibleIds: new Set(['a', 'c']),
+    knownPageIds: new Set(['b']),
+    fullList: false,
+    total: 3,
+  })
+  expect(pruned?.kind === 'manual' && pruned.tracks.map(t => t.id)).toEqual(['a', 'c'])
+
+  const favorites = createManualSelection('favorites', [track('a'), track('b')])
+  expect(
+    validateSelectionState(favorites, {
+      visibleIds: new Set(['a']),
+      fullList: true,
+      total: 1,
+    }),
+  ).toMatchObject({ kind: 'manual', tracks: [{ id: 'a' }] })
+
+  const filtered = createFilteredSelection('scope', { q: 'x' }, 10)
+  const refreshed = validateSelectionState(filtered, {
+    visibleIds: new Set(),
+    fullList: false,
+    total: 7,
+  })
+  expect(refreshed?.kind === 'filtered' && refreshed.total).toBe(7)
+  expect(
+    validateSelectionState(filtered, {
+      visibleIds: new Set(),
+      fullList: false,
+      total: 0,
+    }),
+  ).toBeNull()
+})
+
+
+test('user-entered empty manual selection is preserved while stale objects are removed', () => {
+  const empty = createManualSelection('favorites', [])
+  expect(
+    validateSelectionState(empty, {
+      visibleIds: new Set(['a']),
+      fullList: true,
+      total: 1,
+    }),
+  ).toBe(empty)
+  const stale = createManualSelection('scope', [track('gone')])
+  const remaining = validateSelectionState(stale, {
+    visibleIds: new Set(['other']),
+    knownPageIds: new Set(['gone']),
+    fullList: false,
+    total: 1,
+  })
+  expect(remaining).toMatchObject({ kind: 'manual', tracks: [] })
 })

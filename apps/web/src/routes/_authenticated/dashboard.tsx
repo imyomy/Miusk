@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import {
   type TrackResponse,
@@ -29,6 +29,8 @@ import { ListeningOverview } from '@/features/dashboard/listening-overview'
 import { useScanEvents } from '@/features/library/use-scan-events'
 import { ArtworkImage } from '@/features/music/artwork'
 import { TrackDetailDrawer } from '@/features/music/track-detail-drawer'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { usePlayer } from '@/features/player/player-context'
 import {
   formatAudioBadgeLabel,
@@ -134,12 +136,19 @@ function DashboardPage() {
   const router = useRouter()
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer()
   const [detail, setDetail] = useState<{ id: string; tracks: TrackResponse[] } | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
 
   const inspect = (id: string, tracks: TrackResponse[]) => {
+    detailTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     setDetail({ id, tracks })
-    setDetailOpen(true)
+    setDetailTrackId(id)
   }
+
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
 
   const handleRefresh = useCallback(() => {
     void router.invalidate()
@@ -475,10 +484,10 @@ function DashboardPage() {
       </div>
 
       <TrackDetailDrawer
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
-        trackId={detail?.id ?? null}
-        tracks={detail?.tracks}
+        trackId={detailTrackId}
+        tracks={detail?.id === detailTrackId ? detail.tracks : undefined}
         user={user}
       />
     </div>

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { toastManager } from '@/components/ui/toast'
+import { useEditorGuard } from '@/hooks/use-editor-guard'
 import { loadMediaFn, saveCoverFn, type writeTagsFn } from '@/server/catalog.functions'
 import { ArtworkImage } from './artwork'
 
@@ -24,6 +25,7 @@ export type EditorProps = {
   media: TrackMedia
   pending: boolean
   submit: (save: () => ReturnType<typeof saveCoverFn | typeof writeTagsFn>) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 export function MediaDialog({ track, close, mode }: MediaSelection & { close: () => void }) {
@@ -33,6 +35,8 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
   const router = useRouter()
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const guard = useEditorGuard(close, pending, mode === 'lyrics' && dirty)
   const [error, setError] = useState('')
   const [blocked, setBlocked] = useState(false)
   const query = useQuery({
@@ -57,7 +61,7 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
         }
         return setError(formatLibraryError(result.error))
       }
-      close()
+      guard.finish()
       toastManager.add('backup' in result.data
         ? { type: 'success', title: '标签已写回', description: '同目录备份 ' + result.data.backup }
         : { type: 'success', title: mode === 'cover' ? '封面已保存到曲库' : '歌词已保存到曲库' })
@@ -71,7 +75,12 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
     }
   }
   return (
-    <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !pending && close()}>
+    <>
+    <Dialog open disablePointerDismissal onOpenChange={(open) => {
+      if (open) return
+      if (mode === 'lyrics') void guard.cancel()
+      else if (!pending) close()
+    }}>
       <DialogPopup className="max-w-md" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -83,7 +92,7 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
           ) : mode === 'writeback' && !/\.(flac|mp3|wav|wave)$/i.test(track.relativePath) ? (
             <p className="text-sm">目前支持写回标准 FLAC、MP3 和 RIFF WAV 文件。</p>
           ) : query.data ? (
-            <Editor id={track.id} media={query.data} pending={pending} submit={submit} />
+            <Editor id={track.id} media={query.data} pending={pending} submit={submit} onDirtyChange={mode === 'lyrics' ? setDirty : undefined} />
           ) : query.error ? (
             <Button onClick={() => void query.refetch()}>重试</Button>
           ) : '加载中…'}
@@ -96,6 +105,8 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+    {guard.prompt}
+    </>
   )
 }
 

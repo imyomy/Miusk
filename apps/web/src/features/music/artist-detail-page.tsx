@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import EditIcon from '~icons/material-symbols/edit-rounded'
 import { hasPermission, type ArtistDetailResponse, type TrackResponse, type UserProfileResponse } from '@miusk/shared'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
@@ -12,6 +12,8 @@ import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 
 interface ArtistDetailPageProps {
   detail: ArtistDetailResponse
@@ -24,15 +26,20 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
   const canEdit = hasPermission(user, 'METADATA_EDIT')
 
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
   const [playlistTrack, setPlaylistTrack] = useState<TrackResponse | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
 
   const openTrackDetail = (trackId: string) => {
+    detailTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     setDetailTrackId(trackId)
-    setDetailOpen(true)
   }
+
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
 
   const openAddToPlaylist = (track: TrackResponse) => {
     setPlaylistTrack(track)
@@ -150,7 +157,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
 
       <TrackDetailDrawer
         tracks={tracks}
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}

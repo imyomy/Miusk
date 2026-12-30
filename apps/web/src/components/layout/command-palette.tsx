@@ -79,6 +79,7 @@ function DarkThemeIcon(props: SVGProps<SVGSVGElement>) {
 
 interface CommandPaletteProps {
   open: boolean
+  suspended?: boolean
   onOpenChange: (open: boolean) => void
   onInspectTrack: (item: CommandTrackItem) => void
   user: UserProfileResponse
@@ -86,6 +87,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({
   open,
+  suspended = false,
   onOpenChange,
   onInspectTrack,
   user,
@@ -105,6 +107,12 @@ export function CommandPalette({
   )
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const requestSeqRef = useRef(0)
+  const loadedKeyRef = useRef<string | null>(null)
+  const searchStateRef = useRef(searchState)
+  searchStateRef.current = searchState
+  const highlightedIdRef = useRef(highlightedId)
+  highlightedIdRef.current = highlightedId
+  const wasSuspendedRef = useRef(suspended)
 
   const canReadLibrary = hasPermission(user, 'LIBRARY_READ')
   const canManageLibraries =
@@ -137,15 +145,27 @@ export function CommandPalette({
 
     if (!open) {
       requestSeqRef.current += 1
-      setQuery('')
-      setSearchState(INITIAL_CATALOG_SEARCH_STATE)
-      setHighlightedId(null)
+      if (!suspended) {
+        loadedKeyRef.current = null
+        setQuery('')
+        setSearchState(INITIAL_CATALOG_SEARCH_STATE)
+        setHighlightedId(null)
+      }
       return
     }
 
     if (composing || !canReadLibrary || !normalizedQuery || fieldMenu) {
       requestSeqRef.current += 1
       setSearchState(INITIAL_CATALOG_SEARCH_STATE)
+      return
+    }
+
+    const key = `${normalizedQuery}:${retryCount}`
+    if (
+      loadedKeyRef.current === key &&
+      searchStateRef.current.status === 'success' &&
+      searchStateRef.current.query === normalizedQuery
+    ) {
       return
     }
 
@@ -170,6 +190,7 @@ export function CommandPalette({
           })
           if (cancelled || requestSeqRef.current !== requestSeq) return
           if (!result.ok) {
+            loadedKeyRef.current = null
             setSearchState({
               status: 'error',
               query: normalizedQuery,
@@ -178,6 +199,7 @@ export function CommandPalette({
             })
             return
           }
+          loadedKeyRef.current = key
           setSearchState({
             status: 'success',
             query: normalizedQuery,
@@ -186,6 +208,7 @@ export function CommandPalette({
           })
         } catch (error) {
           if (cancelled || requestSeqRef.current !== requestSeq) return
+          loadedKeyRef.current = null
           setSearchState({
             status: 'error',
             query: normalizedQuery,
@@ -201,18 +224,29 @@ export function CommandPalette({
       window.clearTimeout(timerId)
       requestSeqRef.current += 1
     }
-  }, [open, composing, canReadLibrary, normalizedQuery, retryCount, fieldMenu])
+  }, [open, suspended, composing, canReadLibrary, normalizedQuery, retryCount, fieldMenu])
+
+  useEffect(() => {
+    const wasSuspended = wasSuspendedRef.current
+    wasSuspendedRef.current = suspended
+    if (!wasSuspended || suspended || !open) return
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('[data-slot="command-dialog-popup"] input')?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open, suspended])
 
   const staticGroups = useMemo<CommandPaletteGroup[]>(() => {
     const navigationItems: CommandActionItem[] = [
       {
         kind: 'command',
         id: 'nav-dashboard',
+        navigates: true,
         label: '概览',
         keywords: 'dashboard home 首页 仪表盘',
         icon: DashboardIcon,
         onSelect: () => {
-          void router.navigate({ to: '/dashboard' })
+          void router.navigate({ to: '/dashboard', replace: open })
         },
       },
     ]
@@ -222,41 +256,45 @@ export function CommandPalette({
         {
           kind: 'command',
           id: 'nav-albums',
+          navigates: true,
           label: '专辑',
           keywords: 'albums cover 专辑 唱片 封面',
           icon: AlbumIcon,
           onSelect: () => {
-            void router.navigate({ to: '/albums' })
+            void router.navigate({ to: '/albums', replace: open })
           },
         },
         {
           kind: 'command',
           id: 'nav-artists',
+          navigates: true,
           label: '艺术家',
           keywords: 'artists singer band 艺术家 歌手 乐队',
           icon: ArtistIcon,
           onSelect: () => {
-            void router.navigate({ to: '/artists' })
+            void router.navigate({ to: '/artists', replace: open })
           },
         },
         {
           kind: 'command',
           id: 'nav-tracks',
+          navigates: true,
           label: '曲目',
           keywords: 'tracks songs music 曲目 歌曲 音乐',
           icon: TrackIcon,
           onSelect: () => {
-            void router.navigate({ to: '/tracks' })
+            void router.navigate({ to: '/tracks', replace: open })
           },
         },
         {
           kind: 'command',
           id: 'nav-playlists',
+          navigates: true,
           label: '歌单',
           keywords: 'playlists favorites starred 歌单 收藏 喜欢',
           icon: PlaylistIcon,
           onSelect: () => {
-            void router.navigate({ to: '/playlists' })
+            void router.navigate({ to: '/playlists', replace: open })
           },
         },
       )
@@ -266,33 +304,36 @@ export function CommandPalette({
       navigationItems.push({
         kind: 'command',
         id: 'nav-libraries',
+        navigates: true,
         label: '曲库',
         keywords: 'library libraries music 曲库 目录 音乐库 曲库管理',
         icon: MusicLibraryIcon,
         onSelect: () => {
-          void router.navigate({ to: '/libraries', search: { tab: 'sources' } })
+          void router.navigate({ to: '/libraries', search: { tab: 'sources' }, replace: open })
         },
       })
       if (canScan) {
         navigationItems.push({
           kind: 'command',
           id: 'nav-library-scans',
+          navigates: true,
           label: '扫描记录',
           keywords: 'scan jobs history 扫描 任务 记录 日志',
           icon: MusicLibraryIcon,
           onSelect: () => {
-            void router.navigate({ to: '/libraries', search: { tab: 'scans' } })
+            void router.navigate({ to: '/libraries', search: { tab: 'scans' }, replace: open })
           },
         })
       }
       navigationItems.push({
         kind: 'command',
         id: 'nav-library-rules',
+        navigates: true,
         label: canScan ? '扫描规则与索引' : '索引维护',
         keywords: 'rules artist split search index 拆分 白名单 分隔符 索引',
         icon: MusicLibraryIcon,
         onSelect: () => {
-          void router.navigate({ to: '/libraries', search: { tab: 'rules' } })
+          void router.navigate({ to: '/libraries', search: { tab: 'rules' }, replace: open })
         },
       })
     }
@@ -302,21 +343,23 @@ export function CommandPalette({
         {
           kind: 'command',
           id: 'nav-users',
+          navigates: true,
           label: '用户管理',
           keywords: 'users admin 账户 角色 权限',
           icon: UsersIcon,
           onSelect: () => {
-            void router.navigate({ to: '/admin/users' })
+            void router.navigate({ to: '/admin/users', replace: open })
           },
         },
         {
           kind: 'command',
           id: 'nav-audit',
+          navigates: true,
           label: '审计日志',
           keywords: 'audit logs 安全 记录 事件',
           icon: AuditLogIcon,
           onSelect: () => {
-            void router.navigate({ to: '/admin/audit' })
+            void router.navigate({ to: '/admin/audit', replace: open })
           },
         },
       )
@@ -326,32 +369,35 @@ export function CommandPalette({
       {
         kind: 'command',
         id: 'settings-general',
+        navigates: true,
         label: '外观与主题',
         keywords: 'settings general theme appearance 设置 通用 主题 配色 外观',
         icon: PaletteIcon,
         onSelect: () => {
-          void router.navigate({ to: '/settings', search: { tab: 'general' } })
+          void router.navigate({ to: '/settings', search: { tab: 'general' }, replace: open })
         },
       },
       {
         kind: 'command',
         id: 'settings-account',
+        navigates: true,
         label: '账户与登录设备',
         keywords:
           'account profile password sessions devices 账户 个人资料 昵称 显示名称 邮箱 密码 安全 登录设备 会话',
         icon: UserIcon,
         onSelect: () => {
-          void router.navigate({ to: '/settings', search: { tab: 'account' } })
+          void router.navigate({ to: '/settings', search: { tab: 'account' }, replace: open })
         },
       },
       {
         kind: 'command',
         id: 'settings-client',
+        navigates: true,
         label: '客户端凭据',
         keywords: 'client subsonic opensubsonic api key 应用密码 客户端 凭据',
         icon: KeyRoundIcon,
         onSelect: () => {
-          void router.navigate({ to: '/settings', search: { tab: 'client' } })
+          void router.navigate({ to: '/settings', search: { tab: 'client' }, replace: open })
         },
       },
     ]
@@ -393,6 +439,7 @@ export function CommandPalette({
     canManageLibraries,
     canScan,
     canManageUsers,
+    open,
     router,
     setTheme,
   ])
@@ -463,37 +510,52 @@ export function CommandPalette({
       setQuery(item.value)
       return
     }
-    onOpenChange(false)
+    if (item.kind === 'track' && !seek) {
+      onInspectTrack(item)
+      onOpenChange(false)
+      return
+    }
+    const navigates =
+      item.kind === 'album' ||
+      item.kind === 'artist' ||
+      (item.kind === 'command' && item.navigates === true)
+    if (!navigates) onOpenChange(false)
     switch (item.kind) {
       case 'command':
         item.onSelect()
         return
       case 'track':
-        if (seek) {
-          playTrack(item.track, item.queue, item.queueIndex, playbackStart(item.metadata?.lyricsMatch?.startTimeMs))
-        } else {
-          onInspectTrack(item)
-        }
+        playTrack(item.track, item.queue, item.queueIndex, playbackStart(item.metadata?.lyricsMatch?.startTimeMs))
         return
       case 'album':
         void router.navigate({
           to: '/albums/$albumId',
           params: { albumId: item.album.id },
+          replace: open,
         })
         return
       case 'artist':
         void router.navigate({
           to: '/artists/$artistId',
           params: { artistId: item.artist.id },
+          replace: open,
         })
         return
     }
   }
 
   return (
-    <CommandDialog onOpenChange={onOpenChange} open={open}>
+    <CommandDialog
+      modal={!suspended}
+      onOpenChange={(nextOpen) => {
+        if (suspended) return
+        onOpenChange(nextOpen)
+      }}
+      open={open}
+    >
       <CommandDialogPopup
         className="max-h-[min(30rem,75dvh)]"
+        hidden={suspended}
         onKeyDownCapture={(event) => {
           if (!composing && timedTrack && event.shiftKey && event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()

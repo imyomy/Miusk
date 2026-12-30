@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { formatAuthError } from '@miusk/shared'
@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
 import { formatClientError } from '@/lib/format'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useEditorGuard } from '@/hooks/use-editor-guard'
 import { updateProfileFn } from '@/server/auth.functions'
 
 interface ProfileSectionProps {
@@ -42,35 +44,53 @@ export function ProfileSection({ user }: ProfileSectionProps) {
   const router = useRouter()
   const doUpdateProfile = useServerFn(updateProfileFn)
 
-  const [nameDialogOpen, setNameDialogOpen] = useState(false)
+  const [nameLayer, setNameLayer] = useTaskLayer<string>('profile-name')
   const [nameDraft, setNameDraft] = useState(user.displayName)
   const [namePending, setNamePending] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
 
-  const [emailDialogOpen, setEmailDialogOpen] = useState(false)
+  const [emailLayer, setEmailLayer] = useTaskLayer<string>('profile-email')
   const [emailDraft, setEmailDraft] = useState(user.email ?? '')
   const [emailPending, setEmailPending] = useState(false)
   const [emailError, setEmailError] = useState<string | null>(null)
 
+  const nameDialogOpen = nameLayer !== null
+  const emailDialogOpen = emailLayer !== null
+
   const openNameDialog = () => {
     setNameDraft(user.displayName)
     setNameError(null)
-    setNameDialogOpen(true)
+    setNameLayer('open')
   }
 
   const openEmailDialog = () => {
     setEmailDraft(user.email ?? '')
     setEmailError(null)
-    setEmailDialogOpen(true)
+    setEmailLayer('open')
   }
 
-  const isNameDirty =
-    nameDraft.trim().length > 0 && nameDraft.trim() !== user.displayName
-  const isEmailDirty = emailDraft.trim() !== (user.email ?? '')
+  const isNameDirty = nameDraft !== user.displayName
+  const canSaveName = Boolean(nameDraft.trim()) && nameDraft.trim() !== user.displayName
+  const isEmailDirty = emailDraft !== (user.email ?? '')
+  const canSaveEmail = emailDraft.trim() !== (user.email ?? '')
+  const nameGuard = useEditorGuard(() => setNameLayer(null), namePending, nameDialogOpen && isNameDirty)
+  const emailGuard = useEditorGuard(() => setEmailLayer(null), emailPending, emailDialogOpen && isEmailDirty)
+
+  useEffect(() => {
+    if (nameDialogOpen) return
+    setNameDraft(user.displayName)
+    setNameError(null)
+  }, [nameDialogOpen, user.displayName])
+
+  useEffect(() => {
+    if (emailDialogOpen) return
+    setEmailDraft(user.email ?? '')
+    setEmailError(null)
+  }, [emailDialogOpen, user.email])
 
   const handleSaveName = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!isNameDirty) return
+    if (!canSaveName) return
     setNameError(null)
     setNamePending(true)
     try {
@@ -81,7 +101,7 @@ export function ProfileSection({ user }: ProfileSectionProps) {
         setNameError(formatAuthError(result.error))
         return
       }
-      setNameDialogOpen(false)
+      nameGuard.finish()
       toastManager.add({ title: '显示名称已更新', type: 'success' })
       await router.invalidate()
     } catch (error) {
@@ -93,7 +113,7 @@ export function ProfileSection({ user }: ProfileSectionProps) {
 
   const handleSaveEmail = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!isEmailDirty) return
+    if (!canSaveEmail) return
     setEmailError(null)
     setEmailPending(true)
     try {
@@ -104,7 +124,7 @@ export function ProfileSection({ user }: ProfileSectionProps) {
         setEmailError(formatAuthError(result.error))
         return
       }
-      setEmailDialogOpen(false)
+      emailGuard.finish()
       toastManager.add({ title: '邮箱已更新', type: 'success' })
       await router.invalidate()
     } catch (error) {
@@ -141,7 +161,8 @@ export function ProfileSection({ user }: ProfileSectionProps) {
         </SegmentedList>
       </PageSection>
 
-      <Dialog onOpenChange={setNameDialogOpen} open={nameDialogOpen}>
+      {nameDialogOpen && (
+      <Dialog onOpenChange={open => { if (!open) void nameGuard.cancel() }} open>
         <DialogPopup>
           <DialogHeader>
             <DialogTitle>修改显示名称</DialogTitle>
@@ -171,15 +192,18 @@ export function ProfileSection({ user }: ProfileSectionProps) {
               <DialogClose render={<Button type="button" variant="ghost" />}>
                 取消
               </DialogClose>
-              <Button disabled={!isNameDirty} loading={namePending} type="submit">
+              <Button disabled={!canSaveName} loading={namePending} type="submit">
                 保存
               </Button>
             </DialogFooter>
           </Form>
         </DialogPopup>
       </Dialog>
+      )}
+      {nameDialogOpen && nameGuard.prompt}
 
-      <Dialog onOpenChange={setEmailDialogOpen} open={emailDialogOpen}>
+      {emailDialogOpen && (
+      <Dialog onOpenChange={open => { if (!open) void emailGuard.cancel() }} open>
         <DialogPopup>
           <DialogHeader>
             <DialogTitle>修改邮箱</DialogTitle>
@@ -211,7 +235,7 @@ export function ProfileSection({ user }: ProfileSectionProps) {
                 取消
               </DialogClose>
               <Button
-                disabled={!isEmailDirty}
+                disabled={!canSaveEmail}
                 loading={emailPending}
                 type="submit"
               >
@@ -221,6 +245,8 @@ export function ProfileSection({ user }: ProfileSectionProps) {
           </Form>
         </DialogPopup>
       </Dialog>
+      )}
+      {emailDialogOpen && emailGuard.prompt}
     </>
   )
 }

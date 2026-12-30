@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
@@ -20,6 +20,7 @@ import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastManager } from '@/components/ui/toast'
+import { useEditorGuard } from '@/hooks/use-editor-guard'
 import { loadTagBatchFn, saveTagBatchFn } from '@/server/catalog.functions'
 import { ArtworkImage } from './artwork'
 import { TrackTagField } from './track-tag-field'
@@ -41,6 +42,8 @@ export function TrackTagDialog({ track, removeRecording, selection = [track], on
   const ids = selection.map((item) => item.id)
   const fetchTags = useServerFn(loadTagBatchFn)
   const [pending, setPending] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const guard = useEditorGuard(onClose, pending, dirty)
   const query = useQuery({
     queryKey: ['track-tags', ids],
     queryFn: async () => {
@@ -53,11 +56,12 @@ export function TrackTagDialog({ track, removeRecording, selection = [track], on
     retry: false,
   })
   return (
+    <>
     <Dialog
       open
       disablePointerDismissal
       onOpenChange={(open) => {
-        if (!open && !pending) onClose()
+        if (!open) void guard.cancel()
       }}
     >
       <DialogPopup
@@ -87,7 +91,9 @@ export function TrackTagDialog({ track, removeRecording, selection = [track], on
             removeRecording={removeRecording}
             track={track}
             onSaved={onSaved}
-            onClose={onClose}
+            onClose={guard.finish}
+            cancel={guard.cancel}
+            onDirtyChange={setDirty}
             pending={pending}
             setPending={setPending}
             reload={() => void query.refetch()}
@@ -113,7 +119,7 @@ export function TrackTagDialog({ track, removeRecording, selection = [track], on
               )}
             </DialogPanel>
             <DialogFooter className="flex-row justify-end">
-              <Button type="button" variant="ghost" onClick={onClose}>
+              <Button type="button" variant="ghost" onClick={() => void guard.cancel()}>
                 取消
               </Button>
               {!query.error && (
@@ -131,6 +137,8 @@ export function TrackTagDialog({ track, removeRecording, selection = [track], on
         )}
       </DialogPopup>
     </Dialog>
+    {guard.prompt}
+    </>
   )
 }
 
@@ -139,9 +147,11 @@ interface FormProps extends Props {
   pending: boolean
   setPending: (pending: boolean) => void
   reload: () => void
+  cancel: () => Promise<void>
+  onDirtyChange: (dirty: boolean) => void
 }
 
-function TagForm({ items, track, removeRecording, selection = [], pending, setPending, onSaved, onClose, reload }: FormProps) {
+function TagForm({ items, track, removeRecording, selection = [], pending, setPending, onSaved, onClose, cancel, onDirtyChange, reload }: FormProps) {
   const save = useServerFn(saveTagBatchFn)
   const batch = selection.length > 1
   const { meta, mixed } = useMemo(() => selectionMetadata(Object.values(items)), [items])
@@ -189,6 +199,11 @@ function TagForm({ items, track, removeRecording, selection = [], pending, setPe
     setCustomName('')
   }
   const { patches, dirty, errors, dateHint } = prepareSelection(items, draft, album?.id)
+  const draftDirty = Object.entries(draft).some(([, op]) => op !== undefined)
+  useLayoutEffect(() => {
+    onDirtyChange(dirty || draftDirty)
+  }, [dirty, draftDirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
   const affected = batch ? selection.filter(item => patches[item.id]) : []
   function selectAlbum(item: AlbumResponse) {
     if (tagLocked(meta, 'albumArtists', draft.albumArtists)) {
@@ -387,7 +402,7 @@ function TagForm({ items, track, removeRecording, selection = [], pending, setPe
         </Alert>
       )}
       <DialogFooter className="flex-row justify-end">
-        <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
+        <Button type="button" variant="ghost" disabled={pending} onClick={() => void cancel()}>
           取消
         </Button>
         {conflict ? (

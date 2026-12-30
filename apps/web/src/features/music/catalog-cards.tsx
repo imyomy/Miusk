@@ -16,9 +16,10 @@ import { FavoriteButton } from './favorite-button'
 interface AlbumCardProps {
   album: AlbumResponse
   className?: string
+  onOpenDetail?: (albumId: string) => void
 }
 
-export function AlbumCard({ album, className }: AlbumCardProps) {
+export function AlbumCard({ album, className, onOpenDetail }: AlbumCardProps) {
   const { playQueue } = usePlayer()
   const fetchAlbum = useServerFn(getAlbumDetailFn)
   const [loadingPlay, setLoadingPlay] = useState(false)
@@ -60,12 +61,15 @@ export function AlbumCard({ album, className }: AlbumCardProps) {
         'group flex flex-col gap-2.5 rounded-[20px] bg-card p-2.5 transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]',
         className,
       )}
+      data-album-id={album.id}
     >
       <div className="relative aspect-square w-full overflow-hidden rounded-[14px]">
         <Link
           aria-label={`查看专辑「${album.title}」`}
           className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={() => onOpenDetail?.(album.id)}
           params={{ albumId: album.id }}
+          state={onOpenDetail ? { fromAlbums: true } : undefined}
           to="/albums/$albumId"
         >
           <ArtworkImage
@@ -100,7 +104,9 @@ export function AlbumCard({ album, className }: AlbumCardProps) {
       <div className="flex min-w-0 flex-col gap-0.5 px-1 pb-0.5">
         <Link
           className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
+          onClick={() => onOpenDetail?.(album.id)}
           params={{ albumId: album.id }}
+          state={onOpenDetail ? { fromAlbums: true } : undefined}
           title={album.title}
           to="/albums/$albumId"
         >
@@ -122,17 +128,26 @@ export function AlbumCard({ album, className }: AlbumCardProps) {
   )
 }
 
-export function ArtistGrid({ artists }: { artists: ArtistResponse[] }) {
+export function ArtistGrid({
+  artists,
+  onOpenArtist,
+}: {
+  artists: ArtistResponse[]
+  onOpenArtist?: (artistId: string) => void
+}) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-2">
       {artists.map((artist) => (
         <div
           key={artist.id}
           className="flex min-w-0 items-center rounded-[18px] bg-card pe-2 transition-colors hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]"
+          data-artist-id={artist.id}
         >
           <Link
             className="flex min-w-0 flex-1 items-center gap-3 rounded-[18px] p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onOpenArtist?.(artist.id)}
             params={{ artistId: artist.id }}
+            state={onOpenArtist ? { fromArtists: true } : undefined}
             title={artist.name}
             to="/artists/$artistId"
           >

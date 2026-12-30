@@ -10,9 +10,10 @@ let sequence = 0
 async function open(mode, media = {}) {
   window.media = media
   window.saved = null
+  window.closeCount = 0
   root.render(
     <QueryClientProvider client={new QueryClient()}>
-      <MediaDialog key={++sequence} mode={mode} track={track} close={() => {}} />
+      <MediaDialog key={++sequence} mode={mode} track={track} close={() => { window.closeCount++ }} />
     </QueryClientProvider>,
   )
   for (let n = 0; n < 30; n++) {
@@ -115,6 +116,30 @@ async function run() {
     if (!document.body.innerText.includes(message)) throw new Error(key)
     if (key !== 'failure' && document.querySelector('fieldset')) throw new Error('unsafe retry ' + key)
   }
+  await open('lyrics')
+  const click1 = () => document.querySelector('[data-slot="dialog-popup"] button[aria-label="关闭"]').click()
+  click1()
+  await wait()
+  if (document.body.innerText.includes('放弃未保存的修改')) throw new Error('clean lyrics prompted')
+  if (window.closeCount !== 1) throw new Error('clean lyrics close')
+  await open('lyrics')
+  const lyricsArea = document.querySelector('#lyrics-content')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(lyricsArea, '[00:01.00]Dirty')
+  lyricsArea.dispatchEvent(new Event('input', { bubbles: true }))
+  await wait()
+  click1()
+  await wait()
+  if (!document.body.innerText.includes('放弃未保存的修改')) throw new Error('dirty lyrics prompt')
+  const keepEditing = [...document.querySelectorAll('button')].find(el => el.textContent?.trim() === '继续编辑')
+  keepEditing.click()
+  await wait()
+  if (document.querySelector('#lyrics-content').value !== '[00:01.00]Dirty') throw new Error('dirty lyrics retained')
+  click1()
+  await wait()
+  const discard = [...document.querySelectorAll('button')].find(el => el.textContent?.trim() === '放弃修改')
+  discard.click()
+  await wait()
+  if (window.closeCount !== 1) throw new Error('discard lyrics close')
   document.body.dataset.result = 'passed'
 }
 run().catch(error => { document.body.dataset.result = error.message })

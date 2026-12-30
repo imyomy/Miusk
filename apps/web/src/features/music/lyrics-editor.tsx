@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { parseLyrics } from '@miusk/lyrics'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { saveLyricsFn } from '@/server/catalog.functions'
 import type { EditorProps } from './media-dialog'
 import { shiftLyrics } from './lyrics-offset'
 
-export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
+export function LyricsEditor({ id, media, pending, submit, onDirtyChange }: EditorProps) {
   const save = useServerFn(saveLyricsFn)
   const picker = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(media.lyrics)
@@ -22,6 +22,11 @@ export function LyricsEditor({ id, media, pending, submit }: EditorProps) {
   const parsed = useMemo(() => parseLyrics(text), [text])
   const synced = parsed.isSynced
   const content = synced && valid ? shiftLyrics(text, offset) : text
+  const dirty = restore || text !== media.lyrics || shift !== '0'
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   const preview = useMemo(() => content === text ? [] : parseLyrics(content).lines.slice(0, 3), [content, text])
   const tooLarge = new TextEncoder().encode(content).length > 1048576
   async function read(file: File) {

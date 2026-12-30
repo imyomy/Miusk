@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Outlet,
   createFileRoute,
@@ -31,12 +31,14 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { TrackDetailDrawer } from '@/features/music/track-detail-drawer'
+import { TaskHistory, useTaskLayer } from '@/hooks/task-history'
 import { GlobalPlayerBar } from '@/features/player/player-bar'
 import { PlayerProvider, usePlayer } from '@/features/player/player-context'
 import {
   getCommandPaletteShortcut,
   isSidebarInitiallyOpen,
 } from '@/lib/request-env'
+import { restoreFocus } from '@/lib/focus'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { getCurrentUserFn, logoutFn } from '@/server/auth.functions'
@@ -117,9 +119,56 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
   const { resolvedTheme, setTheme } = useTheme()
   const { currentTrack } = usePlayer()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const [commandOpen, setCommandOpen] = useState(false)
+  const [paletteLayer, setPaletteLayer] = useTaskLayer<string>('palette')
+  const [previewId, setPreviewId] = useTaskLayer<string>('preview')
   const [preview, setPreview] = useState<CommandTrackItem | null>(null)
-  const [previewOpen, setPreviewOpen] = useState(false)
+  const openingPreview = useRef(false)
+  const paletteTriggers = useRef<HTMLElement[]>([])
+  const previewOpen = previewId !== null
+  const paletteOpen = paletteLayer !== null
+  const commandOpen = paletteOpen && previewId === null
+  const wasPaletteOpen = useRef(commandOpen)
+  const wasPreviewOpen = useRef(previewOpen)
+
+  const openPalette = (trigger?: HTMLElement | null) => {
+    const target = trigger ??
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null)
+    if (target && !target.closest('[data-slot="command-dialog-viewport"]')) {
+      paletteTriggers.current = [target]
+    }
+    setPaletteLayer('open')
+  }
+
+  useEffect(() => {
+    if (wasPaletteOpen.current && !commandOpen && !previewOpen) {
+      wasPaletteOpen.current = commandOpen
+      const frame = requestAnimationFrame(() => {
+        restoreFocus(paletteTriggers.current, [
+          document.querySelector('[data-slot="app-main"]'),
+        ])
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+    wasPaletteOpen.current = commandOpen
+  }, [commandOpen, previewOpen])
+
+  useEffect(() => {
+    if (wasPreviewOpen.current && !previewOpen) {
+      wasPreviewOpen.current = previewOpen
+      if (paletteLayer === null) {
+        const frame = requestAnimationFrame(() => {
+          restoreFocus(paletteTriggers.current, [
+            document.querySelector('[data-slot="app-main"]'),
+          ])
+        })
+        return () => cancelAnimationFrame(frame)
+      }
+      return
+    }
+    wasPreviewOpen.current = previewOpen
+  }, [previewOpen, paletteLayer])
 
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -157,7 +206,7 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
         <TopBar parent={topBarMeta.parent} title={topBarMeta.title}>
           <Button
             className="hidden h-8 w-48 justify-between gap-2 text-muted-foreground sm:inline-flex lg:w-56"
-            onClick={() => setCommandOpen(true)}
+            onClick={(event) => openPalette(event.currentTarget)}
             size="sm"
             type="button"
             variant="secondary"
@@ -174,7 +223,7 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
                 <Button
                   aria-label="打开命令面板"
                   className="sm:hidden"
-                  onClick={() => setCommandOpen(true)}
+                  onClick={(event) => openPalette(event.currentTarget)}
                   size="icon-sm"
                   type="button"
                   variant="ghost"
@@ -211,6 +260,8 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
             'mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8',
             currentTrack && 'pb-[calc(10rem+max(0.75rem,env(safe-area-inset-bottom,0px)))] md:pb-12',
           )}
+          data-slot="app-main"
+          tabIndex={-1}
         >
           <Outlet />
         </div>
@@ -219,20 +270,33 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
       </SidebarInset>
 
       <TrackDetailDrawer
-        trackId={preview?.track.id ?? null}
-        tracks={preview?.queue}
-        trackIndex={preview?.queueIndex}
+        editorLayer="preview-editor"
+        onOpenChange={open => { if (!open) setPreviewId(null) }}
         open={previewOpen}
-        onOpenChange={setPreviewOpen}
+        trackId={previewId}
+        tracks={preview?.track.id === previewId ? preview.queue : undefined}
+        trackIndex={preview?.track.id === previewId ? preview.queueIndex : undefined}
         user={user}
       />
       <CommandPalette
         onInspectTrack={(item) => {
+          openingPreview.current = true
           setPreview(item)
-          setPreviewOpen(true)
+          setPreviewId(item.track.id)
         }}
-        onOpenChange={setCommandOpen}
-        open={commandOpen}
+        onOpenChange={(open) => {
+          if (open) {
+            openPalette()
+            return
+          }
+          if (openingPreview.current) {
+            openingPreview.current = false
+            return
+          }
+          setPaletteLayer(null)
+        }}
+        open={paletteOpen}
+        suspended={previewOpen}
         user={user}
       />
     </SidebarProvider>
@@ -241,9 +305,15 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
 
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
+  const permissionKey = [
+    user.role,
+    ...[...user.permissions].sort(),
+  ].join(',')
   return (
     <PlayerProvider key={user.id} userId={user.id}>
-      <AuthenticatedShell user={user} />
+      <TaskHistory key={`${user.id}:${permissionKey}`}>
+        <AuthenticatedShell user={user} />
+      </TaskHistory>
     </PlayerProvider>
   )
 }

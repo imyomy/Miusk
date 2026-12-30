@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useEditorGuard } from '@/hooks/use-editor-guard'
 import { formatLibraryError, type EntityProfile, type ProfileEdit } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,11 +22,13 @@ const labels: Record<string, string> = {
 }
 
 export function EditProfileButton(target: Target) {
-  const [open, setOpen] = useState(false)
+  const key = `${target.kind}:${target.id}`
+  const [openLayer, setOpenLayer] = useTaskLayer<string>('profile')
+  const open = openLayer === key
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>编辑资料</Button>
-      {open && <ProfileDialog {...target} close={() => setOpen(false)} />}
+      <Button variant="secondary" onClick={() => setOpenLayer(key)}>编辑资料</Button>
+      {open && <ProfileDialog {...target} close={() => setOpenLayer(null)} />}
     </>
   )
 }
@@ -32,6 +36,8 @@ export function EditProfileButton(target: Target) {
 function ProfileDialog({ kind, id, mbid, close }: Target & { close: () => void }) {
   const load = useServerFn(loadProfileFn)
   const [pending, setPending] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const guard = useEditorGuard(close, pending, dirty)
   const query = useQuery({
     queryKey: ['entity-profile', kind, id],
     queryFn: async () => {
@@ -42,7 +48,8 @@ function ProfileDialog({ kind, id, mbid, close }: Target & { close: () => void }
     gcTime: 0, staleTime: Infinity, retry: false,
   })
   return (
-    <Dialog open disablePointerDismissal onOpenChange={open => !open && !pending && close()}>
+    <>
+    <Dialog open disablePointerDismissal onOpenChange={open => !open && void guard.cancel()}>
       <DialogPopup className="max-w-md" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>{kind === 'albums' ? '编辑专辑资料' : '编辑艺术家资料'}</DialogTitle>
@@ -51,19 +58,21 @@ function ProfileDialog({ kind, id, mbid, close }: Target & { close: () => void }
         <DialogPanel>
           {query.data ? (
             <ProfileForm key={query.data.preview + query.data.revision} profile={query.data} target={{ kind, id, mbid }}
-              pending={pending} setPending={setPending} close={close} reload={() => void query.refetch()} />
+              pending={pending} setPending={setPending} close={guard.finish} onDirtyChange={setDirty} reload={() => void query.refetch()} />
           ) : query.error ? (
             <p role="alert">{query.error.message} <Button onClick={() => void query.refetch()}>重试</Button></p>
           ) : '加载中…'}
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+    {guard.prompt}
+    </>
   )
 }
 
-function ProfileForm({ profile, target, pending, setPending, close, reload }: {
+function ProfileForm({ profile, target, pending, setPending, close, onDirtyChange, reload }: {
   profile: EntityProfile; target: Target; pending: boolean; setPending: (value: boolean) => void
-  close: () => void; reload: () => void
+  close: () => void; onDirtyChange: (dirty: boolean) => void; reload: () => void
 }) {
   const save = useServerFn(saveProfileFn)
   const client = useQueryClient()
@@ -76,6 +85,11 @@ function ProfileForm({ profile, target, pending, setPending, close, reload }: {
     !restore.includes(key) && value !== profile.values[key],
   ))
   const edit: ProfileEdit = { revision: profile.revision, preview: profile.preview, changes, restore }
+  const dirty = restore.length > 0 || Object.keys(changes).length > 0
+  useLayoutEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
   async function submit() {
     setPending(true)
     setError('')

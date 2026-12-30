@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouteContext } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
 import type { TrackResponse, TrackSelectionFilters } from '@miusk/shared'
@@ -23,11 +23,28 @@ import {
 
 export type { TrackSelectionState }
 
-export function useTrackSelection(scope: string) {
-  const [stored, setStored] = useState<TrackSelectionState | null>(null)
-  if (stored && stored.scope !== scope) setStored(null)
+export function useTrackSelection(
+  scope: string,
+  options?: {
+    initial?: TrackSelectionState | null
+    onChange?: (state: TrackSelectionState | null) => void
+  },
+) {
+  const [stored, setStored] = useState<TrackSelectionState | null>(() =>
+    options?.initial?.scope === scope ? options.initial : null,
+  )
+  const onChange = options?.onChange
   const state = stored?.scope === scope ? stored : null
-  const update = (next: TrackSelectionState | null) => setStored(next)
+  useEffect(() => {
+    if (stored && stored.scope !== scope) {
+      setStored(null)
+      onChange?.(null)
+    }
+  }, [scope, stored, onChange])
+  const update = (next: TrackSelectionState | null) => {
+    setStored(next)
+    onChange?.(next)
+  }
   const current = (): TrackSelectionState | null =>
     stored?.scope === scope ? stored : null
   const select = (tracks: TrackResponse[] | null) =>
@@ -50,6 +67,8 @@ export function useTrackSelection(scope: string) {
     excludedIds: state?.kind === 'filtered' ? state.excludedIds : [],
     total: state?.kind === 'filtered' ? state.total : undefined,
     count: selectionCount(state),
+    state,
+    replace: update,
     select,
     selectFiltered,
     selectAllFiltered,

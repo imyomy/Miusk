@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { formatLibraryError } from '@miusk/shared'
@@ -57,6 +57,8 @@ import { ArtworkImage } from './artwork'
 import { AlbumCard, ArtistGrid } from './catalog-cards'
 import { PlaylistFormDialog } from './playlist-form-dialog'
 import { TrackDetailDrawer } from './track-detail-drawer'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
 import { FavoritesError } from './favorites-error'
@@ -91,8 +93,10 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
   const [deleting, setDeleting] = useState(false)
   const [loadingPlayId, setLoadingPlayId] = useState<string | null>(null)
 
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
   const [playlistTrack, setPlaylistTrack] = useState<TrackResponse | null>(null)
   const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false)
 
@@ -401,8 +405,10 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                     setAddToPlaylistOpen(true)
                   }}
                   onInspectTrack={(trackId) => {
+                    detailTrigger.current = document.activeElement instanceof HTMLElement
+                      ? document.activeElement
+                      : null
                     setDetailTrackId(trackId)
-                    setDetailOpen(true)
                   }}
                   tracks={favorites.tracks}
                 />
@@ -476,7 +482,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
 
       <TrackDetailDrawer
         tracks={favorites.tracks}
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}

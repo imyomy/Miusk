@@ -72,14 +72,16 @@ export function CommandDialogPopup({
   className,
   children,
   portalProps,
+  hidden = false,
   ...props
 }: CommandDialogPrimitive.Popup.Props & {
   portalProps?: CommandDialogPrimitive.Portal.Props;
+  hidden?: boolean;
 }): React.ReactElement {
   return (
     <CommandDialogPortal {...portalProps}>
-      <CommandDialogBackdrop />
-      <CommandDialogViewport>
+      {!hidden && <CommandDialogBackdrop />}
+      <CommandDialogViewport className={hidden ? "hidden" : undefined}>
         <CommandDialogPrimitive.Popup
           className={cn(
             "relative row-start-2 flex max-h-108 min-h-0 w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-[28px] border border-border/70 bg-popover text-popover-foreground shadow-xl/14 outline-none transition-[opacity,scale] duration-150 ease-out will-change-[opacity,scale] data-ending-style:scale-96 data-starting-style:scale-96 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none dark:shadow-xl/50",

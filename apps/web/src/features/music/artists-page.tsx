@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { ArtistResponse } from '@miusk/shared'
 import { ArtistIcon } from '@/components/icons'
@@ -16,6 +17,8 @@ import { useBrowseSearch } from './use-browse-search'
 import { PaginationBar } from './pagination-bar'
 import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
+import { useBrowseListMemory } from '@/hooks/use-browse-list-memory'
+import { focusVisible } from '@/lib/focus'
 
 export type ArtistSort = 'name' | 'albums' | 'tracks' | 'recent'
 
@@ -44,6 +47,13 @@ interface ArtistsPageProps {
 
 export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
   const navigate = useNavigate({ from: '/artists/' })
+  const listRef = useRef<HTMLDivElement>(null)
+  const focusedId = useRef<string | null>(null)
+  const restoreSearchKey = useRef<string | null>(null)
+  const searchKey = JSON.stringify(search)
+  const { memory, restoring } = useBrowseListMemory('artists', search, next =>
+    void navigate({ search: next, replace: true }),
+  )
   const favoritesQuery = useFavorites()
   const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
@@ -82,8 +92,74 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
 
   const displayedTotal = scope === 'favorites' ? displayedArtists.length : total
 
+  useEffect(() => {
+    const focus = memory?.focus
+    if (!focus || restoring) return
+    if (focus.pending) restoreSearchKey.current = searchKey
+    const lostFocus = Boolean(
+      focusedId.current &&
+      !displayedArtists.some(artist => artist.id === focusedId.current),
+    )
+    const editable = document.activeElement instanceof HTMLElement && (
+      document.activeElement.matches('input, textarea, select') ||
+      document.activeElement.isContentEditable
+    )
+    const canRecover =
+      focus.pending ||
+      (lostFocus && restoreSearchKey.current === searchKey && !editable)
+    if (!canRecover) return
+    const frame = requestAnimationFrame(() => {
+      focus.pending = false
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        (active.matches('input, textarea, select') || active.isContentEditable)
+      ) return
+      const target = displayedArtists.some(artist => artist.id === focus.id)
+        ? focus.id
+        : displayedArtists.length
+          ? displayedArtists[Math.min(Math.max(focus.index, 0), displayedArtists.length - 1)].id
+          : null
+      const escaped = target ? CSS.escape(target) : ''
+      const link = escaped
+        ? document.querySelector(`[data-artist-id="${escaped}"] a`)
+        : null
+      if (focusVisible(link)) focusedId.current = target
+      else if (focusVisible(listRef.current)) focusedId.current = null
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [displayedArtists, memory, restoring, searchKey])
+
+  const openArtist = (artistId: string) => {
+    if (!memory) return
+    memory.y = window.scrollY
+    memory.focus = {
+      id: artistId,
+      index: Math.max(0, displayedArtists.findIndex(artist => artist.id === artistId)),
+      pending: true,
+    }
+  }
+
+  if (restoring) {
+    return (
+      <div role="status" className="py-16 text-center text-muted-foreground text-sm">
+        正在恢复列表…
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-5">
+    <div
+      className="flex flex-col gap-5 rounded-[24px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onFocusCapture={(event) => {
+        const target = event.target instanceof Element ? event.target : null
+        focusedId.current = target
+          ?.closest('[data-artist-id]')
+          ?.getAttribute('data-artist-id') ?? null
+      }}
+      ref={listRef}
+      tabIndex={-1}
+    >
       <BrowseToolbar
         label="艺术家"
         searchInput={searchInput}
@@ -150,7 +226,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
           </Empty>
         </div>
       ) : (
-        <ArtistGrid artists={displayedArtists} />
+        <ArtistGrid artists={displayedArtists} onOpenArtist={openArtist} />
       )}
 
       {scope === 'all' && !isSearching && (

@@ -1,5 +1,5 @@
 import { hasPermission } from '@miusk/shared'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type {
   AlbumDetailResponse,
@@ -24,6 +24,8 @@ import { FavoriteButton } from './favorite-button'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
 import { TrackTable } from './track-table'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 
 interface AlbumDetailPageProps {
   detail: AlbumDetailResponse
@@ -34,8 +36,9 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
   const { album, artists, genres, tracks } = detail
   const selection = useTrackSelection(album.id)
 
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
   const [playlistTrackIds, setPlaylistTrackIds] = useState<string[]>([])
   const [playlistTitle, setPlaylistTitle] = useState<string | undefined>()
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
@@ -54,9 +57,13 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
   const hasMultipleDiscs = discGroups.length > 1 || album.discTotal > 1
 
   const openTrackDetail = (trackId: string) => {
+    detailTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     setDetailTrackId(trackId)
-    setDetailOpen(true)
   }
+
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
 
   const openAddTrackToPlaylist = (track: TrackResponse) => {
     setPlaylistTrackIds([track.id])
@@ -229,7 +236,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
 
       <TrackDetailDrawer
         tracks={tracks}
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}

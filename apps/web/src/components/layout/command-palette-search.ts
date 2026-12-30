@@ -19,6 +19,7 @@ export interface CommandActionItem {
   keywords: string
   icon: ComponentType<SVGProps<SVGSVGElement>>
   onSelect: () => void
+  navigates?: boolean
 }
 
 export interface CommandTrackItem {

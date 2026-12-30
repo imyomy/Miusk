@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { formatAuthError } from '@miusk/shared'
@@ -22,6 +22,8 @@ import {
 import { SegmentedListActionItem } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
 import { formatClientError } from '@/lib/format'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useEditorGuard } from '@/hooks/use-editor-guard'
 import { updateProfileFn } from '@/server/auth.functions'
 import { catImage, randomCat } from './cat-avatar'
 import type { CatAvatar } from './cat-avatar'
@@ -62,7 +64,8 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
   const router = useRouter()
   const update = useServerFn(updateProfileFn)
   const input = useRef<HTMLInputElement>(null)
-  const [open, setOpen] = useState(false)
+  const [openLayer, setOpenLayer] = useTaskLayer<string>('profile-avatar')
+  const open = openLayer !== null
   const [source, setSource] = useState<'profile' | 'cat'>('profile')
   const [cat, setCat] = useState<CatAvatar>(randomCat)
   const [preview, setPreview] = useState<string>()
@@ -71,7 +74,17 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
   const isCat = source === 'cat'
   const busy = processing || saving
   const dirty = isCat || preview !== undefined
+  const guard = useEditorGuard(() => setOpenLayer(null), busy, open && dirty)
   const hasUpload = preview === undefined ? user.hasAvatar : Boolean(preview)
+
+  useEffect(() => {
+    if (open) return
+    setSource('profile')
+    setCat(randomCat())
+    setPreview(undefined)
+    setProcessing(false)
+    setSaving(false)
+  }, [open])
 
   function showError(title: string) {
     toastManager.add({ title, type: 'error' })
@@ -110,7 +123,7 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
         return
       }
       await router.invalidate()
-      setOpen(false)
+      guard.finish()
       toastManager.add({ title: '头像已更新', type: 'success' })
     } catch (cause) {
       showError(formatClientError(cause, '保存失败，请稍后重试'))
@@ -130,14 +143,15 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
           setSource('profile')
           setCat(randomCat())
           setPreview(undefined)
-          setOpen(true)
+          setOpenLayer('open')
         }}
         trailing={<ChevronRightIcon aria-hidden="true" className="size-4" />}
       />
+      {open && (
       <Dialog
-        open={open}
+        open
         onOpenChange={(next) => {
-          if (!busy) setOpen(next)
+          if (!next) void guard.cancel()
         }}
       >
         <DialogPopup className="max-w-md">
@@ -226,6 +240,8 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
           </DialogFooter>
         </DialogPopup>
       </Dialog>
+      )}
+      {open && guard.prompt}
     </>
   )
 }

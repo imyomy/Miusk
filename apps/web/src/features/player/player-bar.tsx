@@ -11,12 +11,14 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { ArtworkImage } from '@/features/music/artwork'
 import { FavoriteButton } from '@/features/music/favorite-button'
 import { TrackDetailDrawer } from '@/features/music/track-detail-drawer'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { cn } from '@/lib/utils'
 import { QueueDrawer } from './queue-drawer'
 import { LyricsDrawer } from './lyrics-drawer'
 import { usePlayer } from './player-context'
 
-type ActivePlayerDrawer = 'queue' | 'lyrics' | 'detail' | null
+type ActivePlayerDrawer = 'queue' | 'lyrics' | null
 
 interface SwipeState {
   pointerId: number
@@ -48,11 +50,14 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     usePlayer()
 
   const [activeDrawer, setActiveDrawer] = useState<ActivePlayerDrawer>(null)
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('player-detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
   const [dragOffset, setDragOffset] = useState(0)
 
   const swipeRef = useRef<SwipeState | null>(null)
   const suppressClickRef = useRef(false)
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
 
   const trackId = currentTrack?.id
   useEffect(() => {
@@ -63,23 +68,27 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     reset()
     if (!trackId) {
       setActiveDrawer(null)
-      setDetailTrackId(null)
     }
     window.addEventListener('blur', reset)
     return () => window.removeEventListener('blur', reset)
   }, [trackId])
+  useEffect(() => {
+    if (!trackId && detailTrackId !== null) setDetailTrackId(null)
+  }, [trackId, detailTrackId, setDetailTrackId])
 
   if (!currentTrack) return null
 
   const queueOpen = activeDrawer === 'queue'
   const lyricsOpen = activeDrawer === 'lyrics'
-  const detailOpen = activeDrawer === 'detail'
   const isDragging = dragOffset !== 0
   const swipeReady = Math.abs(dragOffset) >= SWIPE_TRIGGER_DISTANCE
 
   const openTrackDetail = (id: string) => {
+    detailTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    setActiveDrawer(null)
     setDetailTrackId(id)
-    setActiveDrawer('detail')
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -292,11 +301,8 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
       />
 
       <TrackDetailDrawer
-        onOpenChange={(open) =>
-          setActiveDrawer((prev) =>
-            open ? 'detail' : prev === 'detail' ? null : prev,
-          )
-        }
+        editorLayer="player-editor"
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}

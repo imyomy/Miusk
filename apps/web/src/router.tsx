@@ -17,6 +17,8 @@ export function getRouter() {
     routeTree,
     context,
     scrollRestoration: true,
+    getScrollRestorationKey: location =>
+      location.state.task?.base ?? location.state.__TSR_key ?? location.href,
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
     defaultErrorComponent: PageError,

@@ -89,3 +89,27 @@ export function clearSelectionExclusions(
 ): TrackSelectionState | null {
   return state?.kind === 'filtered' ? { ...state, excludedIds: [] } : state
 }
+
+
+export function validateSelectionState(
+  state: TrackSelectionState | null,
+  options: {
+    visibleIds: Set<string>
+    knownPageIds?: Set<string>
+    fullList: boolean
+    total: number
+  },
+): TrackSelectionState | null {
+  if (!state) return null
+  if (state.kind === 'filtered') {
+    if (options.total <= 0) return null
+    return state.total === options.total ? state : { ...state, total: options.total }
+  }
+  if (state.tracks.length === 0) return state
+  const tracks = state.tracks.filter((track) => {
+    if (options.fullList) return options.visibleIds.has(track.id)
+    if (!options.knownPageIds?.has(track.id)) return true
+    return options.visibleIds.has(track.id)
+  })
+  return tracks.length === state.tracks.length ? state : { ...state, tracks }
+}

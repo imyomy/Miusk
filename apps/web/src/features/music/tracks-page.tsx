@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type {
   GenreResponse,
@@ -32,6 +32,10 @@ import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-acti
 import { TrackTable } from './track-table'
 import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
+import { validateSelectionState } from './track-selection'
+import { hasSearchValues, useBrowseSession } from '@/hooks/task-history'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 
 export type TrackSort =
   'title' | 'artist' | 'year' | 'duration' | 'bitrate' | 'recent'
@@ -75,8 +79,22 @@ export function TracksPage({
   user,
 }: TracksPageProps) {
   const navigate = useNavigate({ from: '/tracks' })
-  const selectionScope = JSON.stringify({ ...search, page: undefined })
-  const selection = useTrackSelection(selectionScope)
+  const session = useBrowseSession()
+  const memory = session
+    ? (session.tracks ??= { search: {}, y: 0, selection: null })
+    : undefined
+  const explicitSearch = hasSearchValues(search)
+  const [restoring, setRestoring] = useState(() =>
+    Boolean(memory && !explicitSearch && hasSearchValues(memory.search)),
+  )
+  const restoreY = useRef<number | null>(
+    !explicitSearch && memory ? memory.y : null,
+  )
+  const routePath = useRef(
+    typeof window === 'undefined' ? '' : window.location.pathname,
+  )
+  const effectiveSearch = restoring && memory ? memory.search : search
+  const selectionScope = JSON.stringify({ ...effectiveSearch, page: undefined })
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
@@ -94,8 +112,9 @@ export function TracksPage({
   const libraryId = search.libraryId ?? ''
   const genreId = search.genreId ?? ''
 
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
   const [playlistTrack, setPlaylistTrack] = useState<TrackResponse | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
 
@@ -116,7 +135,51 @@ export function TracksPage({
     })
   }
 
-  const searchInput = useBrowseSearch(search.q, (q) => updateSearch({ q, page: undefined }))
+  const searchInput = useBrowseSearch(effectiveSearch.q, (q) => updateSearch({ q, page: undefined }))
+
+  useLayoutEffect(() => {
+    if (restoring && memory) {
+      void navigate({ search: memory.search, replace: true })
+    }
+  }, [restoring, memory])
+  useEffect(() => {
+    if (restoring && hasSearchValues(search)) setRestoring(false)
+  }, [restoring, search])
+  useEffect(() => {
+    if (!memory || restoring) return
+    memory.search = search
+  }, [memory, restoring, search])
+  useEffect(() => {
+    if (!memory || restoring) return
+    if (memory.selection && memory.selection.scope !== selectionScope) {
+      memory.selection = null
+    }
+  }, [memory, restoring, selectionScope])
+  useEffect(() => {
+    if (!memory || restoring) return
+    const save = () => {
+      if (window.location.pathname === routePath.current) {
+        memory.y = window.scrollY
+      }
+    }
+    window.addEventListener('scroll', save, { passive: true })
+    return () => window.removeEventListener('scroll', save)
+  }, [memory, restoring])
+  useEffect(() => {
+    if (restoring || !memory || restoreY.current === null) return
+    const y = restoreY.current
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        restoreY.current = null
+        window.scrollTo(0, y)
+      })
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [restoring, memory, tracks, search])
 
   const hasFilters = Boolean(search.q?.trim() || libraryId || genreId)
 
@@ -133,6 +196,56 @@ export function TracksPage({
       : tracks
 
   const displayedTotal = scope === 'favorites' ? displayedTracks.length : total
+  const pageKey = `${selectionScope}#${page}`
+  const favoritesUnavailable = scope === 'favorites' && (favoritesLoading || isError)
+  const initialRawSelection =
+    memory?.selection?.scope === selectionScope ? memory.selection : null
+  const initialSelection =
+    restoring || favoritesUnavailable || !initialRawSelection || !memory
+      ? initialRawSelection
+      : validateSelectionState(initialRawSelection, {
+          visibleIds: new Set(displayedTracks.map(track => track.id)),
+          knownPageIds: new Set(memory.pageIds?.[pageKey] ?? []),
+          fullList: scope === 'favorites',
+          total: displayedTotal,
+        })
+  const selection = useTrackSelection(selectionScope, {
+    initial: initialSelection,
+    onChange: next => {
+      if (memory) memory.selection = next
+    },
+  })
+  useEffect(() => {
+    if (!memory || restoring) return
+    if (memory.selection !== selection.state) memory.selection = selection.state
+  }, [memory, restoring, selection.state])
+  useEffect(() => {
+    if (!memory || restoring) return
+    const visibleIds = new Set(displayedTracks.map(track => track.id))
+    if (!favoritesUnavailable) {
+      const next = validateSelectionState(selection.state, {
+        visibleIds,
+        knownPageIds: new Set(memory.pageIds?.[pageKey] ?? []),
+        fullList: scope === 'favorites',
+        total: displayedTotal,
+      })
+      if (next !== selection.state) selection.replace(next)
+    }
+    memory.pageIds ??= {}
+    memory.pageIds[pageKey] = [...visibleIds]
+  }, [
+    memory,
+    restoring,
+    selectionScope,
+    pageKey,
+    page,
+    scope,
+    displayedTracks,
+    displayedTotal,
+    favoritesLoading,
+    isError,
+    favoritesUnavailable,
+  ])
 
   async function loadPage(offset: number, limit: number, signal?: AbortSignal) {
     const result = await queryTracks({
@@ -186,13 +299,25 @@ export function TracksPage({
   }
 
   const openTrackDetail = (trackId: string) => {
+    detailTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
     setDetailTrackId(trackId)
-    setDetailOpen(true)
   }
+
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
 
   const openAddToPlaylist = (track: TrackResponse) => {
     setPlaylistTrack(track)
     setPlaylistDialogOpen(true)
+  }
+
+  if (restoring) {
+    return (
+      <div role="status" className="py-16 text-center text-muted-foreground text-sm">
+        正在恢复列表…
+      </div>
+    )
   }
 
   return (
@@ -335,7 +460,7 @@ export function TracksPage({
       <TrackDetailDrawer
         onPlay={playAt}
         tracks={displayedTracks}
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}

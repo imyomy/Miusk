@@ -34,6 +34,8 @@ import {
 } from '@/components/ui/empty'
 import { toastManager } from '@/components/ui/toast'
 import { useUndoableAction } from '@/hooks/use-undoable-action'
+import { useTaskLayer } from '@/hooks/task-history'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { formatClientError, formatTotalDuration } from '@/lib/format'
 import {
   deletePlaylistFn,
@@ -69,8 +71,10 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   const [deleting, setDeleting] = useState(false)
 
   const [detailIndex, setDetailIndex] = useState(0)
-  const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailTrackId, setDetailTrackId] = useTaskLayer<string>('detail')
+  const detailOpen = detailTrackId !== null
+  const detailTrigger = useRef<HTMLElement | null>(null)
+  useFocusReturn(detailOpen, () => [detailTrigger.current])
   const [addTargetTrack, setAddTargetTrack] = useState<TrackResponse | null>(
     null,
   )
@@ -316,9 +320,11 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
             setAddToPlaylistOpen(true)
           }}
           onInspectTrack={(trackId, index) => {
+            detailTrigger.current = document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null
             setDetailIndex(index)
             setDetailTrackId(trackId)
-            setDetailOpen(true)
           }}
           onRemoveTrack={canManage ? handleRemoveTrack : undefined}
           removeLabel="移出歌单"
@@ -376,7 +382,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
       <TrackDetailDrawer
         trackIndex={detailIndex}
         tracks={visibleTracks}
-        onOpenChange={setDetailOpen}
+        onOpenChange={open => { if (!open) setDetailTrackId(null) }}
         open={detailOpen}
         trackId={detailTrackId}
         user={user}
