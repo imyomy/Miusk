@@ -825,6 +825,51 @@ export function PlayerProvider({
     return () => window.clearInterval(timer)
   }, [currentTrack, isPlaying, syncPositionState])
 
+  // Space toggles playback outside editable, interactive and open overlay surfaces.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) return
+      if (event.code !== 'Space' && event.key !== ' ') return
+      const target = event.target
+      if (
+        target instanceof Element &&
+        (target.closest(
+          'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="button"], [role="menuitem"], [role="option"], [role="combobox"], [role="slider"], [role="switch"]',
+        ) ||
+          (target instanceof HTMLElement && target.isContentEditable))
+      ) return
+      if (
+        document.querySelector(
+          '[data-slot="dialog-popup"][data-open], [data-slot="alert-dialog-popup"][data-open], [data-slot="drawer-popup"][data-open], [data-slot="menu-popup"][data-open], [data-slot="context-menu-popup"][data-open], [data-slot="select-popup"][data-open], [data-slot="popover-popup"][data-open]',
+        )
+      ) return
+      const blockingRoles = document.querySelectorAll<HTMLElement>(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      )
+      for (const overlay of blockingRoles) {
+        if (
+          overlay.hasAttribute('hidden') ||
+          overlay.hasAttribute('data-closed') ||
+          overlay.getAttribute('aria-hidden') === 'true'
+        ) continue
+        if (overlay.getClientRects().length > 0) return
+      }
+      if (!currentTrackIdRef.current) return
+      event.preventDefault()
+      togglePlay()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [togglePlay])
+
   const handleTimeUpdate = () => {
     const audio = audioRef.current
     if (!audio) return

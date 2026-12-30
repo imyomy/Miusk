@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouteContext } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
 import type { TrackResponse, TrackSelectionFilters } from '@miusk/shared'
@@ -15,6 +15,8 @@ import {
   createFilteredSelection,
   createManualSelection,
   isTrackSelected,
+  selectPageSelection,
+  selectTrackRange,
   selectionCount,
   togglePageSelection,
   toggleTrackSelection,
@@ -34,6 +36,7 @@ export function useTrackSelection(
     options?.initial?.scope === scope ? options.initial : null,
   )
   const onChange = options?.onChange
+  const anchorRef = useRef<string | null>(null)
   const state = stored?.scope === scope ? stored : null
   useEffect(() => {
     if (stored && stored.scope !== scope) {
@@ -41,23 +44,58 @@ export function useTrackSelection(
       onChange?.(null)
     }
   }, [scope, stored, onChange])
+  useEffect(() => {
+    anchorRef.current = null
+  }, [scope])
   const update = (next: TrackSelectionState | null) => {
     setStored(next)
     onChange?.(next)
   }
   const current = (): TrackSelectionState | null =>
     stored?.scope === scope ? stored : null
-  const select = (tracks: TrackResponse[] | null) =>
+  const select = (tracks: TrackResponse[] | null) => {
+    anchorRef.current = null
     update(tracks ? createManualSelection(scope, tracks) : null)
-  const selectFiltered = (filters: TrackSelectionFilters, total: number) =>
+  }
+  const selectFiltered = (filters: TrackSelectionFilters, total: number) => {
+    anchorRef.current = null
     update(createFilteredSelection(scope, filters, total))
-  const clear = () => update(null)
-  const toggle = (track: TrackResponse) =>
+  }
+  const clear = () => {
+    anchorRef.current = null
+    update(null)
+  }
+  const toggle = (track: TrackResponse) => {
+    anchorRef.current = track.id
     update(toggleTrackSelection(current(), track))
-  const togglePage = (pageTracks: TrackResponse[]) =>
+  }
+  const selectTo = (
+    track: TrackResponse,
+    orderedTracks: TrackResponse[],
+    fallbackAnchorId?: string,
+  ) => {
+    const anchorId =
+      [anchorRef.current, fallbackAnchorId].find(
+        (id): id is string =>
+          Boolean(id) && orderedTracks.some((item) => item.id === id),
+      ) ?? null
+    const base = current() ?? createManualSelection(scope, [])
+    update(selectTrackRange(base, orderedTracks, anchorId, track.id))
+    anchorRef.current = anchorId ?? track.id
+  }
+  const selectPage = (pageTracks: TrackResponse[]) => {
+    if (!anchorRef.current) anchorRef.current = pageTracks[0]?.id ?? null
+    update(selectPageSelection(current(), pageTracks))
+  }
+  const togglePage = (pageTracks: TrackResponse[]) => {
+    anchorRef.current = null
     update(togglePageSelection(current(), pageTracks))
+  }
   const selectAllFiltered = () =>
     update(clearSelectionExclusions(current()))
+  const resetAnchor = useCallback(() => {
+    anchorRef.current = null
+  }, [])
 
   return {
     active: state !== null,
@@ -73,7 +111,10 @@ export function useTrackSelection(
     selectFiltered,
     selectAllFiltered,
     toggle,
+    selectTo,
+    selectPage,
     togglePage,
+    resetAnchor,
     isSelected: (id: string) => isTrackSelected(state, id),
     clear,
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import SkipNextIcon from '~icons/material-symbols/skip-next-rounded'
@@ -10,8 +10,17 @@ import { formatTrackDuration } from '@/lib/format'
 import { usePlayer } from './player-context'
 
 export function PlaybackProgress() {
-  const { currentTrack, duration, currentTime, seek } = usePlayer()
+  const { currentIndex, currentTrack, duration, currentTime, seek } = usePlayer()
   const [preview, setPreview] = useState<number | null>(null)
+  const identity = `${currentTrack?.id ?? ''}:${currentIndex}`
+  const identityRef = useRef(identity)
+  identityRef.current = identity
+  const dragKeyRef = useRef<string | null>(null)
+  const activePointerRef = useRef<number | null>(null)
+  useEffect(() => {
+    setPreview(null)
+    if (activePointerRef.current === null) dragKeyRef.current = null
+  }, [identity])
   if (!currentTrack) return null
   const effectiveDuration =
     duration > 0 ? duration : currentTrack.durationMs / 1000
@@ -22,23 +31,57 @@ export function PlaybackProgress() {
       <span className="shrink-0">
         {formatTrackDuration(clampedTime * 1000)}
       </span>
-      <Slider
-        aria-label="播放进度"
-        className="min-w-0"
-        max={safeMax}
-        min={0}
-        onValueChange={(value) => {
-          const nextVal = Array.isArray(value) ? value[0] : value
-          setPreview(nextVal)
+      <div
+        className="min-w-0 flex-1"
+        onPointerCancelCapture={(event) => {
+          if (activePointerRef.current === event.pointerId) {
+            activePointerRef.current = null
+            dragKeyRef.current = null
+            setPreview(null)
+          }
         }}
-        onValueCommitted={(value) => {
-          setPreview(null)
-          seek(Array.isArray(value) ? value[0] : value)
+        onPointerDownCapture={(event) => {
+          activePointerRef.current = event.pointerId
+          dragKeyRef.current = identityRef.current
         }}
-        size="sm"
-        step={0.5}
-        value={clampedTime}
-      />
+        onPointerUpCapture={(event) => {
+          if (activePointerRef.current === event.pointerId) {
+            activePointerRef.current = null
+          }
+        }}
+      >
+        <Slider
+          aria-label="播放进度"
+          className="min-w-0"
+          max={safeMax}
+          min={0}
+          onValueChange={(value, details) => {
+            if (
+              (details.reason === 'drag' || details.reason === 'track-press') &&
+              activePointerRef.current !== null &&
+              'pointerId' in details.event &&
+              details.event.pointerId !== activePointerRef.current
+            ) return
+            if (dragKeyRef.current === null) {
+              dragKeyRef.current = identityRef.current
+            }
+            if (dragKeyRef.current !== identityRef.current) return
+            const nextVal = Array.isArray(value) ? value[0] : value
+            setPreview(nextVal)
+          }}
+          onValueCommitted={(value) => {
+            setPreview(null)
+            const dragKey = dragKeyRef.current
+            dragKeyRef.current = null
+            activePointerRef.current = null
+            if (dragKey !== identityRef.current) return
+            seek(Array.isArray(value) ? value[0] : value)
+          }}
+          size="sm"
+          step={0.5}
+          value={clampedTime}
+        />
+      </div>
       <span className="shrink-0">
         {formatTrackDuration(effectiveDuration * 1000)}
       </span>

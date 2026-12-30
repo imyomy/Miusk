@@ -43,7 +43,11 @@ export function QueueDrawer({ open, onOpenChange }: {
   const [text, setText] = useState('')
   const [page, setPage] = useState(() => pageOf(currentIndex))
   const [confirm, setConfirm] = useState(false)
-  const current = useRef<HTMLButtonElement>(null)
+  const [locateRequest, setLocateRequest] = useState(0)
+  const locatePending = useRef(false)
+  const [panelNode, setPanelNode] = useState<HTMLDivElement | null>(null)
+  const browsing = useRef(false)
+  const programmaticUntil = useRef(0)
   const query = text.trim().toLowerCase()
   // Keep positions in the original queue, including repeated songs.
   const matches = useMemo(() => {
@@ -53,7 +57,7 @@ export function QueueDrawer({ open, onOpenChange }: {
         track.displayArtist.toLowerCase().includes(query) ? [index] : [],
     )
   }, [open, query, queue])
-  const visiblePage = Math.min(page, Math.max(1, Math.ceil(matches.length / pageSize)))
+  const visiblePage = Math.max(1, Math.min(page, Math.max(1, Math.ceil(matches.length / pageSize))))
   const start = (visiblePage - 1) * pageSize
 
   useEffect(() => {
@@ -61,14 +65,79 @@ export function QueueDrawer({ open, onOpenChange }: {
       setText('')
       setConfirm(false)
       setPage(pageOf(currentIndex))
+      browsing.current = false
+      locatePending.current = false
     }
   }, [open, currentIndex])
 
-  useEffect(() => {
-    if (open && !query && pageOf(currentIndex) === visiblePage) {
-      current.current?.scrollIntoView({ block: 'nearest' })
+  const scrollToCurrent = (block: 'nearest' | 'center', root = panelNode) => {
+    const row = root?.isConnected
+      ? root.querySelector<HTMLElement>('[aria-current="true"]')
+      : null
+    if (!row) return
+    const viewport = row.closest('[data-slot="scroll-area-viewport"]')
+    if (!(viewport instanceof HTMLElement)) {
+      row.scrollIntoView({ block })
+      return
     }
-  }, [open, query, visiblePage, currentIndex])
+    programmaticUntil.current = Date.now() + 500
+    const viewportRect = viewport.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    if (block === 'center') {
+      const top =
+        viewport.scrollTop +
+        (rowRect.top - viewportRect.top) -
+        (viewport.clientHeight - rowRect.height) / 2
+      const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      viewport.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' })
+      return
+    }
+    if (rowRect.top < viewportRect.top) {
+      viewport.scrollTo({ top: viewport.scrollTop + rowRect.top - viewportRect.top - 8 })
+    } else if (rowRect.bottom > viewportRect.bottom) {
+      viewport.scrollTo({ top: viewport.scrollTop + rowRect.bottom - viewportRect.bottom + 8 })
+    }
+  }
+
+  useEffect(() => {
+    if (!open || query || locatePending.current || browsing.current) return
+    const targetPage = pageOf(currentIndex)
+    if (targetPage !== visiblePage) {
+      setPage(targetPage)
+      return
+    }
+    if (panelNode?.isConnected) scrollToCurrent('nearest', panelNode)
+  }, [open, query, visiblePage, currentIndex, panelNode])
+
+  useEffect(() => {
+    if (!open) return
+    const viewport = panelNode?.closest('[data-slot="scroll-area-viewport"]')
+    if (!(viewport instanceof HTMLElement)) return
+    const markBrowsing = () => {
+      browsing.current = true
+    }
+    const onScroll = () => {
+      if (Date.now() > programmaticUntil.current) browsing.current = true
+    }
+    const controller = new AbortController()
+    const options = { passive: true, signal: controller.signal }
+    viewport.addEventListener('wheel', markBrowsing, options)
+    viewport.addEventListener('touchstart', markBrowsing, options)
+    viewport.addEventListener('pointerdown', markBrowsing, options)
+    viewport.addEventListener('keydown', markBrowsing, { signal: controller.signal })
+    viewport.addEventListener('scroll', onScroll, options)
+    return () => {
+      controller.abort()
+    }
+  }, [open, panelNode, query, start, visiblePage, matches.length])
+
+  useEffect(() => {
+    if (!open || !locatePending.current || query || !panelNode?.isConnected) return
+    if (pageOf(currentIndex) !== visiblePage) return
+    if (!panelNode.querySelector('[aria-current="true"]')) return
+    locatePending.current = false
+    scrollToCurrent('center', panelNode)
+  }, [open, locateRequest, panelNode, query, visiblePage, currentIndex])
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} position="right">
@@ -119,6 +188,7 @@ export function QueueDrawer({ open, onOpenChange }: {
                 type="search"
                 value={text}
                 onChange={(event) => {
+                  locatePending.current = false
                   setText(event.target.value)
                   setPage(1)
                   setConfirm(false)
@@ -131,17 +201,28 @@ export function QueueDrawer({ open, onOpenChange }: {
               title="定位当前曲目"
               variant="secondary"
               onClick={() => {
+                browsing.current = false
+                locatePending.current = true
                 setText('')
                 setPage(pageOf(currentIndex))
-                current.current?.scrollIntoView({ block: 'center' })
+                setLocateRequest((value) => value + 1)
               }}
             >
               <LocateIcon />
             </Button>
           </div>
-          <PaginationBar limit={pageSize} onPageChange={setPage} page={visiblePage} total={matches.length} />
+          <PaginationBar
+            limit={pageSize}
+            onPageChange={(nextPage) => {
+              browsing.current = true
+              setPage(nextPage)
+            }}
+            page={visiblePage}
+            total={matches.length}
+          />
         </DrawerHeader>
         <DrawerPanel key={query + ':' + start}>
+          <div className="contents" ref={setPanelNode}>
           {!matches.length && (
             <p className="py-10 text-center text-sm text-muted-foreground">队列中没有匹配的曲目</p>
           )}
@@ -153,7 +234,6 @@ export function QueueDrawer({ open, onOpenChange }: {
                 <SegmentedListActionItem
                   key={index + ':' + item.id}
                   aria-current={active ? 'true' : undefined}
-                  ref={active ? current : undefined}
                   selected={active}
                   onClick={() => jumpToIndex(index)}
                   className="gap-3 pe-2 [&>span:first-child]:size-9 [&_.flex-1>span]:w-full [&_button[data-slot=segmented-list-action]]:w-full"
@@ -179,6 +259,7 @@ export function QueueDrawer({ open, onOpenChange }: {
               )
             })}
           </SegmentedList>
+          </div>
         </DrawerPanel>
         <DrawerFooter className={compact
           ? 'flex-row items-center justify-end pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]'

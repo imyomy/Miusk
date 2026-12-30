@@ -1,5 +1,6 @@
 import { Checkbox } from '@/components/ui/checkbox'
 import { useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { hasPermission, formatLibraryError } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
@@ -12,9 +13,22 @@ import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import PlaylistAddIcon from '~icons/material-symbols/playlist-add-rounded'
 import QueueAddIcon from '~icons/material-symbols/add-to-queue-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
+import InfoIcon from '~icons/material-symbols/info-outline-rounded'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   Table,
   TableBody,
@@ -86,6 +100,8 @@ export function TrackTable({
     selection.kind === 'filtered' ? !excluded.has(id) : selectedIds.has(id)
   const [editTracks, setEditTracks] = useState<TrackResponse[]>()
   const [editResolving, setEditResolving] = useState(false)
+  const [nativeContext, setNativeContext] = useState(false)
+  const rangePointer = useRef(false)
   const editRequest = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
@@ -203,9 +219,52 @@ export function TrackTable({
   }
   const activeQueue = queueTracks ?? tracks
 
+  const handlePointerDownCapture = (event: ReactPointerEvent<HTMLTableElement>) => {
+    const target = event.target instanceof Element ? event.target : null
+    const textSelection = typeof window === 'undefined' ? null : window.getSelection()
+    setNativeContext(
+      Boolean(target?.closest('a[href], input, textarea, select, [contenteditable="true"]')) ||
+        Boolean(textSelection && !textSelection.isCollapsed && textSelection.toString().trim()),
+    )
+  }
+
+  const handleTableKeyDown = (event: ReactKeyboardEvent<HTMLTableElement>) => {
+    const target = event.target instanceof Element ? event.target : null
+    if (!target || target.closest('input, textarea, select, [contenteditable="true"]')) return
+    const rows = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(':scope > tbody > tr[data-slot="table-row"]'),
+    )
+    const row = target.closest('tr[data-slot="table-row"]')
+    const rowIndex = row ? rows.indexOf(row as HTMLElement) : -1
+    if (rowIndex < 0) return
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.altKey) {
+      if (!canEdit) return
+      event.preventDefault()
+      if (!selection.active) selection.select(unique)
+      else selection.selectPage(unique)
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const nextIndex = Math.min(
+      Math.max(rowIndex + (event.key === 'ArrowDown' ? 1 : -1), 0),
+      rows.length - 1,
+    )
+    if (nextIndex === rowIndex) return
+    const nextTrack = tracks[nextIndex]
+    if (event.shiftKey && canEdit && nextTrack) {
+      selection.selectTo(nextTrack, tracks, tracks[rowIndex]?.id)
+    }
+    rows[nextIndex]
+      .querySelector<HTMLElement>('[data-slot="table-row-action"]')
+      ?.focus()
+  }
+
   const table = (
     <Table
       className="table-fixed"
+      onKeyDown={handleTableKeyDown}
+      onPointerDownCapture={handlePointerDownCapture}
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
@@ -232,8 +291,22 @@ export function TrackTable({
                 <Button className="hidden @lg:inline-flex" variant="ghost" size="xs" onClick={selection.clear}>
                   取消
                 </Button>
+                {canEdit && (
+                  <span className="hidden font-normal text-muted-foreground text-xs @xl:inline">
+                    Ctrl/⌘+A 选本页
+                  </span>
+                )}
               </div>
-            ) : '曲目'}
+            ) : (
+              <div className="flex items-center gap-1">
+                <span>曲目</span>
+                {canEdit && (
+                  <span className="hidden font-normal text-muted-foreground text-xs @xl:inline">
+                    Ctrl/⌘+A 选本页
+                  </span>
+                )}
+              </div>
+            )}
           </TableHead>
           {showArtist && <TableHead className="hidden w-1/4 @xl:table-cell">艺术家</TableHead>}
           <TableHead className="hidden w-56 @3xl:table-cell">规格</TableHead>
@@ -277,25 +350,50 @@ export function TrackTable({
           const play = () => {
             if (isCurrent) togglePlay()
             else if (onPlay) onPlay(index)
-            else playTrack(track, activeQueue, activeQueue === tracks ? index : undefined)
+            else {
+              const queueIndex = activeQueue === tracks ? index : activeQueue.indexOf(track)
+              playTrack(
+                track,
+                activeQueue,
+                queueIndex >= 0 ? queueIndex : undefined,
+              )
+            }
           }
           const isCurrentPlaying = isCurrent && isPlaying
           const specSummary = formatAudioSpecSummary(track)
+          const rowSelected = isSelected(track.id)
+          const collectionContext = selected && rowSelected
 
           return (
-            <TableRow
-              aria-selected={selected ? isSelected(track.id) : undefined}
-              data-state={selected && isSelected(track.id) ? 'selected' : undefined}
-              className="group"
-              key={`${track.id}-${index}`}
-            >
+            <ContextMenu disabled={nativeContext} key={`${track.id}-${index}`}>
+              <ContextMenuTrigger
+                data-slot="table-row"
+                render={
+                  <TableRow
+                    aria-selected={selected ? rowSelected : undefined}
+                    className="group"
+                    data-state={selected && rowSelected ? 'selected' : undefined}
+                  />
+                }
+                style={nativeContext ? { WebkitTouchCallout: 'default' } : undefined}
+              >
               <TableCell className="w-14! pe-0">
                 {selected && canEdit ? (
                   <TableRowControls className="pointer-events-none h-9 w-9 justify-center [&>[role=checkbox]]:pointer-events-auto">
                     <Checkbox
                       aria-label={`选择《${track.title}》`}
-                      checked={isSelected(track.id)}
-                      onCheckedChange={() => toggleSelection(track)}
+                      checked={rowSelected}
+                      onCheckedChange={() => {
+                        if (rangePointer.current) {
+                          rangePointer.current = false
+                          selection.selectTo(track, tracks)
+                        } else {
+                          toggleSelection(track)
+                        }
+                      }}
+                      onPointerDown={(event) => {
+                        rangePointer.current = event.shiftKey
+                      }}
                     />
                   </TableRowControls>
                 ) : mode === 'trackNumber' ? (
@@ -363,7 +461,20 @@ export function TrackTable({
               <TableCell className="min-w-0">
                 <TableRowAction
                   className="flex w-full flex-col items-start gap-0.5 text-start"
-                  onClick={() => selected ? toggleSelection(track) : onInspectTrack(track.id, index)}
+                  onClick={(event) => {
+                    if (!selected) {
+                      onInspectTrack(track.id, index)
+                    } else if (event.shiftKey) {
+                      selection.selectTo(track, tracks)
+                    } else {
+                      toggleSelection(track)
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    onInspectTrack(track.id, index)
+                  }}
                 >
                   <span
                     className={cn(
@@ -479,7 +590,83 @@ export function TrackTable({
                   </TableRowControls>
                 )}
               </TableCell>
-            </TableRow>
+              </ContextMenuTrigger>
+              <ContextMenuPopup className="w-56">
+                {collectionContext ? (
+                  <>
+                    <ContextMenuGroup>
+                      <ContextMenuGroupLabel>
+                        已选 {chosenCount.toLocaleString('zh-CN')} 首
+                      </ContextMenuGroupLabel>
+                    </ContextMenuGroup>
+                    {canEdit && (
+                      <>
+                        <ContextMenuItem
+                          disabled={chosenCount > 500 || editResolving}
+                          onClick={() => void openTagEditor()}
+                        >
+                          编辑标签
+                        </ContextMenuItem>
+                        <ContextMenuSub>
+                          <ContextMenuSubTrigger>在线匹配</ContextMenuSubTrigger>
+                          <ContextMenuSubPopup>
+                            {(Object.keys(batchKinds) as BatchKind[]).map((kind) => (
+                              <ContextMenuItem
+                                key={kind}
+                                onClick={() => openBatchMatch(kind)}
+                              >
+                                批量匹配{batchKinds[kind]}
+                              </ContextMenuItem>
+                            ))}
+                          </ContextMenuSubPopup>
+                        </ContextMenuSub>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <ContextMenuGroup>
+                      <ContextMenuGroupLabel className="max-w-full truncate">
+                        单项 · {track.title}
+                      </ContextMenuGroupLabel>
+                    </ContextMenuGroup>
+                    <ContextMenuItem onClick={() => onInspectTrack(track.id, index)}>
+                      <InfoIcon aria-hidden="true" />
+                      查看详情
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={play}>
+                      <PlayIcon aria-hidden="true" />
+                      {isCurrentPlaying ? '暂停' : '播放'}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={() => enqueueNext(track)}>
+                      <QueueMusicIcon aria-hidden="true" />
+                      下一首播放
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={() => appendToQueue(track)}>
+                      <QueueAddIcon aria-hidden="true" />
+                      加入队列
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={() => onAddToPlaylist(track)}>
+                      <PlaylistAddIcon aria-hidden="true" />
+                      添加到歌单
+                    </ContextMenuItem>
+                    {onRemoveTrack && (
+                      <>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem
+                          onClick={() => onRemoveTrack(track, index)}
+                          variant="destructive"
+                        >
+                          <DeleteOutlineIcon aria-hidden="true" />
+                          {removeLabel}
+                        </ContextMenuItem>
+                      </>
+                    )}
+                  </>
+                )}
+              </ContextMenuPopup>
+            </ContextMenu>
           )
         })}
       </TableBody>

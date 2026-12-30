@@ -94,7 +94,12 @@ export function TracksPage({
     typeof window === 'undefined' ? '' : window.location.pathname,
   )
   const effectiveSearch = restoring && memory ? memory.search : search
-  const selectionScope = JSON.stringify({ ...effectiveSearch, page: undefined })
+  const selectionScope = JSON.stringify({
+    q: effectiveSearch.q?.trim() ?? '',
+    libraryId: effectiveSearch.libraryId ?? '',
+    genreId: effectiveSearch.genreId ?? '',
+    scope: effectiveSearch.scope ?? 'all',
+  })
   const { playQueue, playCatalog } = usePlayer()
   const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
@@ -196,7 +201,7 @@ export function TracksPage({
       : tracks
 
   const displayedTotal = scope === 'favorites' ? displayedTracks.length : total
-  const pageKey = `${selectionScope}#${page}`
+  const pageKey = `${selectionScope}#${sort}:${order}#${page}`
   const favoritesUnavailable = scope === 'favorites' && (favoritesLoading || isError)
   const initialRawSelection =
     memory?.selection?.scope === selectionScope ? memory.selection : null
@@ -215,6 +220,10 @@ export function TracksPage({
       if (memory) memory.selection = next
     },
   })
+  const { resetAnchor } = selection
+  useEffect(() => {
+    resetAnchor()
+  }, [sort, order, resetAnchor])
   useEffect(() => {
     if (!memory || restoring) return
     if (memory.selection !== selection.state) memory.selection = selection.state

@@ -1,6 +1,6 @@
 import {Dialog} from '@base-ui/react/dialog'
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
+import {keepPreviousData, useQuery} from '@tanstack/react-query'
 import {useServerFn} from '@tanstack/react-start'
 import {formatLibraryError} from '@miusk/shared'
 import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded'
@@ -75,9 +75,11 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
       return result.data.lyrics
     },
     enabled: open && Boolean(currentTrack?.id),
+    placeholderData: keepPreviousData,
   })
 
   const variants = query.data ?? []
+  const staleLyrics = query.isPlaceholderData
 
   // Reset selected variant when track changes.
   useEffect(() => {
@@ -206,6 +208,15 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
       )}
     </>
   )
+  const loadingSkeleton = (
+    <div className="flex flex-col gap-3 py-2">
+      <Skeleton className="h-7 w-4/5 rounded-xl"/>
+      <Skeleton className="h-7 w-3/5 rounded-xl"/>
+      <Skeleton className="h-7 w-11/12 rounded-xl"/>
+      <Skeleton className="h-7 w-2/3 rounded-xl"/>
+      <Skeleton className="h-7 w-3/4 rounded-xl"/>
+    </div>
+  )
   const panel = (
     <>
       {!currentTrack ? (
@@ -218,13 +229,7 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
           </EmptyHeader>
         </Empty>
       ) : query.isLoading ? (
-        <div className="flex flex-col gap-3 py-2">
-          <Skeleton className="h-7 w-4/5 rounded-xl"/>
-          <Skeleton className="h-7 w-3/5 rounded-xl"/>
-          <Skeleton className="h-7 w-11/12 rounded-xl"/>
-          <Skeleton className="h-7 w-2/3 rounded-xl"/>
-          <Skeleton className="h-7 w-3/4 rounded-xl"/>
-        </div>
+        loadingSkeleton
       ) : query.isError ? (
         <Alert variant="error">
           <AlertCircleIcon aria-hidden="true"/>
@@ -252,17 +257,42 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
         </Empty>
       ) : isSyncedView && currentTrack ? (
         open ? (
-          <Lyrics
-            ref={lyricsRef}
-            key={activeVariant.id}
-            lines={lines}
-            showTranslation={translations}
-            audio={getAudioElement}
-            onSeek={seek}
-          />
+          <div
+            aria-busy={staleLyrics || undefined}
+            className="relative flex min-h-0 flex-1 flex-col"
+            style={{ position: 'relative' }}
+          >
+            <div
+              aria-hidden={staleLyrics || undefined}
+              className={cn(
+                'flex min-h-0 flex-1 flex-col',
+                staleLyrics && 'pointer-events-none opacity-0',
+              )}
+              inert={staleLyrics || undefined}
+              style={staleLyrics ? { pointerEvents: 'none' } : undefined}
+            >
+              <Lyrics
+                ref={lyricsRef}
+                lines={lines}
+                showTranslation={translations}
+                audio={getAudioElement}
+                onSeek={staleLyrics ? () => {} : seek}
+              />
+            </div>
+            {staleLyrics && (
+              <div
+                className="absolute inset-0"
+                style={{ position: 'absolute', inset: 0 }}
+              >
+                {loadingSkeleton}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="min-h-0 flex-1 rounded-[20px] bg-background"/>
         )
+      ) : staleLyrics ? (
+        loadingSkeleton
       ) : (
         <ScrollArea
           data-base-ui-swipe-ignore

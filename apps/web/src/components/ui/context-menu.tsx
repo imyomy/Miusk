@@ -58,13 +58,13 @@ export function ContextMenuPopup({
       >
         <ContextMenuPrimitive.Popup
           className={cn(
-            "relative flex not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-lg/5 outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            "relative flex not-[class*='w-']:min-w-44 origin-(--transform-origin) rounded-[24px] border border-border/70 bg-popover text-popover-foreground shadow-lg/10 outline-none transition-[opacity,scale] duration-150 ease-out will-change-[opacity,scale] focus:outline-none data-ending-style:scale-96 data-instant:transition-none data-starting-style:scale-96 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none dark:shadow-lg/40",
             className,
           )}
           data-slot="context-menu-popup"
           {...props}
         >
-          <div className="max-h-(--available-height) w-full overflow-y-auto p-1">
+          <div className="flex max-h-(--available-height) w-full flex-col gap-0.5 overflow-y-auto p-1.5">
             {children}
           </div>
         </ContextMenuPrimitive.Popup>

@@ -90,6 +90,49 @@ export function clearSelectionExclusions(
   return state?.kind === 'filtered' ? { ...state, excludedIds: [] } : state
 }
 
+export function selectTrackRange(
+  state: TrackSelectionState | null,
+  orderedTracks: TrackResponse[],
+  anchorId: string | null,
+  targetId: string,
+): TrackSelectionState | null {
+  if (!state) return null
+  const targetIndex = orderedTracks.findIndex((track) => track.id === targetId)
+  if (targetIndex < 0) return state
+  const anchorIndex = anchorId
+    ? orderedTracks.findIndex((track) => track.id === anchorId)
+    : -1
+  if (anchorIndex < 0) {
+    if (state.kind === 'manual') {
+      return { ...state, tracks: [orderedTracks[targetIndex]] }
+    }
+    return {
+      ...state,
+      excludedIds: state.excludedIds.filter((id) => id !== targetId),
+    }
+  }
+  const start = Math.min(anchorIndex, targetIndex)
+  const end = Math.max(anchorIndex, targetIndex)
+  return createManualSelection(state.scope, orderedTracks.slice(start, end + 1))
+}
+
+export function selectPageSelection(
+  state: TrackSelectionState | null,
+  pageTracks: TrackResponse[],
+): TrackSelectionState | null {
+  if (!state) return null
+  if (state.kind === 'manual') {
+    const ids = new Set(state.tracks.map((track) => track.id))
+    const missing = pageTracks.filter((track) => !ids.has(track.id))
+    return missing.length ? { ...state, tracks: [...state.tracks, ...missing] } : state
+  }
+  const pageIds = new Set(pageTracks.map((track) => track.id))
+  const excludedIds = state.excludedIds.filter((id) => !pageIds.has(id))
+  return excludedIds.length === state.excludedIds.length
+    ? state
+    : { ...state, excludedIds }
+}
+
 
 export function validateSelectionState(
   state: TrackSelectionState | null,

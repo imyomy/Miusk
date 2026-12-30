@@ -316,8 +316,10 @@ export const Lyrics = memo(function Lyrics({
 
   useLayoutEffect(() => {
     if (isDifferentLyrics(linesRef.current, lines)) {
-      stopBrowsing()
-      initial.current = true
+      if (!viewport.current?.hasAttribute('data-browsing')) {
+        stopBrowsing()
+        initial.current = true
+      }
     }
     linesRef.current = lines
     const next = readPosition(

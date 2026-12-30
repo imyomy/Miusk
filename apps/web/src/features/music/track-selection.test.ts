@@ -5,6 +5,8 @@ import {
   createFilteredSelection,
   createManualSelection,
   isTrackSelected,
+  selectPageSelection,
+  selectTrackRange,
   selectionCount,
   togglePageSelection,
   toggleTrackSelection,
@@ -98,4 +100,32 @@ test('user-entered empty manual selection is preserved while stale objects are r
     total: 1,
   })
   expect(remaining).toMatchObject({ kind: 'manual', tracks: [] })
+})
+
+test('range selection covers forward and reverse order and keeps requested endpoints', () => {
+  const ordered = ['a', 'b', 'c', 'd', 'e', 'f'].map(track)
+  const base = createManualSelection('scope', [track('a')])
+  const forward = selectTrackRange(base, ordered, 'b', 'e')
+  expect(forward?.kind === 'manual' && forward.tracks.map(t => t.id)).toEqual(['b', 'c', 'd', 'e'])
+  const reverse = selectTrackRange(forward, ordered, 'e', 'b')
+  expect(reverse?.kind === 'manual' && reverse.tracks.map(t => t.id)).toEqual(['b', 'c', 'd', 'e'])
+  const filtered = createFilteredSelection('scope', { q: 'x' }, 6)
+  const rangeFromFiltered = selectTrackRange(filtered, ordered, 'a', 'c')
+  expect(rangeFromFiltered?.kind === 'manual' && rangeFromFiltered.tracks.map(t => t.id)).toEqual(['a', 'b', 'c'])
+  const noAnchor = selectTrackRange(base, ordered, 'missing', 'd')
+  expect(noAnchor?.kind === 'manual' && noAnchor.tracks.map(t => t.id)).toEqual(['d'])
+})
+
+test('selecting a page fills missing tracks and clears page exclusions without dropping other pages', () => {
+  const page = [track('a'), track('b')]
+  let manual = createManualSelection('scope', [track('c'), track('a')])
+  manual = selectPageSelection(manual, page)!
+  expect(manual.kind === 'manual' && manual.tracks.map(t => t.id)).toEqual(['c', 'a', 'b'])
+
+  let filtered = createFilteredSelection('scope', { q: 'x' }, 10)
+  filtered = toggleTrackSelection(filtered, track('a'))!
+  filtered = toggleTrackSelection(filtered, track('z'))!
+  filtered = selectPageSelection(filtered, page)!
+  expect(filtered.kind === 'filtered' && filtered.excludedIds).toEqual(['z'])
+  expect(selectionCount(filtered)).toBe(9)
 })

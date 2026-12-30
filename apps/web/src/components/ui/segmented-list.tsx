@@ -13,10 +13,12 @@ const interactiveClassName =
 
 export function SegmentedList({
   className,
+  ref,
   ...props
 }: React.ComponentProps<"ul">): React.ReactElement {
   return (
     <ul
+      ref={ref}
       className={cn("flex w-full flex-col gap-0.5", className)}
       data-slot="segmented-list"
       {...props}
