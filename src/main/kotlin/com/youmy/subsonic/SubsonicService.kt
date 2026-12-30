@@ -19,7 +19,10 @@ import com.youmy.library.AlbumRecord
 import com.youmy.library.ArtistQueryFilter
 import com.youmy.library.ArtistRecord
 import com.youmy.library.ArtworkStore
-import com.youmy.library.resizeCoverArtOrNull
+import com.youmy.library.CoverArtVariant
+import com.youmy.library.artworkBaseEtag
+import com.youmy.library.ifNoneMatchMatches
+import com.youmy.library.resolveCoverArtVariant
 import com.youmy.library.GenreRecord
 import com.youmy.library.LibraryCatalogRepository
 import com.youmy.library.LibraryRepository
@@ -615,7 +618,12 @@ class SubsonicService(
         collectionRepository.deletePlaylist(playlistId)
     }
 
-    suspend fun resolveCoverArt(principal: SubsonicPrincipal, id: String, size: Int?): ResolvedCoverArt {
+    suspend fun resolveCoverArt(
+        principal: SubsonicPrincipal,
+        id: String,
+        size: Int?,
+        ifNoneMatch: String? = null,
+    ): ResolvedCoverArt {
         val resolved = try {
             libraryService.resolveArtwork(id)
         } catch (_: NotFoundApiException) {
@@ -632,7 +640,7 @@ class SubsonicService(
         }
 
         val safeMime = ArtworkStore.normalizeSafeMimeOrNull(resolved.record.mimeType) ?: "application/octet-stream"
-        val baseEtag = "\"${resolved.record.contentHash}\""
+        val baseEtag = artworkBaseEtag(resolved.record.contentHash)
         val original = ResolvedCoverArt.OriginalFile(
             path = resolved.path,
             mimeType = safeMime,
@@ -640,11 +648,27 @@ class SubsonicService(
         )
 
         if (size == null || size !in MIN_COVER_SIZE..MAX_COVER_SIZE || safeMime == "application/octet-stream") {
-            return original
+            return if (ifNoneMatchMatches(ifNoneMatch, baseEtag)) {
+                ResolvedCoverArt.NotModified(baseEtag)
+            } else {
+                original
+            }
         }
 
-        val scaled = resizeCoverArtOrNull(resolved.path, size, resolved.record.contentHash) ?: return original
-        return ResolvedCoverArt.ScaledBytes(scaled.bytes, scaled.mimeType, scaled.etag)
+        return when (
+            val variant = resolveCoverArtVariant(
+                path = resolved.path,
+                maxSide = size,
+                contentHash = resolved.record.contentHash,
+                cache = libraryService.artworkThumbnails,
+                ifNoneMatch = ifNoneMatch,
+            )
+        ) {
+            is CoverArtVariant.NotModified -> ResolvedCoverArt.NotModified(variant.etag)
+            is CoverArtVariant.Original -> original
+            is CoverArtVariant.Thumbnail ->
+                ResolvedCoverArt.ScaledBytes(variant.artwork.bytes, variant.artwork.mimeType, variant.etag)
+        }
     }
 
     suspend fun resolveStream(trackId: String): ResolvedAudioStream = try {

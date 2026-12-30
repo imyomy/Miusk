@@ -1,6 +1,8 @@
 package com.youmy
 
 import com.youmy.auth.AuthResponse
+import com.youmy.auth.CreateApiKeyRequest
+import com.youmy.auth.CreatedApiKeyResponse
 import com.youmy.auth.RegisterRequest
 import com.youmy.config.AppConfig
 import com.youmy.db.DatabaseFactory
@@ -28,6 +30,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.head
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
@@ -44,6 +47,7 @@ import io.ktor.utils.io.readUTF8Line
 import java.nio.file.Files
 import java.sql.DriverManager
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -51,6 +55,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -410,6 +415,157 @@ class LibraryRoutesTest {
     }
 
     @Test
+    fun `artwork thumbnail cache is shared with subsonic and bounded`() = withLibrary {
+        val cover = java.awt.image.BufferedImage(512, 256, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
+        scan()
+        val artworkId = assertNotNull(get<TrackPageResponse>("tracks").items.single().artworkId)
+        val url = "/api/v1/artworks/$artworkId?size=128"
+
+        val first = client.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, first.status)
+        val firstBytes = first.readRawBytes()
+        val etag = assertNotNull(first.headers[HttpHeaders.ETag])
+        assertEquals(1, thumbnailCacheFiles(cacheDir).size)
+
+        val apiKey = client.post("/api/v1/auth/api-keys") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(CreateApiKeyRequest(name = "cover-client"))
+        }.body<CreatedApiKeyResponse>().rawKey
+
+        val subsonic = client.get("/rest/getCoverArt?apiKey=$apiKey&id=$artworkId&size=128")
+        assertEquals(HttpStatusCode.OK, subsonic.status)
+        assertContentEquals(firstBytes, subsonic.readRawBytes())
+        assertEquals(etag, subsonic.headers[HttpHeaders.ETag])
+        assertEquals(1, thumbnailCacheFiles(cacheDir).size)
+
+        // Sizes outside the bounded cache allowlist still render, just without a disk entry.
+        val uncached = client.get("/rest/getCoverArt?apiKey=$apiKey&id=$artworkId&size=200")
+        assertEquals(HttpStatusCode.OK, uncached.status)
+        assertTrue(uncached.headers[HttpHeaders.ETag]!!.endsWith("-s200\""))
+        assertEquals(1, thumbnailCacheFiles(cacheDir).size)
+    }
+
+    @Test
+    fun `small cover validators fall back to original etag and never create cache`() = withLibrary {
+        val cover = java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
+        scan()
+        val artworkId = assertNotNull(get<TrackPageResponse>("tracks").items.single().artworkId)
+        val url = "/api/v1/artworks/$artworkId"
+        val original = client.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+        val originalEtag = assertNotNull(original.headers[HttpHeaders.ETag])
+        val guessedThumbEtag = originalEtag.removeSuffix("\"") + "-s128\""
+
+        val guessed = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, guessedThumbEtag)
+        }
+        assertEquals(HttpStatusCode.OK, guessed.status)
+        assertEquals(originalEtag, guessed.headers[HttpHeaders.ETag])
+        assertEquals("image/png", guessed.headers[HttpHeaders.ContentType])
+        assertEquals(0, thumbnailCacheFiles(cacheDir).size)
+
+        val star = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, "*")
+        }
+        assertEquals(HttpStatusCode.NotModified, star.status)
+        assertEquals(originalEtag, star.headers[HttpHeaders.ETag])
+        assertEquals(0, thumbnailCacheFiles(cacheDir).size)
+    }
+
+    @Test
+    fun `scalable cover validators do not cache on 304 and native head works`() = withLibrary {
+        val cover = java.awt.image.BufferedImage(512, 256, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
+        scan()
+        val artworkId = assertNotNull(get<TrackPageResponse>("tracks").items.single().artworkId)
+        val url = "/api/v1/artworks/$artworkId"
+        val original = client.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+        val originalEtag = assertNotNull(original.headers[HttpHeaders.ETag])
+        val thumbnailEtag = originalEtag.removeSuffix("\"") + "-s128\""
+
+        // A scalable image with guessed/star validators returns 304 with the thumbnail ETag without creating cache.
+        val star = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, "*")
+        }
+        assertEquals(HttpStatusCode.NotModified, star.status)
+        assertEquals(thumbnailEtag, star.headers[HttpHeaders.ETag])
+        val guessed = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, thumbnailEtag)
+        }
+        assertEquals(HttpStatusCode.NotModified, guessed.status)
+        assertEquals(thumbnailEtag, guessed.headers[HttpHeaders.ETag])
+        assertEquals(0, thumbnailCacheFiles(cacheDir).size)
+
+        val full = client.get("$url?size=128") { header(HttpHeaders.Authorization, "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, full.status)
+        val bytes = full.readRawBytes()
+        assertEquals(1, thumbnailCacheFiles(cacheDir).size)
+
+        val headThumb = client.head("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, thumbnailEtag)
+        }
+        assertEquals(HttpStatusCode.NotModified, headThumb.status)
+        assertEquals(thumbnailEtag, headThumb.headers[HttpHeaders.ETag])
+        val headOriginal = client.head(url) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+        assertEquals(HttpStatusCode.OK, headOriginal.status)
+        assertEquals(originalEtag, headOriginal.headers[HttpHeaders.ETag])
+        assertTrue((headOriginal.headers[HttpHeaders.ContentLength]?.toLong() ?: 0L) > 0L)
+
+        val headSize = client.head("$url?size=128") { header(HttpHeaders.Authorization, "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, headSize.status)
+        assertEquals(bytes.size.toString(), headSize.headers[HttpHeaders.ContentLength])
+        assertEquals(thumbnailEtag, headSize.headers[HttpHeaders.ETag])
+
+        // Clearing the cache and revalidating must not recreate it for a 304 response.
+        thumbnailCacheFiles(cacheDir).forEach { Files.deleteIfExists(it) }
+        assertEquals(0, thumbnailCacheFiles(cacheDir).size)
+        val afterClear = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            header(HttpHeaders.IfNoneMatch, thumbnailEtag)
+        }
+        assertEquals(HttpStatusCode.NotModified, afterClear.status)
+        assertEquals(thumbnailEtag, afterClear.headers[HttpHeaders.ETag])
+        assertEquals(0, thumbnailCacheFiles(cacheDir).size)
+    }
+
+    @Test
+    fun `concurrent cold thumbnail requests share one cache entry`() = withLibrary {
+        val cover = java.awt.image.BufferedImage(800, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
+        scan()
+        val artworkId = assertNotNull(get<TrackPageResponse>("tracks").items.single().artworkId)
+        val url = "/api/v1/artworks/$artworkId?size=384"
+
+        val responses = coroutineScope {
+            List(6) {
+                async {
+                    val response = client.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+                    Triple(response.status, response.readRawBytes(), response.headers[HttpHeaders.ETag])
+                }
+            }.awaitAll()
+        }
+        val firstBytes = responses.first().second
+        val firstEtag = responses.first().third
+        responses.forEach { (status, bytes, etag) ->
+            assertEquals(HttpStatusCode.OK, status)
+            assertContentEquals(firstBytes, bytes)
+            assertEquals(firstEtag, etag)
+        }
+        val files = thumbnailCacheFiles(cacheDir)
+        assertEquals(1, files.size)
+        assertTrue(files.none { it.fileName.toString().startsWith(".tmp-") })
+    }
+
+    @Test
     fun `artwork sizes keep 128 alias and 384 card variants distinct and bound specs`() = withLibrary {
         val cover = java.awt.image.BufferedImage(800, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
         javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
@@ -750,5 +906,13 @@ class LibraryRoutesTest {
                 "[00:01.900]あなたの両腕を切り落として[00:13.540]",
             ),
         )
+    }
+}
+
+private fun thumbnailCacheFiles(cacheDir: java.nio.file.Path): List<java.nio.file.Path> {
+    val root = cacheDir.resolve("thumbnails")
+    if (!Files.exists(root)) return emptyList()
+    return Files.walk(root).use { stream ->
+        stream.filter { Files.isRegularFile(it) }.toList()
     }
 }

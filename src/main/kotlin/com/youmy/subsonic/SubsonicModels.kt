@@ -221,4 +221,10 @@ sealed interface ResolvedCoverArt {
         override val mimeType: String,
         override val etag: String,
     ) : ResolvedCoverArt
+
+    data class NotModified(
+        override val etag: String,
+    ) : ResolvedCoverArt {
+        override val mimeType: String = "application/octet-stream"
+    }
 }

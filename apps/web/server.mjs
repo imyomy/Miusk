@@ -3,8 +3,17 @@ import { stat } from 'node:fs/promises'
 import http from 'node:http'
 import { isIP } from 'node:net'
 import path from 'node:path'
-import { Readable } from 'node:stream'
+import { Readable, pipeline } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { constants as zlibConstants, createBrotliCompress, createGzip } from 'node:zlib'
+import {
+  appendVary,
+  isCompressibleContentType,
+  isCompressibleResponse,
+  isCompressibleStaticResponse,
+  negotiateEncoding,
+  negotiateEncodings,
+} from './server-compression.mjs'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const clientDir = path.resolve(rootDir, 'dist/client')
@@ -70,19 +79,46 @@ async function resolveStaticFile(pathname) {
   }
 }
 
-function serveStatic(req, res, pathname, file) {
+async function serveStatic(req, res, pathname, file) {
   const ext = path.extname(file.absolute).toLowerCase()
   const type = CONTENT_TYPES[ext] || 'application/octet-stream'
+  const compressible = isCompressibleContentType(type)
+  const allowPrecompressed = isCompressibleStaticResponse({
+    rangeHeader: req.headers.range,
+    contentType: type,
+  })
   res.statusCode = 200
   res.setHeader('Content-Type', type)
-  res.setHeader('Content-Length', file.info.size)
   res.setHeader('Cache-Control', cacheControlFor(pathname))
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (compressible) res.setHeader('Vary', appendVary(undefined, 'Accept-Encoding'))
+
+  let servedFile = file.absolute
+  let servedSize = file.info.size
+  if (allowPrecompressed) {
+    for (const encoding of negotiateEncodings(req.headers['accept-encoding'])) {
+      const suffix = encoding === 'br' ? '.br' : '.gz'
+      const candidate = `${file.absolute}${suffix}`
+      try {
+        const compressed = await stat(candidate)
+        if (compressed.isFile()) {
+          servedFile = candidate
+          servedSize = compressed.size
+          res.setHeader('Content-Encoding', encoding)
+          break
+        }
+      } catch {
+        // Build-time precompressed sibling is absent; try the next encoding.
+      }
+    }
+  }
+
+  res.setHeader('Content-Length', servedSize)
   if (req.method === 'HEAD') {
     res.end()
     return
   }
-  createReadStream(file.absolute).on('error', () => res.destroy()).pipe(res)
+  createReadStream(servedFile).on('error', () => res.destroy()).pipe(res)
 }
 
 function buildRequestUrl(req, headers) {
@@ -111,7 +147,7 @@ async function handleRequest(req, res) {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const file = await resolveStaticFile(url.pathname)
     if (file) {
-      serveStatic(req, res, url.pathname, file)
+      await serveStatic(req, res, url.pathname, file)
       return
     }
   }
@@ -159,10 +195,27 @@ async function handleRequest(req, res) {
   request.ip = trusted && isIP(forwarded) ? forwarded : peer
   const response = await startServer.fetch(request)
 
+  const compressible = isCompressibleResponse({
+    method: req.method,
+    requestHeaders: headers,
+    status: response.status,
+    responseHeaders: response.headers,
+  })
+  const compression = compressible ? negotiateEncoding(req.headers['accept-encoding']) : null
+
   res.statusCode = response.status
   for (const [name, value] of response.headers) {
     if (name.toLowerCase() === 'set-cookie') continue
+    if (compression && (name.toLowerCase() === 'content-length' || name.toLowerCase() === 'vary')) continue
     res.setHeader(name, value)
+  }
+  if (compressible) {
+    const vary = response.headers.get('vary')
+    res.setHeader('Vary', appendVary(vary, 'Accept-Encoding'))
+  }
+  if (compression) {
+    res.removeHeader('Content-Length')
+    res.setHeader('Content-Encoding', compression)
   }
   const cookies = typeof response.headers.getSetCookie === 'function'
     ? response.headers.getSetCookie()
@@ -176,11 +229,20 @@ async function handleRequest(req, res) {
   }
 
   const body = Readable.fromWeb(response.body)
+  res.on('close', () => {
+    if (!res.writableEnded && !body.destroyed) body.destroy()
+  })
+  if (compression) {
+    const compressor = compression === 'br'
+      ? createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+      : createGzip()
+    pipeline(body, compressor, res, (error) => {
+      if (error && !res.writableEnded) res.destroy()
+    })
+    return
+  }
   body.on('error', () => {
     if (!res.writableEnded) res.destroy()
-  })
-  res.on('close', () => {
-    if (!body.destroyed) body.destroy()
   })
   body.pipe(res)
 }

@@ -36,6 +36,52 @@ docker compose up -d
 
 不要使用 `docker compose down -v`；它会删除 `/data`、`/plugins`、`/cache` 的命名卷。新版本可能迁移 SQLite 表结构，回退镜像不等于回退数据库；需要回退时使用升级前备份恢复，并重新使用旧版本镜像标签。Web 容器无持久化业务数据，升级只需替换镜像，Cookie 会话和上传的封面原件都在后端 `/data`。
 
+## 低内存部署（1 GiB 上限）
+
+默认的 `docker-compose.yml` 保持不变。后端容器限制为 1 GiB、Web 容器限制为 384 MiB 的主机，可额外叠加 [docker-compose.low-memory.yml](../deploy/release/docker-compose.low-memory.yml) 覆盖堆、并发与容器内存上限：
+
+```bash
+# 发布 Compose：把 docker-compose.low-memory.yml 放到 docker-compose.yml 同目录后执行
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+```
+
+本地源码 Compose 从仓库根目录执行时，覆盖文件路径为 `deploy/release/docker-compose.low-memory.yml`：
+
+```bash
+docker compose -f docker-compose.yml -f deploy/release/docker-compose.low-memory.yml up -d
+```
+
+Compose 不会记住命令行里的 `-f`。之后每次需要重新创建容器的操作（包括 `docker compose pull` 后的 `up -d`、升级、修改 `.env` 后应用）都必须继续带上两个 `-f` 参数，否则会恢复默认配置；仅 `docker compose restart` / `stop` / `start` 沿用当前已创建的容器配置。
+
+该覆盖文件相对默认配置的差异：
+
+- 后端 `mem_limit: 1g`，JVM `-Xms128m -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:+ExitOnOutOfMemoryError`，把一半内存留给元空间、线程、JNI、Cover 解码和 `ffmpeg` 子进程。`G1PeriodicGCInterval=30000` 只会在应用空闲且近期未发生 GC 时机会性触发并发 GC，可能更早归还未使用的堆页，并不保证每 30 秒归还内存。
+- `MIUSK_TRANSCODE_CONCURRENCY=1`、`MIUSK_SCAN_CONCURRENCY=2`，避免扫描与多个 `ffmpeg` 转码同时挤占同一 cgroup。
+- Web `mem_limit: 384m`、`NODE_OPTIONS=--max-old-space-size=192`。
+
+### 混合负载验证
+
+部署后建议在接近真实曲库（约 500+ 首）上验证一次：
+
+1. 确认限额生效（容器名与内存值逐行输出）：
+
+   ```bash
+   for id in $(docker compose ps -q); do
+     docker inspect --format '{{.Name}} {{.HostConfig.Memory}}' "$id"
+   done
+   ```
+
+   后端应为 `1073741824`，Web 为 `402653184`（也可查看 `docker stats`）。
+2. 触发全量扫描，同时用客户端或脚本并发翻看带封面的列表（触发 `size=128/384` 缩略图），并并发发起两个转码流请求。转码使用 `tryAcquire`，第二个请求在编码器满载时会直接失败（返回编码器繁忙错误），不会排队；确认没有并行拉起第二个 `ffmpeg`，且第一个结束时重试第二个可以成功。
+3. 期间观察 `docker stats` 与后端 cgroup：`docker compose exec miusk cat /sys/fs/cgroup/memory.events`（或宿主对应的 cgroup 路径）。验收标准是扫描完成且各接口正常，`oom_kill` 保持为 0，`memory.peak` 与 `memory.max` 仍有可见余量；结束后 `docker compose ps` 无重启。
+
+### 风险与调整
+
+- 512 MiB 堆小于默认的 `MaxRAMPercentage=75`（1 GiB 时约 768 MiB），超大曲库的扫描、检索或大量并发封面首次生成可能更早触发 GC 或 `OutOfMemoryError`；`-XX:+ExitOnOutOfMemoryError` 会让容器退出并由 Compose 自动重启。
+- 单转码并发下，编码器满载时同时到达的转码请求会直接失败而不是等待队列；若主要负载是多人同时转码，应提高内存上限或调回 `MIUSK_TRANSCODE_CONCURRENCY=2`。
+- JVM 原生内存、缩略图解码与 `ffmpeg` 仍与堆共享 1 GiB cgroup。若 `oom_kill` 增长，优先把后端上限提高到 1.5 GiB，或在 1 GiB 内将 `-Xmx` 降到 448m 并确认扫描与转码仍可用。
+- 缩略图磁盘缓存随内容哈希与有限尺寸集合增长，位于 `/cache/thumbnails`，可安全清空重建；仍应监控 `/cache` 磁盘占用。
+
 ## 备份与恢复
 
 需要停服备份实际使用的数据库、数据目录、封面原件和必要配置。发布 Compose 的 `/data`、`/plugins`、`/cache` 位于 Docker 命名卷，只读音乐目录是默认 `./music` 的 bind 挂载；本地源码 Compose 默认使用 `./volumes/*` bind 目录。Web 容器不保存业务数据，但升级时也需一并保留 `.env` 与 `docker-compose.yml`。**禁止用 `docker compose down -v` 清理或停服**，`-v` 会删除发布 Compose 的数据卷。默认内容如下：

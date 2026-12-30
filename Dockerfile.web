@@ -42,7 +42,7 @@ WORKDIR /app/apps/web
 COPY --from=prod-deps --chown=miusk:miusk /app/node_modules /app/node_modules
 COPY --from=prod-deps --chown=miusk:miusk /app/apps/web/node_modules /app/apps/web/node_modules
 COPY --from=builder --chown=miusk:miusk /app/apps/web/dist /app/apps/web/dist
-COPY --chown=miusk:miusk apps/web/server.mjs /app/apps/web/server.mjs
+COPY --chown=miusk:miusk apps/web/server.mjs apps/web/server-compression.mjs /app/apps/web/
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

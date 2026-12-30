@@ -14,6 +14,7 @@ import com.youmy.library.scanner.ScanStreamItem
 import com.youmy.media.FfmpegTranscoder
 import com.youmy.media.deliverAudio
 import io.ktor.http.ContentType
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -36,6 +37,8 @@ import io.ktor.server.routing.route
 import io.ktor.server.sse.heartbeat
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -210,41 +213,8 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: Ffm
             /**
              * Serves content-addressed cover artwork with immutable caching and ETag revalidation.
              */
-            get("/artworks/{id}") {
-                val artworkId = call.parameters["id"]?.takeIf { it.isNotBlank() }
-                    ?: throw ValidationException("Artwork id is required")
-                val resolved = libraryService.resolveArtwork(artworkId)
-                val safeMime = ArtworkStore.normalizeSafeMimeOrNull(resolved.record.mimeType)
-                val maxSide = when (val size = call.request.queryParameters["size"]) {
-                    null -> if (call.request.queryParameters["thumbnail"] == "true") 128 else null
-                    "128" -> 128
-                    "384" -> 384
-                    else -> throw ValidationException("Unsupported artwork size: $size")
-                }
-                val thumbnail = if (safeMime != null && maxSide != null) {
-                    resizeCoverArtOrNull(resolved.path, maxSide, resolved.record.contentHash)
-                } else null
-                val etag = thumbnail?.etag ?: "\"${resolved.record.contentHash}\""
-                call.response.header(HttpHeaders.ETag, etag)
-                call.response.header(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
-                call.response.header("X-Content-Type-Options", "nosniff")
-                call.response.header("Content-Security-Policy", "default-src 'none'; sandbox")
-                if (matchesIfNoneMatch(call.request.headers[HttpHeaders.IfNoneMatch], etag)) {
-                    call.respond(HttpStatusCode.NotModified)
-                    return@get
-                }
-                if (thumbnail != null) {
-                    call.respondBytes(thumbnail.bytes, ContentType.parse(thumbnail.mimeType), HttpStatusCode.OK)
-                    return@get
-                }
-                val contentType = if (safeMime != null) {
-                    parseContentTypeSafe(safeMime, ContentType.Application.OctetStream)
-                } else {
-                    call.response.header(HttpHeaders.ContentDisposition, "attachment")
-                    ContentType.Application.OctetStream
-                }
-                call.respond(LocalFileContent(resolved.path.toFile(), contentType))
-            }
+            get("/artworks/{id}") { call.serveArtwork(libraryService, includeBody = true) }
+            head("/artworks/{id}") { call.serveArtwork(libraryService, includeBody = false) }
         }
 
         requirePermissions(Permission.LIBRARY_SCAN) {
@@ -390,14 +360,78 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: Ffm
     }
 }
 
+private suspend fun ApplicationCall.serveArtwork(libraryService: LibraryService, includeBody: Boolean) {
+    val artworkId = parameters["id"]?.takeIf { it.isNotBlank() }
+        ?: throw ValidationException("Artwork id is required")
+    val resolved = libraryService.resolveArtwork(artworkId)
+    val safeMime = ArtworkStore.normalizeSafeMimeOrNull(resolved.record.mimeType)
+    val maxSide = when (val size = request.queryParameters["size"]) {
+        null -> if (request.queryParameters["thumbnail"] == "true") 128 else null
+        "128" -> 128
+        "384" -> 384
+        else -> throw ValidationException("Unsupported artwork size: $size")
+    }
+    val ifNoneMatch = request.headers[HttpHeaders.IfNoneMatch]
+    val variant = if (safeMime != null && maxSide != null) {
+        resolveCoverArtVariant(
+            path = resolved.path,
+            maxSide = maxSide,
+            contentHash = resolved.record.contentHash,
+            cache = libraryService.artworkThumbnails,
+            ifNoneMatch = ifNoneMatch,
+        )
+    } else {
+        val etag = artworkBaseEtag(resolved.record.contentHash)
+        if (ifNoneMatchMatches(ifNoneMatch, etag)) {
+            CoverArtVariant.NotModified(etag)
+        } else {
+            CoverArtVariant.Original(etag)
+        }
+    }
+    response.header(HttpHeaders.ETag, variant.etag)
+    response.header(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
+    response.header("X-Content-Type-Options", "nosniff")
+    response.header("Content-Security-Policy", "default-src 'none'; sandbox")
+    if (variant is CoverArtVariant.NotModified) {
+        respond(HttpStatusCode.NotModified)
+        return
+    }
+    if (variant is CoverArtVariant.Thumbnail) {
+        val contentType = ContentType.parse(variant.artwork.mimeType)
+        if (!includeBody) {
+            respond(
+                object : OutgoingContent.NoContent() {
+                    override val status: HttpStatusCode = HttpStatusCode.OK
+                    override val contentType: ContentType = contentType
+                    override val contentLength: Long = variant.artwork.bytes.size.toLong()
+                },
+            )
+            return
+        }
+        respondBytes(variant.artwork.bytes, contentType, HttpStatusCode.OK)
+        return
+    }
+    val contentType = if (safeMime != null) {
+        parseContentTypeSafe(safeMime, ContentType.Application.OctetStream)
+    } else {
+        response.header(HttpHeaders.ContentDisposition, "attachment")
+        ContentType.Application.OctetStream
+    }
+    if (!includeBody) {
+        val contentLength = withContext(Dispatchers.IO) {
+            runCatching { java.nio.file.Files.size(resolved.path) }.getOrDefault(0L)
+        }
+        respond(
+            object : OutgoingContent.NoContent() {
+                override val status: HttpStatusCode = HttpStatusCode.OK
+                override val contentType: ContentType = contentType
+                override val contentLength: Long = contentLength
+            },
+        )
+        return
+    }
+    respond(LocalFileContent(resolved.path.toFile(), contentType))
+}
+
 private fun parseContentTypeSafe(raw: String, fallback: ContentType): ContentType =
     runCatching { ContentType.parse(raw) }.getOrDefault(fallback)
-
-private fun matchesIfNoneMatch(headerValue: String?, currentEtag: String): Boolean {
-    if (headerValue.isNullOrBlank()) return false
-    val normalizedCurrent = currentEtag.removePrefix("W/")
-    return headerValue.split(',').any { rawCandidate ->
-        val candidate = rawCandidate.trim()
-        candidate == "*" || candidate.removePrefix("W/") == normalizedCurrent
-    }
-}

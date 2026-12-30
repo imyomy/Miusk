@@ -378,9 +378,14 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                         val id = params["id"]?.trim()?.takeIf { it.isNotEmpty() }
                             ?: throw SubsonicApiException(10, "Required parameter 'id' is missing")
                         val size = params["size"]?.toIntOrNull()
-                        val resolved = subsonicService.resolveCoverArt(call.requireSubsonicPrincipal(), id, size)
+                        val resolved = subsonicService.resolveCoverArt(
+                            call.requireSubsonicPrincipal(),
+                            id,
+                            size,
+                            call.request.headers[HttpHeaders.IfNoneMatch],
+                        )
                         applyCoverArtSecurityHeaders(call, resolved.etag)
-                        if (matchesIfNoneMatch(call.request.headers[HttpHeaders.IfNoneMatch], resolved.etag)) {
+                        if (resolved is ResolvedCoverArt.NotModified) {
                             call.respond(HttpStatusCode.NotModified)
                             return@handleSubsonic
                         }
@@ -396,6 +401,7 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                                 call.respond(LocalFileContent(resolved.path.toFile(), contentType))
                             is ResolvedCoverArt.ScaledBytes ->
                                 call.respondBytes(resolved.bytes, contentType, HttpStatusCode.OK)
+                            is ResolvedCoverArt.NotModified -> Unit
                         }
                     }
                 },
@@ -405,9 +411,14 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                         val id = params["id"]?.trim()?.takeIf { it.isNotEmpty() }
                             ?: throw SubsonicApiException(10, "Required parameter 'id' is missing")
                         val size = params["size"]?.toIntOrNull()
-                        val resolved = subsonicService.resolveCoverArt(call.requireSubsonicPrincipal(), id, size)
+                        val resolved = subsonicService.resolveCoverArt(
+                            call.requireSubsonicPrincipal(),
+                            id,
+                            size,
+                            call.request.headers[HttpHeaders.IfNoneMatch],
+                        )
                         applyCoverArtSecurityHeaders(call, resolved.etag)
-                        if (matchesIfNoneMatch(call.request.headers[HttpHeaders.IfNoneMatch], resolved.etag)) {
+                        if (resolved is ResolvedCoverArt.NotModified) {
                             call.respond(HttpStatusCode.NotModified)
                             return@handleSubsonic
                         }
@@ -421,6 +432,7 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                         val contentLength = when (resolved) {
                             is ResolvedCoverArt.OriginalFile -> Files.size(resolved.path)
                             is ResolvedCoverArt.ScaledBytes -> resolved.bytes.size.toLong()
+                            is ResolvedCoverArt.NotModified -> 0L
                         }
                         call.respond(
                             object : OutgoingContent.NoContent() {
@@ -503,12 +515,3 @@ private fun applyCoverArtSecurityHeaders(call: ApplicationCall, etag: String) {
 
 private fun parseContentTypeSafe(raw: String, fallback: ContentType): ContentType =
     runCatching { ContentType.parse(raw) }.getOrDefault(fallback)
-
-private fun matchesIfNoneMatch(headerValue: String?, currentEtag: String): Boolean {
-    if (headerValue.isNullOrBlank()) return false
-    val normalizedCurrent = currentEtag.removePrefix("W/")
-    return headerValue.split(',').any { rawCandidate ->
-        val candidate = rawCandidate.trim()
-        candidate == "*" || candidate.removePrefix("W/") == normalizedCurrent
-    }
-}

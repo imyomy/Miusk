@@ -21,6 +21,7 @@ import com.youmy.config.AppConfig
 import com.youmy.db.DatabaseFactory
 import com.youmy.library.AllLibraryTables
 import com.youmy.library.ArtworkStore
+import com.youmy.library.ArtworkThumbnailCache
 import com.youmy.library.ExposedLibraryCatalogRepository
 import com.youmy.library.ExposedLibraryRepository
 import com.youmy.library.ExposedLibrarySettingsRepository
@@ -67,6 +68,7 @@ fun Application.module() {
     val libraryCatalogRepository = ExposedLibraryCatalogRepository(databaseManager)
     val scanJobRepository = ExposedScanJobRepository(databaseManager)
     val artworkStore = ArtworkStore(databaseManager, appConfig.paths.dataDir, appConfig.paths.cacheDir)
+    val artworkThumbnails = ArtworkThumbnailCache(appConfig.paths.cacheDir)
     val searchIndex = if (databaseManager.isSqlite) {
         SqliteFts5SearchIndex(databaseManager)
     } else {
@@ -92,6 +94,7 @@ fun Application.module() {
         catalogRepository = libraryCatalogRepository,
         scanJobRepository = scanJobRepository,
         artworkStore = artworkStore,
+        artworkThumbnails = artworkThumbnails,
         searchIndex = searchIndex,
         scannerEngine = scannerEngine,
         scanEventBus = scanEventBus,

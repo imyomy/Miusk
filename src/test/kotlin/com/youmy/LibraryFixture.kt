@@ -37,7 +37,13 @@ internal suspend fun awaitScan(client: HttpClient, token: String, id: String): S
     error("Scan $id did not finish")
 }
 
-internal class LibraryFixture(val client: HttpClient, val music: Path, val token: String, val id: String) {
+internal class LibraryFixture(
+    val client: HttpClient,
+    val music: Path,
+    val token: String,
+    val id: String,
+    val cacheDir: Path,
+) {
     val scanPath = "/api/v1/libraries/$id/scan"
 
     suspend inline fun <reified T> get(path: String): T = client.get("/api/v1/$path") {
@@ -82,7 +88,7 @@ internal fun withLibrary(block: suspend LibraryFixture.() -> Unit) = withTempDat
         val libraries = client.get("/api/v1/libraries") {
             header(HttpHeaders.Authorization, "Bearer ${auth.accessToken}")
         }.body<LibraryListResponse>()
-        LibraryFixture(client, music, auth.accessToken, libraries.libraries.single().id).block()
+        LibraryFixture(client, music, auth.accessToken, libraries.libraries.single().id, temp.resolve("cache")).block()
     }
 }
 
