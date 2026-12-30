@@ -49,7 +49,9 @@ function TrackLyrics({ content, durationMs, audioRef }: {
 
 `showTranslation`、`showRomanization` 和 `blurPlayedLines` 默认开启。用 `alignPosition` 设置当前行在视口内的位置，默认值为 `0.3`。
 
-原文、译文和罗马音各自根据首个强方向字符确定排版方向。阿拉伯语、希伯来语等从右向左书写的原文，逐字高亮也从右侧开始。歌词区域尺寸变化时会重新定位当前行，手动浏览期间保持用户的滚动位置。
+原文、译文和罗马音各自根据首个强方向字符确定排版方向。阿拉伯语、希伯来语等从右向左书写的原文，逐字高亮也从右侧开始。浏览器无法执行逐字动画时，当前行仍会完整显示。逐字时间戳可以用尖括号，句尾可以用方括号，例如 `[00:01]<00:01>一<00:02>句[00:03]`。
+
+播放时相邻行平滑切换，跨越一屏的跳转直接定位。字号、换行或视口尺寸改变时会重新对齐当前行。手动浏览期间保持滚动位置，已唱行恢复清晰，点选任意声部后恢复跟随。启用系统的减少动态效果设置时，滚动直接定位，行间淡入淡出和间奏圆点缩放停用。
 
 ### 前奏和间奏
 
@@ -115,9 +117,9 @@ function TrackLyrics({ content, durationMs, audioRef }: {
   - `--miusk-lc-active-color`（默认 `inherit`）
   - `--miusk-lc-inactive-opacity`（默认 `0.4`，同时联动未唱字透明度）
   - `--miusk-lc-past-blur`（默认 `1px`）
-  - `--miusk-lc-translation-size`（默认 `0.78em`）
+  - `--miusk-lc-translation-size`（默认 `0.7em`）
   - `--miusk-lc-translation-weight`（默认 `600`）
-  - `--miusk-lc-romanization-size`（默认 `0.48em`）
+  - `--miusk-lc-romanization-size`（默认 `0.56em`）
   - `--miusk-lc-romanization-weight`（默认 `inherit`）
 
 开启模糊时，组件仅模糊已播放行，并通过 `IntersectionObserver`（上下 200px 缓冲区）自动剥离视口外行的 `filter`，同时在手动浏览期间关闭模糊以保持原生滚动流畅度。

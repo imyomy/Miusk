@@ -325,6 +325,29 @@ test('recognizes a single timed word and ignores blanks before its onset', () =>
   expect(parsed.lines[0].endTimeMs).toBe(4000)
 })
 
+test('uses a trailing bracket as the end of an angle-timed phrase', () => {
+  const parsed = parseLyrics('[00:01]<00:01>one<00:02> two[00:03]')
+  expect(parsed.plainText).toBe('one two')
+  expect(parsed.lines[0]).toEqual({
+    timeMs: 1000,
+    endTimeMs: 3000,
+    text: 'one two',
+    words: [
+      { startTimeMs: 1000, endTimeMs: 2000, text: 'one' },
+      { startTimeMs: 2000, endTimeMs: 3000, text: ' two' },
+    ],
+  })
+})
+
+test('applies voice markers and timed blanks to lines starting with an angle timestamp', () => {
+  const parsed = parseLyrics('<00:01>[M]one\n<00:02>[F]two\n<00:03>[M]\n<00:05>[F]')
+  expect(parsed.plainText).toBe('one\ntwo')
+  expect(parsed.lines).toMatchObject([
+    { timeMs: 1000, endTimeMs: 3000, text: 'one', role: 'M' },
+    { timeMs: 2000, endTimeMs: 5000, text: 'two', role: 'F' },
+  ])
+})
+
 describe('multi-voice markers', () => {
   test('parses composable voice, background and duet role markers', () => {
     const raw = [

@@ -7,6 +7,7 @@
   overscroll-behavior: contain;
   touch-action: pan-y;
   scrollbar-width: none;
+  --miusk-lc-anchor: 0.3;
   font-size: var(--miusk-lc-font-size, 1.35rem);
   color: var(--miusk-lc-active-color, inherit);
 }
@@ -53,8 +54,18 @@
   outline-offset: -2px;
 }
 
+.miusk-lc[data-browsing] .miusk-lc-row:not([aria-current], :focus-visible) {
+  opacity: max(0.65, var(--miusk-lc-inactive-opacity, 0.4));
+}
+
+@media (hover: hover) {
+  .miusk-lc:is([data-browsing], :not([data-running])) .miusk-lc-row:hover {
+    opacity: 1;
+  }
+}
+
 .miusk-lc[data-blur]:not([data-browsing])
-  > [data-past]:not([data-far]):not(:focus-visible) {
+  > [data-past]:not([data-far], :focus-visible) {
   filter: blur(var(--miusk-lc-past-blur, 1px));
 }
 
@@ -70,17 +81,21 @@
 }
 
 .miusk-lc-romanization {
-  font-size: var(--miusk-lc-romanization-size, 0.48em);
+  font-size: var(--miusk-lc-romanization-size, 0.56em);
   font-weight: var(--miusk-lc-romanization-weight, inherit);
+  line-height: 1.45;
+  white-space: pre-line;
+  opacity: 0.8;
 }
 
 .miusk-lc-translation {
-  margin-top: 0.4em;
-  font-size: var(--miusk-lc-translation-size, 0.78em);
+  margin-top: 0.2em;
+  font-size: var(--miusk-lc-translation-size, 0.7em);
   font-weight: var(--miusk-lc-translation-weight, 600);
+  opacity: 0.8;
 }
 
-.miusk-lc-word {
+.miusk-lc-text [data-reveal] > .miusk-lc-word {
   background-image: linear-gradient(
     to right,
     currentColor calc(100% - 0.25em),
@@ -109,7 +124,11 @@
   opacity: 1;
 }
 
-.miusk-lc-text:dir(rtl) .miusk-lc-word {
+.miusk-lc-break .miusk-lc-word {
+  display: inline-block;
+}
+
+.miusk-lc-text:dir(rtl) [data-reveal] > .miusk-lc-word {
   background-image: linear-gradient(
     to left,
     currentColor calc(100% - 0.25em),
@@ -138,4 +157,22 @@
 
 .miusk-lc-row[data-background][aria-current] {
   opacity: 0.78;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .miusk-lc[data-running]:not([data-browsing]) > .miusk-lc-row:not([data-far]) {
+    transition: opacity 220ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miusk-lc-break .miusk-lc-word {
+    scale: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .miusk-lc-text [data-reveal] > .miusk-lc-word {
+    -webkit-text-fill-color: currentColor;
+  }
 }

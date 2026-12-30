@@ -170,6 +170,16 @@ describe('syncWordAnimations', () => {
     expect(first.animation.currentTime).toBe(200)
   })
 
+  test('keeps completed words lit across clock jitter and pause', () => {
+    const word = createMockAnimation({ currentTime: 500, playState: 'finished' })
+    const items = [{ animation: word.animation, endOffset: 500 }]
+    syncWordAnimations(items, 1000, { timeMs: 1480, playbackRate: 1, running: true }, false)
+    expect(word.playCalls).toBe(0)
+    syncWordAnimations(items, 1000, { timeMs: 2000, playbackRate: 1, running: false }, true)
+    expect(word.animation.currentTime).toBe(500)
+    expect(word.animation.playState).toBe('paused')
+  })
+
   test('pins newly crossed words at endOffset when seeking forward within a line', () => {
     const first = createMockAnimation({ currentTime: 200, playState: 'running' })
     const second = createMockAnimation({ currentTime: 200, playState: 'running' })

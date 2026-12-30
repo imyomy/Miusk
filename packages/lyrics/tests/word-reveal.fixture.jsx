@@ -289,6 +289,10 @@ function assertMultiVoice() {
     'instrumental break was not active in the gap',
   )
   check(activeRows().length === 0, 'no lyric row should be active in the gap')
+  const dots = document.querySelectorAll('.miusk-lc-break[data-active] .miusk-lc-word')
+  check(dots.length === 3, 'missing interlude cues')
+  const colors = Array.from(dots, dot => Number(getComputedStyle(dot).opacity))
+  check(colors[0] === 1 && colors[1] > colors[2] && colors[2] < 1, 'wrong interlude progress')
 
   // Duet alignment and chorus centering.
   seek(41000)
@@ -313,6 +317,46 @@ function assertMultiVoice() {
   )
 }
 
+function assertFollowing() {
+  const viewport = document.querySelector('.miusk-lc')
+  const lead = rowByText('Lead line')
+  const answer = rowByText('Answer line')
+  const aligned = () =>
+    Math.abs(lead.offsetTop - viewport.scrollTop - viewport.clientHeight * 0.3) <= 1
+  seek(11000)
+  const scrollTo = viewport.scrollTo.bind(viewport)
+  let followCalls = 0
+  viewport.scrollTo = options => {
+    followCalls++
+    scrollTo(options)
+  }
+  seek(12500)
+  const harmonyScrolls = followCalls
+
+  viewport.dispatchEvent(new WheelEvent('wheel'))
+  viewport.scrollTop = 0
+  seek(11000)
+  check(viewport.scrollTop === 0, 'manual browsing lost its position')
+  check(getComputedStyle(rowByText('Hello world')).filter === 'none', 'browsing blurred past lyrics')
+  answer.click()
+  seek(10000)
+  check(!viewport.hasAttribute('data-browsing') && aligned(), 'duet seek failed to restore the lead anchor')
+  viewport.scrollTo = scrollTo
+  check(harmonyScrolls === 0, 'an ending harmony restarted the lead scroll')
+}
+
+function assertReadableFallback() {
+  const animate = Element.prototype.animate
+  try {
+    Element.prototype.animate = undefined
+    seek(1000)
+    const word = rowByText('Hello world').querySelector('.miusk-lc-word')
+    check(getComputedStyle(word).webkitTextFillColor !== 'rgba(0, 0, 0, 0)', 'invisible fallback words')
+  } finally {
+    Element.prototype.animate = animate
+  }
+}
+
 function run() {
   try {
     assertReveal({
@@ -332,6 +376,8 @@ function run() {
       textDirection: 'rtl',
     })
     assertMultiVoice()
+    assertFollowing()
+    assertReadableFallback()
     document.body.dataset.result = 'passed'
   } catch (error) {
     document.body.dataset.result = error instanceof Error ? error.message : String(error)

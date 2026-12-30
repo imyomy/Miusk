@@ -478,6 +478,7 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
     // Also accept lines starting directly with `<mm:ss...>` without a leading `[mm:ss...]`.
     let leadingTimestamps = leadingBrackets
     let body = rest
+    let leadingAngle: TimestampMatch | undefined
     if (leadingTimestamps.length === 0) {
       ANGLE_TIMESTAMP_RE.lastIndex = 0
       const firstAngle = ANGLE_TIMESTAMP_RE.exec(trimmed)
@@ -485,7 +486,8 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
         const ms = parseTimestampParts(firstAngle[1], firstAngle[2], firstAngle[3])
         if (ms !== null) {
           leadingTimestamps = [ms]
-          body = trimmed
+          leadingAngle = { start: 0, end: 0, ms }
+          body = trimmed.slice(firstAngle[0].length)
         }
       }
     }
@@ -504,7 +506,15 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
         continue
       }
       const angleTags = collectValidTimestamps(body, ANGLE_TIMESTAMP_RE)
+      // An angle-only line starts its first word after any voice markers.
+      if (leadingAngle) angleTags.unshift(leadingAngle)
+      const inlineBrackets = collectValidTimestamps(body, BRACKET_TIMESTAMP_RE)
       if (angleTags.length > 0) {
+        // Some eLRC files use angle brackets for words and a square bracket for the line end.
+        const lastBracket = inlineBrackets.at(-1)
+        if (lastBracket?.end === body.length && lastBracket.start >= angleTags.at(-1)!.end) {
+          angleTags.push(lastBracket)
+        }
         const parsedWords = parseWordSegments(body, leadingTimestamps[0], angleTags)
         if (!parsedWords.text) continue
         textOnlyLines.push(parsedWords.text)
@@ -534,7 +544,6 @@ export function parseLyrics(content: string, isSyncedHint = true): ParsedLyrics 
         continue
       }
 
-      const inlineBrackets = collectValidTimestamps(body, BRACKET_TIMESTAMP_RE)
       if (inlineBrackets.length > 0) {
         // Distinguish `[start]text[end]` (single trailing end timestamp) from
         // bracket-style word-level LRC (`[t1]w1[t2]w2...[tN]`).

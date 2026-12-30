@@ -24,6 +24,12 @@ interface RowProps extends TimedProps {
   onSeek: (index: number) => void
 }
 
+const breakKeyframes: Keyframe[] = [
+  { opacity: 'var(--miusk-lc-inactive-opacity, 0.4)', scale: 1 },
+  { opacity: 1, scale: 1.2, offset: 0.5 },
+  { opacity: 1, scale: 1 },
+]
+
 export const LyricRow = memo(function LyricRow({
   line, index, active, past, showRomanization, showTranslation, onSeek, getSnapshot, subscribe,
 }: RowProps) {
@@ -72,12 +78,13 @@ function TimedWords({
     if (!container) return
     if (typeof container.animate !== 'function') return
     const elements = container.children
+    const keyframes = line.instrumental ? breakKeyframes : wordRevealKeyframes()
     const items: Array<WordAnimationItem & { animation: Animation }> =
       line.words.map((word, i) => {
         const delay = word.timeMs - line.timeMs
         const duration = Math.max(1, word.endTimeMs - word.timeMs)
         return {
-          animation: elements[i].animate(wordRevealKeyframes(), {
+          animation: elements[i].animate(keyframes, {
             delay,
             duration,
             fill: 'both',
@@ -85,12 +92,14 @@ function TimedWords({
           endOffset: delay + duration,
         }
       })
+    if (!line.instrumental) container.setAttribute('data-reveal', '')
     syncWordAnimations(items, line.timeMs, getSnapshot(), true)
     const unsubscribe = subscribe((snapshot, force) => {
       syncWordAnimations(items, line.timeMs, snapshot, force)
     })
     return () => {
       unsubscribe()
+      container.removeAttribute('data-reveal')
       for (const item of items) item.animation.cancel()
     }
   }, [line, getSnapshot, subscribe])

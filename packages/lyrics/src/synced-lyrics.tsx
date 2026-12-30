@@ -138,7 +138,6 @@ export function resolveLyricsAppearance({
     }
   }
 
-  rootStyle['--miusk-lc-anchor'] = anchor
   return { blurEnabled, rootStyle }
 }
 
@@ -159,13 +158,7 @@ function readPosition(
   lines: readonly LyricLine[],
   timeMs: number,
 ): PositionState {
-  const activity = lineActivity(lines, timeMs)
-  return {
-    activeIndexes: activity.activeIndexes,
-    primaryIndex: activity.primaryIndex,
-    pastCount: activity.pastCount,
-    timeMs,
-  }
+  return { ...lineActivity(lines, timeMs), timeMs }
 }
 
 function isSamePosition(prev: PositionState, next: PositionState): boolean {
@@ -199,24 +192,6 @@ function isDifferentLyrics(
     prevLast.timeMs !== nextLast.timeMs ||
     prevLast.words[0]?.word !== nextLast.words[0]?.word
   )
-}
-
-function followCurrentLine(
-  el: HTMLElement,
-  targetIndex: number,
-  anchor: number,
-  smooth: boolean,
-) {
-  if (targetIndex < 0) return
-  const row = el.children[targetIndex]
-  if (!(row instanceof HTMLElement)) return
-  const reduceMotion =
-    typeof matchMedia === 'function' &&
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-  el.scrollTo({
-    top: row.offsetTop - el.clientHeight * anchor,
-    behavior: smooth && !reduceMotion ? 'smooth' : 'instant',
-  })
 }
 
 export const Lyrics = memo(function Lyrics({
@@ -268,7 +243,6 @@ export const Lyrics = memo(function Lyrics({
   const anchorRef = useRef(anchor)
   const targetIndexRef = useRef(targetIndex)
   const linesRef = useRef(lines)
-  const prevLinesRef = useRef(lines)
   const positionRef = useRef(position)
   const wordSubscribersRef = useRef(
     new Set<(snapshot: ClockSnapshot, force: boolean) => void>(),
@@ -276,8 +250,7 @@ export const Lyrics = memo(function Lyrics({
   const getSnapshotRef = useRef<() => ClockSnapshot>(() => IDLE_SNAPSHOT)
   const resumeTimer = useRef(0)
   const initial = useRef(true)
-
-  linesRef.current = lines
+  const lastScrollTop = useRef<number | null>(null)
 
   const subscribeWordSync = useCallback(
     (listener: (snapshot: ClockSnapshot, force: boolean) => void) => {
@@ -291,30 +264,33 @@ export const Lyrics = memo(function Lyrics({
   )
   const getSnapshot = useCallback(() => getSnapshotRef.current(), [])
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      scrollToCurrent() {
-        window.clearTimeout(resumeTimer.current)
-        const el = viewport.current
-        if (!el) return
-        el.removeAttribute('data-browsing')
-        const target = targetIndexRef.current
-        if (target >= 0) {
-          followCurrentLine(el, target, anchorRef.current, true)
-        } else if (linesRef.current.length > 0) {
-          const reduceMotion =
-            typeof matchMedia === 'function' &&
-            matchMedia('(prefers-reduced-motion: reduce)').matches
-          el.scrollTo({
-            top: 0,
-            behavior: reduceMotion ? 'instant' : 'smooth',
-          })
-        }
-      },
-    }),
-    [],
-  )
+  const follow = useCallback((smooth: boolean, layoutOnly = false) => {
+    const el = viewport.current
+    if (!el || el.hasAttribute('data-browsing')) return
+    const row = el.children[targetIndexRef.current]
+    if (!(row instanceof HTMLElement)) return
+    const top = row.offsetTop - el.clientHeight * anchorRef.current
+    // ResizeObserver also fires when an unrelated row changes height.
+    if (layoutOnly && lastScrollTop.current === top) return
+    lastScrollTop.current = top
+    const reduceMotion = typeof matchMedia === 'function' &&
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    const nearby = Math.abs(top - el.scrollTop) <= el.clientHeight
+    el.scrollTo({
+      top,
+      behavior: smooth && nearby && !reduceMotion ? 'smooth' : 'instant',
+    })
+  }, [])
+
+  const stopBrowsing = useCallback(() => {
+    window.clearTimeout(resumeTimer.current)
+    viewport.current?.removeAttribute('data-browsing')
+  }, [])
+  const scrollToCurrent = useCallback(() => {
+    stopBrowsing()
+    follow(true)
+  }, [stopBrowsing, follow])
+  useImperativeHandle(ref, () => ({ scrollToCurrent }), [scrollToCurrent])
 
   // Refs attached in the same commit are available before paint.
   useLayoutEffect(() => {
@@ -339,71 +315,57 @@ export const Lyrics = memo(function Lyrics({
   }, [audio, resolvedAudio])
 
   useLayoutEffect(() => {
-    const prevLines = prevLinesRef.current
-    prevLinesRef.current = lines
-    if (isDifferentLyrics(prevLines, lines)) {
-      window.clearTimeout(resumeTimer.current)
-      viewport.current?.removeAttribute('data-browsing')
+    if (isDifferentLyrics(linesRef.current, lines)) {
+      stopBrowsing()
       initial.current = true
     }
+    linesRef.current = lines
     const next = readPosition(
       lines,
       resolvedAudio ? readAudioTimeMs(resolvedAudio) : 0,
     )
-    if (!isSamePosition(positionRef.current, next)) {
+    // Equal counts can represent different completed rows after a timeline edit.
+    if (!isSamePosition(positionRef.current, next) || next.timeMs !== positionRef.current.timeMs) {
       positionRef.current = next
       setPosition(next)
     }
-  }, [lines, resolvedAudio])
+  }, [lines, resolvedAudio, stopBrowsing])
 
   useLayoutEffect(() => {
     anchorRef.current = anchor
     targetIndexRef.current = targetIndex
-    // A layout update may already have selected a different line for the next render.
-    if (
-      positionRef.current.primaryIndex !== position.primaryIndex ||
-      positionRef.current.pastCount !== position.pastCount
-    ) {
-      return
-    }
-    const el = viewport.current
-    if (!el || el.hasAttribute('data-browsing')) return
-    followCurrentLine(el, targetIndex, anchor, !initial.current)
+    // Wait for the position read from the new timeline before scrolling.
+    if (!isSamePosition(positionRef.current, position)) return
+    follow(!initial.current)
     initial.current = !resolvedAudio
   }, [
     targetIndex,
     position.primaryIndex,
-    position.pastCount,
     showTranslation,
     showRomanization,
     anchor,
     lines,
     resolvedAudio,
+    follow,
   ])
 
   useEffect(() => {
     const el = viewport.current
-    if (!el) return
-    let width = el.clientWidth
-    let height = el.clientHeight
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (width === el.clientWidth && height === el.clientHeight) return
-      width = el.clientWidth
-      height = el.clientHeight
-      if (!el.hasAttribute('data-browsing')) {
-        followCurrentLine(el, targetIndexRef.current, anchorRef.current, false)
-      }
-    })
-    resize?.observe(el)
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const resize = new ResizeObserver(() => follow(false, true))
+    resize.observe(el)
+    for (const child of el.children) resize.observe(child)
+    return () => resize.disconnect()
+  }, [lines, follow])
 
+  useEffect(() => {
+    const el = viewport.current
+    if (!el) return
     let touching = false
     const resumeLater = () => {
       if (!el.hasAttribute('data-browsing') || touching) return
       window.clearTimeout(resumeTimer.current)
-      resumeTimer.current = window.setTimeout(() => {
-        el.removeAttribute('data-browsing')
-        followCurrentLine(el, targetIndexRef.current, anchorRef.current, true)
-      }, 3000)
+      resumeTimer.current = window.setTimeout(scrollToCurrent, 3000)
     }
     const start = () => {
       touching = true
@@ -414,23 +376,28 @@ export const Lyrics = memo(function Lyrics({
       touching = false
       resumeLater()
     }
-    const wheel = () => {
+    const browse = () => {
       el.setAttribute('data-browsing', '')
       resumeLater()
+    }
+    const keyboard = (event: KeyboardEvent) => {
+      if (['Tab', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        browse()
+      }
     }
     const controller = new AbortController()
     const options = { passive: true, signal: controller.signal }
     el.addEventListener('touchstart', start, options)
     el.addEventListener('touchend', release, options)
     el.addEventListener('touchcancel', release, options)
-    el.addEventListener('wheel', wheel, options)
+    el.addEventListener('wheel', browse, options)
+    el.addEventListener('keydown', keyboard, options)
     el.addEventListener('scroll', resumeLater, options)
     return () => {
-      resize?.disconnect()
       controller.abort()
       window.clearTimeout(resumeTimer.current)
     }
-  }, [])
+  }, [scrollToCurrent])
 
   useEffect(() => {
     const applyPosition = (timeMs: number) => {
@@ -452,6 +419,7 @@ export const Lyrics = memo(function Lyrics({
         applyPosition(snapshot.timeMs)
       },
       onSync: (snapshot, force) => {
+        viewport.current?.toggleAttribute('data-running', snapshot.running)
         applyPosition(snapshot.timeMs)
         for (const listener of wordSubscribersRef.current) {
           listener(snapshot, force)
@@ -460,7 +428,9 @@ export const Lyrics = memo(function Lyrics({
     })
     getSnapshotRef.current = clock.getSnapshot
 
+    const el = viewport.current
     return () => {
+      el?.removeAttribute('data-running')
       clock.dispose()
       getSnapshotRef.current = () => IDLE_SNAPSHOT
     }
@@ -499,16 +469,14 @@ export const Lyrics = memo(function Lyrics({
   }, [lines, blurEnabled])
 
   const seekLine = useCallback((i: number) => {
-    window.clearTimeout(resumeTimer.current)
-    const el = viewport.current
-    el?.removeAttribute('data-browsing')
+    // Seeking another voice in the same duet can leave the primary index unchanged.
+    stopBrowsing()
+    const next = lineActivity(lines, lines[i].timeMs)
+    if (next.primaryIndex === targetIndexRef.current) follow(true)
     const seconds = lines[i].timeMs / 1000
     if (onSeek) onSeek(seconds)
     else if (resolvedAudio) resolvedAudio.currentTime = seconds
-    if (el && i === targetIndexRef.current) {
-      followCurrentLine(el, i, anchorRef.current, true)
-    }
-  }, [lines, onSeek, resolvedAudio])
+  }, [lines, onSeek, resolvedAudio, stopBrowsing, follow])
 
   const activeSet = new Set(position.activeIndexes)
 

@@ -118,6 +118,7 @@ export function syncWordAnimations(
   const rate = snapshot.playbackRate > 0 ? snapshot.playbackRate : 1
 
   for (const { animation, endOffset } of items) {
+    const target = Math.min(elapsed, endOffset)
     const currentTime =
       typeof animation.currentTime === 'number' &&
       Number.isFinite(animation.currentTime)
@@ -125,25 +126,20 @@ export function syncWordAnimations(
         : Number.NaN
     const hasDrift =
       !Number.isFinite(currentTime) ||
-      Math.abs(currentTime - elapsed) > DRIFT_THRESHOLD_MS
+      Math.abs(currentTime - target) > DRIFT_THRESHOLD_MS
 
-    if (!snapshot.running) {
+    if (!snapshot.running || elapsed >= endOffset) {
       if (force || animation.playState === 'running' || hasDrift) {
         animation.pause()
         animation.playbackRate = rate
-        animation.currentTime = elapsed
+        animation.currentTime = target
       }
       continue
     }
 
-    // Avoid calling play() on already-finished words, which triggers WAAPI auto-rewind.
-    if (elapsed >= endOffset) {
-      if (force || animation.playState === 'running') {
-        animation.pause()
-        animation.currentTime = endOffset
-      }
-      continue
-    }
+    // A finished animation can lead the audio by a frame. Replaying it would
+    // briefly unhighlight the word before the clock crosses its end.
+    if (!force && animation.playState === 'finished' && !hasDrift) continue
 
     if (force || animation.playState !== 'running' || hasDrift) {
       animation.playbackRate = rate
