@@ -16,10 +16,11 @@ import { FavoriteButton } from './favorite-button'
 interface AlbumCardProps {
   album: AlbumResponse
   className?: string
+  priority?: boolean
   onOpenDetail?: (albumId: string) => void
 }
 
-export function AlbumCard({ album, className, onOpenDetail }: AlbumCardProps) {
+export function AlbumCard({ album, className, priority = false, onOpenDetail }: AlbumCardProps) {
   const { playQueue } = usePlayer()
   const fetchAlbum = useServerFn(getAlbumDetailFn)
   const [loadingPlay, setLoadingPlay] = useState(false)
@@ -76,6 +77,8 @@ export function AlbumCard({ album, className, onOpenDetail }: AlbumCardProps) {
             artworkId={album.artworkId}
             className="size-full rounded-[14px]"
             kind="album"
+            priority={priority}
+            size={384}
           />
         </Link>
 
@@ -137,7 +140,7 @@ export function ArtistGrid({
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-2">
-      {artists.map((artist) => (
+      {artists.map((artist, index) => (
         <div
           key={artist.id}
           className="flex min-w-0 items-center rounded-[18px] bg-card pe-2 transition-colors hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]"
@@ -156,8 +159,9 @@ export function ArtistGrid({
               className="size-11 font-medium text-sm"
               fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
               kind="artist"
+              priority={index < 4}
               shape="circle"
-              thumbnail
+              size={128}
             />
             <span className="flex min-w-0 flex-col gap-1">
               <span className="truncate font-medium text-sm">{artist.name}</span>

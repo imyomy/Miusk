@@ -410,6 +410,52 @@ class LibraryRoutesTest {
     }
 
     @Test
+    fun `artwork sizes keep 128 alias and 384 card variants distinct and bound specs`() = withLibrary {
+        val cover = java.awt.image.BufferedImage(800, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        javax.imageio.ImageIO.write(cover, "png", music.resolve("cover.png").toFile())
+        scan()
+        val artworkId = assertNotNull(get<TrackPageResponse>("tracks").items.single().artworkId)
+        val url = "/api/v1/artworks/$artworkId"
+
+        val small = client.get("$url?size=128") {
+            header(HttpHeaders.Authorization, "Bearer ${token}")
+        }
+        assertEquals(HttpStatusCode.OK, small.status)
+        val smallTag = assertNotNull(small.headers[HttpHeaders.ETag])
+        assertTrue(smallTag.endsWith("-s128\""))
+        val smallImage = javax.imageio.ImageIO.read(small.readRawBytes().inputStream())
+        assertEquals(128, smallImage.width)
+        assertEquals(64, smallImage.height)
+
+        val legacy = client.get("$url?thumbnail=true") {
+            header(HttpHeaders.Authorization, "Bearer ${token}")
+            header(HttpHeaders.IfNoneMatch, smallTag)
+        }
+        assertEquals(HttpStatusCode.NotModified, legacy.status)
+        assertEquals(smallTag, legacy.headers[HttpHeaders.ETag])
+
+        val card = client.get("$url?size=384") {
+            header(HttpHeaders.Authorization, "Bearer ${token}")
+            header(HttpHeaders.IfNoneMatch, smallTag)
+        }
+        assertEquals(HttpStatusCode.OK, card.status)
+        val cardTag = assertNotNull(card.headers[HttpHeaders.ETag])
+        assertTrue(cardTag.endsWith("-s384\""))
+        val cardImage = javax.imageio.ImageIO.read(card.readRawBytes().inputStream())
+        assertEquals(384, cardImage.width)
+        assertEquals(192, cardImage.height)
+
+        val rejected = client.get("$url?size=1024") {
+            header(HttpHeaders.Authorization, "Bearer ${token}")
+        }
+        assertEquals(HttpStatusCode.BadRequest, rejected.status)
+        val blank = client.get("$url?size=") {
+            header(HttpHeaders.Authorization, "Bearer ${token}")
+        }
+        assertEquals(HttpStatusCode.BadRequest, blank.status)
+    }
+
+    @Test
     fun `artwork endpoint enforces safe mime headers, weak etag 304, and store self-heals deleted cache`() = withLibrary {
         val pngBytes = byteArrayOf(
             0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(),

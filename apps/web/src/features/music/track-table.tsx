@@ -436,7 +436,8 @@ export function TrackTable({
                       artworkId={track.artworkId}
                       className="size-9 rounded-[9px]"
                       kind="track"
-                      thumbnail
+                      priority={index < 10}
+                      size={128}
                     />
                     <span
                       aria-hidden="true"

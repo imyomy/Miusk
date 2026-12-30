@@ -263,6 +263,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
                         artworkId={playlist.coverArtId}
                         className="size-full rounded-[14px]"
                         kind="playlist"
+                        size={384}
                       />
                     </Link>
 

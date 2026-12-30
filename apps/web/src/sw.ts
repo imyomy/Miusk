@@ -6,7 +6,8 @@ import {
   NetworkOnly,
   Serwist,
 } from 'serwist'
-import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist'
+import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from 'serwist'
+import { isCacheableArtworkUrl } from './lib/artwork-url'
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -17,9 +18,10 @@ declare global {
 declare const self: ServiceWorkerGlobalScope
 
 const STATIC_CACHE_NAME = 'miusk-static-v1'
+const ARTWORK_CACHE_NAME = 'miusk-artworks-v2'
 const OFFLINE_FALLBACK_URL = '/offline.html'
 
-// 旧版按 URL 存储了需要鉴权的封面，升级时移除遗留缓存。
+// 移除旧版按 URL 共享的遗留封面缓存，新缓存由下方运行时策略统一管理。
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.delete('miusk-artworks-v1'))
 })
@@ -30,10 +32,11 @@ interface StaticRouteRule {
 }
 
 type InstallEventWithStaticRouting = ExtendableEvent & {
-  addRoutes?: (rules: StaticRouteRule | StaticRouteRule[]) => Promise<void>
+  addRoutes?: (routes: StaticRouteRule | StaticRouteRule[]) => Promise<void>
 }
 
-// Chrome 123+ Static Routing API: bypass SW thread entirely for SSE, RPC, and Range audio streams.
+// Chrome 123+ Static Routing API: bypass SW thread for SSE, RPC, and Range audio streams,
+// keeping the artwork route on the normal fetch path.
 self.addEventListener('install', (event) => {
   const routingEvent = event as InstallEventWithStaticRouting
   if (typeof routingEvent.addRoutes !== 'function') return
@@ -41,7 +44,10 @@ self.addEventListener('install', (event) => {
   routingEvent.waitUntil(
     routingEvent
       .addRoutes([
-        { condition: { urlPattern: '/api/*' }, source: 'network' },
+        { condition: { urlPattern: '/api/scans/*' }, source: 'network' },
+        { condition: { urlPattern: '/api/tracks/*' }, source: 'network' },
+        { condition: { urlPattern: '/api/avatars/*' }, source: 'network' },
+        { condition: { urlPattern: '/api/match-cover/*' }, source: 'network' },
         { condition: { urlPattern: '/_serverFn/*' }, source: 'network' },
       ])
       .catch(() => {
@@ -49,6 +55,13 @@ self.addEventListener('install', (event) => {
       }),
   )
 })
+
+const imageResponsePlugin: SerwistPlugin = {
+  cacheWillUpdate: async ({ response }) =>
+    response.headers.get('content-type')?.toLowerCase().startsWith('image/')
+      ? response
+      : null,
+}
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -80,6 +93,26 @@ const serwist = new Serwist({
           new ExpirationPlugin({
             maxEntries: 120,
             maxAgeSeconds: 30 * 24 * 60 * 60,
+          }),
+        ],
+      }),
+    },
+    // Shared same-origin artwork cache; cache misses go through the private auth proxy.
+    {
+      matcher: ({ request, url }) =>
+        request.method === 'GET' &&
+        url.origin === self.location.origin &&
+        !request.headers.has('range') &&
+        isCacheableArtworkUrl(url),
+      handler: new CacheFirst({
+        cacheName: ARTWORK_CACHE_NAME,
+        plugins: [
+          new CacheableResponsePlugin({ statuses: [200] }),
+          imageResponsePlugin,
+          new ExpirationPlugin({
+            maxEntries: 300,
+            maxAgeSeconds: 14 * 24 * 60 * 60,
+            purgeOnQuotaError: true,
           }),
         ],
       }),

@@ -5,6 +5,8 @@ import {
   PlaylistIcon,
   TrackIcon,
 } from '@/components/icons'
+import { artworkUrl } from '@/lib/artwork-url'
+import type { ArtworkSize } from '@/lib/artwork-url'
 import { cn } from '@/lib/utils'
 
 type ArtworkFallbackKind = 'album' | 'artist' | 'track' | 'playlist'
@@ -12,6 +14,8 @@ type ArtworkFallbackKind = 'album' | 'artist' | 'track' | 'playlist'
 interface ArtworkImageProps {
   artworkId?: string | null
   thumbnail?: boolean
+  size?: ArtworkSize
+  priority?: boolean
   alt?: string
   kind?: ArtworkFallbackKind
   shape?: 'square' | 'circle'
@@ -23,6 +27,8 @@ interface ArtworkImageProps {
 export function ArtworkImage({
   artworkId,
   thumbnail = false,
+  size,
+  priority = false,
   alt = '',
   kind = 'album',
   shape = 'square',
@@ -31,10 +37,11 @@ export function ArtworkImage({
   iconClassName,
 }: ArtworkImageProps) {
   const [failed, setFailed] = useState(false)
+  const resolvedSize = size ?? (thumbnail ? 128 : null)
 
   useEffect(() => {
     setFailed(false)
-  }, [artworkId])
+  }, [artworkId, resolvedSize])
 
   const shapeClass = shape === 'circle' ? 'rounded-full' : 'rounded-[12px]'
 
@@ -73,9 +80,10 @@ export function ArtworkImage({
       )}
       decoding="async"
       draggable={false}
-      loading="lazy"
+      fetchPriority={priority ? 'high' : undefined}
+      loading={priority ? 'eager' : 'lazy'}
       onError={() => setFailed(true)}
-      src={`/api/artworks/${encodeURIComponent(artworkId)}${thumbnail ? '?thumbnail=true' : ''}`}
+      src={artworkUrl(artworkId, resolvedSize)}
     />
   )
 }

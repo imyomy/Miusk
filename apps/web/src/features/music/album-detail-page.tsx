@@ -85,6 +85,7 @@ export function AlbumDetailPage({ detail, user }: AlbumDetailPageProps) {
           artworkId={album.artworkId}
           className="size-20 rounded-[18px] shadow-md/10 sm:size-28 lg:size-48"
           kind="album"
+          priority
         />
 
         <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:flex-col lg:gap-4">

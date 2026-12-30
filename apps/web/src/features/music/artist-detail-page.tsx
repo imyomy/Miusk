@@ -56,6 +56,7 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             fallbackText={getUserInitials(artist.name.split(/[（(]/)[0], artist.name)}
             className="size-20 font-medium text-2xl sm:size-28 lg:size-44 lg:text-5xl"
             kind="artist"
+            priority
             shape="circle"
           />
           {canEdit && (
@@ -120,8 +121,8 @@ export function ArtistDetailPage({ detail, user }: ArtistDetailPageProps) {
             </span>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
-            {albums.map((album) => (
-              <AlbumCard album={album} key={album.id} />
+            {albums.map((album, index) => (
+              <AlbumCard album={album} key={album.id} priority={index < 4} />
             ))}
           </div>
         </section>

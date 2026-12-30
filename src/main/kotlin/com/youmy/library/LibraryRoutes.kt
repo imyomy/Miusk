@@ -215,8 +215,14 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: Ffm
                     ?: throw ValidationException("Artwork id is required")
                 val resolved = libraryService.resolveArtwork(artworkId)
                 val safeMime = ArtworkStore.normalizeSafeMimeOrNull(resolved.record.mimeType)
-                val thumbnail = if (safeMime != null && call.request.queryParameters["thumbnail"] == "true") {
-                    resizeCoverArtOrNull(resolved.path, 128, resolved.record.contentHash)
+                val maxSide = when (val size = call.request.queryParameters["size"]) {
+                    null -> if (call.request.queryParameters["thumbnail"] == "true") 128 else null
+                    "128" -> 128
+                    "384" -> 384
+                    else -> throw ValidationException("Unsupported artwork size: $size")
+                }
+                val thumbnail = if (safeMime != null && maxSide != null) {
+                    resizeCoverArtOrNull(resolved.path, maxSide, resolved.record.contentHash)
                 } else null
                 val etag = thumbnail?.etag ?: "\"${resolved.record.contentHash}\""
                 call.response.header(HttpHeaders.ETag, etag)

@@ -256,8 +256,13 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
         </div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9.5rem,calc(100%/7))),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5">
-          {displayedAlbums.map((album) => (
-            <AlbumCard album={album} key={album.id} onOpenDetail={openDetail} />
+          {displayedAlbums.map((album, index) => (
+            <AlbumCard
+              album={album}
+              key={album.id}
+              onOpenDetail={openDetail}
+              priority={index < 6}
+            />
           ))}
         </div>
       )}

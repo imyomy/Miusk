@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { artworkUpstreamPath, resolveArtworkSize } from '@/lib/artwork-url'
 import { authenticatedRawFetch } from '@/server/authed-ktor'
 
 const FORWARDED_ARTWORK_HEADERS = [
@@ -13,15 +14,29 @@ export const Route = createFileRoute('/api/artworks/$id')({
   server: {
     handlers: {
       GET: async ({ request, params }) => {
+        const url = new URL(request.url)
+        if (
+          url.searchParams.getAll('size').length > 1 ||
+          url.searchParams.getAll('thumbnail').length > 1
+        ) {
+          return new Response(null, { status: 400 })
+        }
+        const requested = resolveArtworkSize(
+          url.searchParams.get('size'),
+          url.searchParams.get('thumbnail'),
+        )
+        if (!requested.ok) {
+          return new Response(null, { status: 400 })
+        }
+
         const headers: Record<string, string> = {}
         const ifNoneMatch = request.headers.get('if-none-match')
         if (ifNoneMatch) {
           headers['If-None-Match'] = ifNoneMatch
         }
 
-        const thumbnail = new URL(request.url).searchParams.get('thumbnail') === 'true'
         const upstream = await authenticatedRawFetch(
-          `/api/v1/artworks/${encodeURIComponent(params.id)}${thumbnail ? '?thumbnail=true' : ''}`,
+          artworkUpstreamPath(params.id, requested.size),
           { headers, signal: request.signal },
         )
 
