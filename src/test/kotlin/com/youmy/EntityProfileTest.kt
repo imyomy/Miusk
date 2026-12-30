@@ -173,7 +173,7 @@ class EntityProfileTest {
             .body<PlaylistDetailResponse>().playlist.id
         assertEquals(HttpStatusCode.OK, send("favorites/artist/$artist", "{}").status)
         assertEquals(HttpStatusCode.OK, send("favorites/album/$album", "{}").status)
-        assertEquals(HttpStatusCode.OK, send("scrobble", ScrobbleRequest(first.id)).status)
+        assertEquals(HttpStatusCode.OK, send("scrobble", ScrobbleRequest(first.id, playedAtMs = 12345L)).status)
 
         suspend fun edit(path: String, values: Map<String, String>, ids: Set<String>) {
             val before = get<EntityProfile>(path)

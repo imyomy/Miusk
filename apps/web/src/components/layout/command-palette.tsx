@@ -44,6 +44,7 @@ import { ArtworkImage } from '@/features/music/artwork'
 import { usePlayer } from '@/features/player/player-context'
 import { formatClientError } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
+import { useSearchComposition } from '@/hooks/use-search-composition'
 import { searchCatalogFn } from '@/server/catalog.functions'
 import {
   COMMAND_SEARCH_DEBOUNCE_MS,
@@ -97,6 +98,7 @@ export function CommandPalette({
   searchCatalogRef.current = runSearchCatalog
 
   const [query, setQuery] = useState('')
+  const { composing, inputProps } = useSearchComposition()
   const [retryCount, setRetryCount] = useState(0)
   const [searchState, setSearchState] = useState<CatalogSearchState>(
     INITIAL_CATALOG_SEARCH_STATE,
@@ -141,7 +143,7 @@ export function CommandPalette({
       return
     }
 
-    if (!canReadLibrary || !normalizedQuery || fieldMenu) {
+    if (composing || !canReadLibrary || !normalizedQuery || fieldMenu) {
       requestSeqRef.current += 1
       setSearchState(INITIAL_CATALOG_SEARCH_STATE)
       return
@@ -199,7 +201,7 @@ export function CommandPalette({
       window.clearTimeout(timerId)
       requestSeqRef.current += 1
     }
-  }, [open, canReadLibrary, normalizedQuery, retryCount, fieldMenu])
+  }, [open, composing, canReadLibrary, normalizedQuery, retryCount, fieldMenu])
 
   const staticGroups = useMemo<CommandPaletteGroup[]>(() => {
     const navigationItems: CommandActionItem[] = [
@@ -493,7 +495,7 @@ export function CommandPalette({
       <CommandDialogPopup
         className="max-h-[min(30rem,75dvh)]"
         onKeyDownCapture={(event) => {
-          if (timedTrack && event.shiftKey && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          if (!composing && timedTrack && event.shiftKey && event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()
             event.stopPropagation()
             handleSelect(timedTrack, true)
@@ -514,6 +516,7 @@ export function CommandPalette({
           value={query}
         >
           <CommandInput
+            {...inputProps}
             aria-label={
               canReadLibrary ? '搜索曲目、歌词、专辑、艺术家或命令' : '搜索命令'
             }

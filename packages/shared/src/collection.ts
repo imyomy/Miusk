@@ -13,6 +13,7 @@ export interface PlayEvent {
 }
 
 export interface PlayBatchRequest {
+  expectedUserId?: string | null
   events: PlayEvent[]
   source?: Exclude<PlaySource, 'SCROBBLE'> | null
 }
@@ -93,13 +94,13 @@ export interface PlayedTrackResponse {
   track: TrackResponse
   albumTitle?: string | null
   playCount: number
-  lastPlayedAt: number
+  lastPlayedAt: number | null
 }
 
 export interface PlayedAlbumResponse {
   album: AlbumResponse
   playCount: number
-  lastPlayedAt: number
+  lastPlayedAt: number | null
 }
 
 export interface PlayedTrackPageResponse {

@@ -19,7 +19,11 @@ data class PlayEvent(
 )
 
 @Serializable
-data class PlayBatchRequest(val events: List<PlayEvent>, val source: PlaySource? = null)
+data class PlayBatchRequest(
+    val events: List<PlayEvent>,
+    val source: PlaySource? = null,
+    val expectedUserId: String? = null,
+)
 
 @Serializable
 data class PlayHistoryItem(
@@ -40,9 +44,11 @@ data class PlayHistoryPage(val items: List<PlayHistoryItem>, val nextAfter: Long
 @Serializable
 data class PlayBatchResponse(val items: List<PlayHistoryItem>)
 
+internal const val MAX_PLAY_TIME_MS = 253402300799999L
+
 internal fun PlayEvent.toHistoryItem(source: PlaySource?, deviceId: String?): PlayHistoryItem {
     if (!eventId.matches(Regex("[a-zA-Z0-9_-]{1,96}")) || trackId.isBlank() ||
-        playedAtMs !in 1..253402300799999L || (listenedMs != null && listenedMs !in 0..9007199254740991L)
+        playedAtMs !in 1..MAX_PLAY_TIME_MS || (listenedMs != null && listenedMs !in 0..9007199254740991L)
     ) throw ValidationException("Invalid play event")
     val date = timeZone?.let {
         if (it.length > 128) throw ValidationException("Invalid timeZone")

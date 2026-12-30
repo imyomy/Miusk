@@ -105,7 +105,7 @@ export function ArtistAvatarDialog({ artist, onOpenChange, open }: ArtistAvatarD
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
           {choice?.kind === 'upload' ? (
-            <img
+            <img draggable={false}
               alt="新头像"
               className="mx-auto size-32 rounded-full object-cover"
               src={choice.dataUrl}

@@ -155,7 +155,7 @@ export function SelectPopup({
           <div className="relative h-full min-w-(--anchor-width) overflow-hidden rounded-[24px] border border-border/70 bg-popover text-popover-foreground shadow-lg/10 dark:shadow-lg/40">
             <SelectPrimitive.List
               className={cn(
-                "flex max-h-(--available-height) flex-col gap-0.5 overflow-y-auto p-1.5",
+                "flex max-h-(--available-height) flex-col gap-0.5 overflow-y-auto overscroll-y-contain p-1.5",
                 className,
               )}
               data-slot="select-list"

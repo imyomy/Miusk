@@ -56,7 +56,8 @@ export function formatDateTime(
 }
 
 /** 省略年份，用于窄屏表格。 */
-export function formatShortDateTime(timestamp: number): string {
+export function formatShortDateTime(timestamp: number | null): string {
+  if (timestamp == null) return '—'
   return shortDateTimeFormatter.format(new Date(timestamp))
 }
 

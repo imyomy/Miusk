@@ -34,6 +34,7 @@ export function AvatarImage({
         className,
       )}
       data-slot="avatar-image"
+      draggable={false}
       {...props}
     />
   );

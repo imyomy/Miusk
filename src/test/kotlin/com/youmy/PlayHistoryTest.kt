@@ -18,10 +18,13 @@ class PlayHistoryTest {
         DriverManager.getConnection("jdbc:sqlite:${dir.resolve("miusk.db")}").use { connection ->
             connection.createStatement().use {
                 it.execute("CREATE TABLE play_history(id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36) NOT NULL, track_id VARCHAR(36) NOT NULL, played_at BIGINT NOT NULL)")
+                it.execute("INSERT INTO play_history VALUES ('other','someone','track',1000)")
                 it.execute("INSERT INTO play_history VALUES ('old','user','track',1234)")
+                it.execute("INSERT INTO play_history VALUES ('other2','someone','track',1500)")
+                it.execute("INSERT INTO play_history VALUES ('later','user','track',2000)")
             }
         }
-        repeat(2) {
+        repeat(2) { pass ->
             testMiuskApplication(dir) {
                 startApplication()
                 DriverManager.getConnection("jdbc:sqlite:${dir.resolve("miusk.db")}").use { connection ->
@@ -32,6 +35,15 @@ class PlayHistoryTest {
                         assertEquals(1234L, row.getLong("played_at"))
                         for (field in listOf("event_id", "time_zone", "local_date", "source", "listened_ms", "device_id")) {
                             assertNull(row.getObject(field))
+                        }
+                        row.close()
+                        val cursors = it.executeQuery("SELECT sequence FROM play_history WHERE user_id='user' ORDER BY sequence")
+                        val actual = buildList { while (cursors.next()) add(cursors.getLong(1)) }
+                        assertEquals(if (pass == 0) listOf(1L, 2L) else listOf(1L, 5L, 6L), actual)
+                        if (pass == 0) {
+                            // An older server wrote another row after an existing cursor was issued.
+                            it.execute("UPDATE play_history SET sequence=5 WHERE id='later'")
+                            it.execute("INSERT INTO play_history(id,user_id,track_id,played_at) VALUES ('late','user','track',3000)")
                         }
                     }
                 }
@@ -73,6 +85,17 @@ class PlayHistoryTest {
         assertNull(play.localDate)
         assertNull(play.listenedMs)
         assertNull(play.deviceId)
+        assertEquals(0L, get<PlayedTrackPageResponse>("plays/recent/tracks").total)
+        assertEquals(0L, get<PlayedAlbumPageResponse>("plays/recent/albums").total)
+        val frequent = get<PlayedTrackPageResponse>("plays/frequent/tracks").items.single()
+        assertEquals(1, frequent.playCount)
+        assertNull(frequent.lastPlayedAt)
+        assertNull(get<PlayedAlbumPageResponse>("plays/frequent/albums").items.single().lastPlayedAt)
+
+        send(PlayBatchRequest(listOf(PlayEvent("timed", track, 1234))))
+        val recent = get<PlayedAlbumPageResponse>("plays/recent/albums").items.single()
+        assertEquals(2, recent.playCount)
+        assertEquals(1234L, recent.lastPlayedAt)
     }
 
     @Test
@@ -119,6 +142,13 @@ class PlayHistoryTest {
             contentType(ContentType.Application.Json)
             setBody(RegisterRequest("other", "StrongPass123!", deviceId = device))
         }.body<AuthResponse>()
+        // A second tab replaced the shared cookies after playback started.
+        val staleTab = client.post("/api/v1/plays/history") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedUserId":"${other.user.id}","source":"WEB","events":[{"eventId":"stale","trackId":"$track","playedAtMs":1234}]}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, staleTab.status)
         assertEquals(device, send(batch, other.accessToken).body<PlayBatchResponse>().items.single().deviceId)
         assertTrue(get<PlayHistoryPage>("plays/history").items.isEmpty())
         assertEquals(HttpStatusCode.OK, send(batch).status)

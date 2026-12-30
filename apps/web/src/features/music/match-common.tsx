@@ -92,7 +92,7 @@ export function MatchCover({
   if (!handle || failed === handle)
     return <ArtworkImage className={className} alt={failed ? '封面加载失败' : ''} />
   return (
-    <img
+    <img draggable={false}
       alt={small ? '' : '在线封面'}
       loading="lazy"
       decoding="async"

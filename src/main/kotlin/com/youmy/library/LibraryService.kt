@@ -27,6 +27,7 @@ data class ResolvedAudioStream(
     val mimeType: String,
     val fileName: String,
     val etag: String,
+    val fileKey: Any? = null,
 )
 
 data class ResolvedArtwork(
@@ -400,6 +401,7 @@ class LibraryService(
                 mimeType = track.mimeType,
                 fileName = fileName,
                 etag = etag,
+                fileKey = attrs.fileKey(),
             )
         }
     }

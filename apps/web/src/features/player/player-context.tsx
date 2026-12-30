@@ -853,6 +853,7 @@ export function PlayerProvider({
         void doScrobble({
           data: {
             ...playStartRef.current,
+            expectedUserId: userId,
             eventId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
             trackId: track.id,
           },

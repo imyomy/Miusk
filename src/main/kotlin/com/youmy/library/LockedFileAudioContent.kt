@@ -19,7 +19,6 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 
 /**
  * Streams a local audio file (or a byte range slice for Ktor PartialContent) using chunked reads.
@@ -28,6 +27,7 @@ import java.nio.file.StandardOpenOption
  */
 class LockedFileAudioContent(
     private val path: Path,
+    private val file: FileChannel,
     override val contentType: ContentType,
     override val contentLength: Long,
     private val lockManager: AudioFileLockManager,
@@ -36,11 +36,12 @@ class LockedFileAudioContent(
     lastModifiedMs: Long,
     fileName: String,
     attachment: Boolean = false,
+    verified: Boolean = false,
 ) : OutgoingContent.ReadChannelContent() {
     override val headers: Headers = Headers.build {
         append(HttpHeaders.AcceptRanges, "bytes")
         append(HttpHeaders.ETag, etag)
-        append(HttpHeaders.CacheControl, "private, max-age=3600")
+        append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
         append(HttpHeaders.LastModified, formatHttpDate(lastModifiedMs))
         append(HttpHeaders.ContentDisposition, buildDisposition(fileName, attachment))
     }
@@ -55,26 +56,21 @@ class LockedFileAudioContent(
         if (start > endInclusive) return ByteReadChannel.Empty
 
         return coroutineScope.writer(Dispatchers.IO) {
-            val fc = lockManager.withReadLock(path) {
-                FileChannel.open(path, StandardOpenOption.READ)
-            }
-            fc.use { channelHandle ->
-                val array = ByteArray(CHUNK_SIZE)
-                val buffer = ByteBuffer.wrap(array)
-                var pos = start
-                while (pos <= endInclusive) {
-                    val toRead = minOf(CHUNK_SIZE.toLong(), endInclusive - pos + 1L).toInt()
-                    buffer.clear()
-                    buffer.limit(toRead)
-                    val read = lockManager.withReadLock(path) {
-                        channelHandle.read(buffer, pos)
-                    }
-                    if (read <= 0) {
-                        throw EOFException("Unexpected EOF while streaming audio file at offset $pos")
-                    }
-                    channel.writeFully(array, 0, read)
-                    pos += read.toLong()
+            val array = ByteArray(CHUNK_SIZE)
+            val buffer = ByteBuffer.wrap(array)
+            var pos = start
+            while (pos <= endInclusive) {
+                val toRead = minOf(CHUNK_SIZE.toLong(), endInclusive - pos + 1L).toInt()
+                buffer.clear()
+                buffer.limit(toRead)
+                val read = lockManager.withReadLock(path) {
+                    file.read(buffer, pos)
                 }
+                if (read <= 0) {
+                    throw EOFException("Unexpected EOF while streaming audio file at offset $pos")
+                }
+                channel.writeFully(array, 0, read)
+                pos += read.toLong()
             }
         }.channel
     }
@@ -107,12 +103,13 @@ class AudioHeadContent(
     lastModifiedMs: Long,
     fileName: String,
     attachment: Boolean = false,
+    verified: Boolean = false,
 ) : OutgoingContent.NoContent() {
     override val status: HttpStatusCode = HttpStatusCode.OK
     override val headers: Headers = Headers.build {
         append(HttpHeaders.AcceptRanges, "bytes")
         append(HttpHeaders.ETag, etag)
-        append(HttpHeaders.CacheControl, "private, max-age=3600")
+        append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
         append(HttpHeaders.LastModified, LockedFileAudioContent.formatHttpDate(lastModifiedMs))
         append(HttpHeaders.ContentDisposition, LockedFileAudioContent.buildDisposition(fileName, attachment))
     }

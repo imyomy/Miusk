@@ -1,12 +1,22 @@
 package com.youmy
 
+import com.youmy.common.ConflictException
 import com.youmy.library.ResolvedAudioStream
+import com.youmy.library.scanner.AudioFileLockManager
+import com.youmy.media.checkVersion
+import com.youmy.media.withSourceFile
 import com.youmy.media.AudioFormat
 import com.youmy.media.TranscodeRequest
 import com.youmy.common.ValidationException
 import com.youmy.media.transcodeRequest
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.runBlocking
+import java.nio.ByteBuffer
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,6 +33,28 @@ class TranscodeRequestTest {
         fileName = "track.mp3",
         etag = "test",
     )
+
+    @Test
+    fun `verified ranges keep the hashed file when a tag write replaces its path`() = withTempDataDir { dir ->
+        val bytes = ByteArray(150000) { it.toByte() }
+        val path = Files.write(dir.resolve("track.mp3"), bytes)
+        val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
+        val stream = source.copy(path = path, fileSize = attrs.size(), fileKey = attrs.fileKey(),
+            lastModifiedMs = attrs.lastModifiedTime().toMillis())
+        runBlocking {
+            stream.withSourceFile(AudioFileLockManager(), true) { file, hash ->
+                assertEquals(MessageDigest.getInstance("SHA-256").digest(bytes).toHexString(), hash)
+                val replacement = Files.write(dir.resolve("new.mp3"), ByteArray(bytes.size))
+                if (attrs.fileKey() != null) Files.setLastModifiedTime(replacement, attrs.lastModifiedTime())
+                else Files.setLastModifiedTime(replacement, java.nio.file.attribute.FileTime.fromMillis(1000))
+                Files.move(replacement, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                val buffer = ByteBuffer.allocate(32)
+                assertEquals(32, file.read(buffer, 1234L))
+                kotlin.test.assertContentEquals(bytes.copyOfRange(1234, 1266), buffer.array())
+                assertEquals("AUDIO_SOURCE_CHANGED", assertFailsWith<ConflictException> { stream.checkVersion() }.code)
+            }
+        }
+    }
 
     private fun plan(query: String) = parseQueryString(query).transcodeRequest(source, AudioFormat.entries.toSet())
 

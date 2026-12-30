@@ -14,24 +14,24 @@ enum class FavoriteEntityType {
 
 data class TrackPlayStat(
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 data class AlbumPlayStat(
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 data class TrackPlayEntry(
     val trackId: String,
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 data class AlbumPlayEntry(
     val albumId: String,
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 data class PlaylistRecord(
@@ -122,14 +122,14 @@ data class PlayedTrackResponse(
     val track: TrackResponse,
     val albumTitle: String? = null,
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 @Serializable
 data class PlayedAlbumResponse(
     val album: AlbumResponse,
     val playCount: Int,
-    val lastPlayedAt: Long,
+    val lastPlayedAt: Long?,
 )
 
 @Serializable

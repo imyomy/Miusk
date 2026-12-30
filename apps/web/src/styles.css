@@ -12,6 +12,12 @@ body,
   min-height: 100%;
 }
 
+@media (display-mode: standalone) {
+  html {
+    overscroll-behavior-y: contain;
+  }
+}
+
 body {
   margin: 0;
 }

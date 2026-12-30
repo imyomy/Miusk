@@ -119,6 +119,7 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: Ffm
                  * Query: verify sha256 to request X-Miusk-Source-SHA256
                  * Response: 200 application/octet-stream [ByteArray] Audio stream with negotiated Content-Type
                  * Response: 206 application/octet-stream [ByteArray] Original byte range
+                 * Response: 409 application/json [com.youmy.common.ApiErrorResponse] Source changed during delivery
                  * Response: 406 application/json [com.youmy.common.ApiErrorResponse] Unsupported quality
                  * Response: 503 application/json [com.youmy.common.ApiErrorResponse] Encoder failure
                  */

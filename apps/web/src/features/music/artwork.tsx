@@ -72,6 +72,7 @@ export function ArtworkImage({
         className,
       )}
       decoding="async"
+      draggable={false}
       loading="lazy"
       onError={() => setFailed(true)}
       src={`/api/artworks/${encodeURIComponent(artworkId)}${thumbnail ? '?thumbnail=true' : ''}`}

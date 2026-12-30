@@ -64,7 +64,7 @@ advance(11)
 advance(12)
 check(window.playEvents.length === 1, 'duplicate listening event')
 const event = window.playEvents[0]
-check(event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
+check(event.expectedUserId === 'test' && event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
   event.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone &&
   event.listenedMs === undefined, 'invalid listening event')
 delete media.paused

@@ -353,6 +353,13 @@ class OpenSubsonicFullClientTest {
                 )["albumList2"]!!.jsonObject["album"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
                 assertEquals(listOf(sunriseAlbumId, blueTrainAlbumId), recentIds)
 
+                client.get("/rest/scrobble?apiKey=$adminKey&f=json&id=$lazyTrackId")
+                val untimed = parseSubsonicJson(
+                    client.get("/rest/getSong?apiKey=$adminKey&f=json&id=$lazyTrackId").bodyAsText(),
+                )["song"]!!.jsonObject
+                assertEquals(1, untimed["playCount"]!!.jsonPrimitive.int)
+                assertNull(untimed["played"])
+
                 // Playlists lifecycle + privacy + cover fallback + REST interop
                 val createdPlaylist = parseSubsonicJson(
                     client.post("/rest/createPlaylist") {

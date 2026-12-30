@@ -78,7 +78,7 @@ export function QueueDrawer({ open, onOpenChange }: {
         className={compact ? '[&>button.absolute]:top-1' : undefined}
       >
         <DrawerHeader className={compact
-          ? 'max-h-[55dvh] shrink-0 touch-pan-y gap-1 overflow-y-auto py-1! [&>nav]:pt-0'
+          ? 'max-h-[55dvh] shrink-0 touch-pan-y gap-1 overflow-y-auto overscroll-y-contain py-1! [&>nav]:pt-0'
           : undefined}
         >
           <div className={compact ? 'flex min-h-10 items-center gap-2 pe-10' : 'flex flex-col gap-2'}>

@@ -69,7 +69,11 @@ fun Route.configureCollectionRoutes(collectionService: CollectionService) {
                 call.respond(collectionService.submitPlays(call.currentUser(), request))
             }
 
-            /** Read history in insertion order, including late offline submissions. */
+            /**
+             * Read history in insertion order, including late offline submissions.
+             * Query: after Last processed sequence for this account, default 0
+             * Query: limit Page size, default 100 and maximum 200
+             */
             get("/plays/history") {
                 val params = call.request.queryParameters
                 val after = params.pageOffset("after")

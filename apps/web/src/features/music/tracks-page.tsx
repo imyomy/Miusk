@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type {
   GenreResponse,
@@ -25,6 +25,7 @@ import { usePlayer } from '@/features/player/player-context'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import type { BrowseScope, SortOrder } from './albums-page'
 import { BrowseToolbar } from './browse-toolbar'
+import { useBrowseSearch } from './use-browse-search'
 import { PaginationBar } from './pagination-bar'
 import { TrackDetailDrawer } from './track-detail-drawer'
 import { PlayButtons, SelectTracksButton, useTrackSelection } from './track-actions'
@@ -93,15 +94,10 @@ export function TracksPage({
   const libraryId = search.libraryId ?? ''
   const genreId = search.genreId ?? ''
 
-  const [searchInput, setSearchInput] = useState(search.q ?? '')
   const [detailTrackId, setDetailTrackId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [playlistTrack, setPlaylistTrack] = useState<TrackResponse | null>(null)
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false)
-
-  useEffect(() => {
-    setSearchInput(search.q ?? '')
-  }, [search.q])
 
   const updateSearch = (patch: Partial<TracksSearchParams>) => {
     void navigate({
@@ -120,22 +116,14 @@ export function TracksPage({
     })
   }
 
-  useEffect(() => {
-    const trimmed = searchInput.trim()
-    const current = (search.q ?? '').trim()
-    if (trimmed === current) return
-    const timer = window.setTimeout(() => {
-      updateSearch({ q: trimmed || undefined, page: undefined })
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchInput, search.q])
+  const searchInput = useBrowseSearch(search.q, (q) => updateSearch({ q, page: undefined }))
 
   const hasFilters = Boolean(search.q?.trim() || libraryId || genreId)
 
   const displayedTracks =
     scope === 'favorites'
       ? favorites.tracks.filter((track) => {
-          const q = searchInput.trim().toLowerCase()
+          const q = (search.q ?? '').trim().toLowerCase()
           if (!q) return true
           return (
             track.title.toLowerCase().includes(q) ||
@@ -211,8 +199,7 @@ export function TracksPage({
     <div className="flex flex-col gap-5">
       <BrowseToolbar
         label="曲目"
-        query={searchInput}
-        onQueryChange={setSearchInput}
+        searchInput={searchInput}
         favorites={scope === 'favorites'}
         onToggleFavorites={() =>
           updateSearch({
@@ -243,7 +230,7 @@ export function TracksPage({
             : `${displayedTotal.toLocaleString('zh-CN')} 首曲目`
         }
         onClear={() => {
-          setSearchInput('')
+          searchInput.setValue('')
           updateSearch({
             q: undefined,
             libraryId: undefined,
@@ -295,7 +282,7 @@ export function TracksPage({
                 <TrackIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites' && !searchInput.trim()
+                {scope === 'favorites' && !search.q?.trim()
                   ? '暂无收藏曲目'
                   : hasFilters
                     ? '未找到匹配的曲目'
@@ -306,7 +293,7 @@ export function TracksPage({
               <EmptyContent>
                 <Button
                   onClick={() => {
-                    setSearchInput('')
+                    searchInput.setValue('')
                     updateSearch({
                       q: undefined,
                       libraryId: undefined,

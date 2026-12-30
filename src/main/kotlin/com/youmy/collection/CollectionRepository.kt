@@ -347,7 +347,7 @@ class ExposedCollectionRepository(
                     .forEach { row ->
                         result[row[UserTrackPlaysTable.trackId]] = TrackPlayStat(
                             playCount = row[UserTrackPlaysTable.playCount],
-                            lastPlayedAt = row[UserTrackPlaysTable.lastPlayedAt],
+                            lastPlayedAt = row[UserTrackPlaysTable.lastPlayedAt].takeIf { it > 0 },
                         )
                     }
             }
@@ -378,7 +378,7 @@ class ExposedCollectionRepository(
                     .forEach { row ->
                         val albumId = row[TracksTable.albumId] ?: return@forEach
                         val count = row[sumPlays] ?: 0
-                        val lastPlayed = row[maxPlayed] ?: 0L
+                        val lastPlayed = row[maxPlayed]?.takeIf { it > 0 }
                         if (count > 0) {
                             result[albumId] = AlbumPlayStat(playCount = count, lastPlayedAt = lastPlayed)
                         }
@@ -420,12 +420,8 @@ class ExposedCollectionRepository(
         offset: Long,
     ): List<String> = db.dbRead {
         val maxPlayed = UserTrackPlaysTable.lastPlayedAt.max()
-        var condition = (UserTrackPlaysTable.userId eq userId) and
-            TracksTable.albumId.isNotNull() and
-            TracksTable.missingSince.isNull()
-        if (libraryId != null) {
-            condition = condition and (TracksTable.libraryId eq libraryId)
-        }
+        val condition = activeTrackPlayCondition(userId, libraryId) and
+            TracksTable.albumId.isNotNull() and (UserTrackPlaysTable.lastPlayedAt greater 0L)
         UserTrackPlaysTable
             .innerJoin(TracksTable, { trackId }, { id })
             .select(TracksTable.albumId, maxPlayed)
@@ -496,7 +492,8 @@ class ExposedCollectionRepository(
         offset: Long,
         byFrequency: Boolean,
     ): PageResult<TrackPlayEntry> = db.dbRead {
-        val condition = activeTrackPlayCondition(userId, libraryId)
+        val active = activeTrackPlayCondition(userId, libraryId)
+        val condition = if (byFrequency) active else active and (UserTrackPlaysTable.lastPlayedAt greater 0L)
         val joined = UserTrackPlaysTable.innerJoin(TracksTable, { trackId }, { id })
         val total = joined
             .select(UserTrackPlaysTable.trackId)
@@ -532,7 +529,7 @@ class ExposedCollectionRepository(
                 TrackPlayEntry(
                     trackId = row[UserTrackPlaysTable.trackId],
                     playCount = row[UserTrackPlaysTable.playCount],
-                    lastPlayedAt = row[UserTrackPlaysTable.lastPlayedAt],
+                    lastPlayedAt = row[UserTrackPlaysTable.lastPlayedAt].takeIf { it > 0 },
                 )
             }
         PageResult(items = items, total = total)
@@ -545,8 +542,14 @@ class ExposedCollectionRepository(
         offset: Long,
         byFrequency: Boolean,
     ): PageResult<AlbumPlayEntry> = db.dbRead {
-        val condition = activeTrackPlayCondition(userId, libraryId) and TracksTable.albumId.isNotNull()
+        val active = activeTrackPlayCondition(userId, libraryId) and TracksTable.albumId.isNotNull()
         val joined = UserTrackPlaysTable.innerJoin(TracksTable, { trackId }, { id })
+        // A timed track qualifies the album for recent, but all its plays contribute to the count.
+        val condition = if (byFrequency) active else {
+            val timedAlbums = joined.select(TracksTable.albumId)
+                .where { active and (UserTrackPlaysTable.lastPlayedAt greater 0L) }
+            active and (TracksTable.albumId inSubQuery timedAlbums)
+        }
         val distinctAlbums = TracksTable.albumId.countDistinct()
         val total = joined
             .select(distinctAlbums)
@@ -583,7 +586,7 @@ class ExposedCollectionRepository(
                 AlbumPlayEntry(
                     albumId = albumId,
                     playCount = row[sumPlays] ?: 0,
-                    lastPlayedAt = row[maxPlayed] ?: 0L,
+                    lastPlayedAt = row[maxPlayed]?.takeIf { it > 0 },
                 )
             }
         PageResult(items = items, total = total)

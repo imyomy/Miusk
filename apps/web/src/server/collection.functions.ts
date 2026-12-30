@@ -26,6 +26,7 @@ const favoriteTargetSchema = z.object({
 })
 
 const scrobbleSchema = z.object({
+  expectedUserId: z.string().min(1),
   eventId: z.string().min(1),
   trackId: z.string().min(1),
   playedAtMs: z.number().int(),
@@ -110,7 +111,8 @@ export const scrobbleTrackFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => scrobbleSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlayBatchResponse>> =>
     runAuthed(() => {
-      const payload: PlayBatchRequest = { source: 'WEB', events: [data] }
+      const { expectedUserId, ...event } = data
+      const payload: PlayBatchRequest = { source: 'WEB', expectedUserId, events: [event] }
       return authenticatedKtorFetch<PlayBatchResponse>('/api/v1/plays/history', {
         method: 'POST',
         body: payload,

@@ -38,6 +38,9 @@ class CollectionService(
     }
 
     suspend fun submitPlays(principal: UserPrincipal, request: PlayBatchRequest): PlayBatchResponse {
+        if (request.expectedUserId != null && request.expectedUserId != principal.userId) {
+            throw ForbiddenException("Playback belongs to a different account")
+        }
         if (request.events.size !in 1..200) throw ValidationException("Expected 1 to 200 events")
         if (request.source == PlaySource.SCROBBLE) throw ValidationException("Invalid client source")
         val events = request.events.map { it.toHistoryItem(request.source, principal.deviceId) }
@@ -54,7 +57,7 @@ class CollectionService(
         val events = requests.mapNotNull { request ->
             val trackId = request.trackId.trim()
             val time = request.playedAtMs
-            if (trackId.isEmpty() || (time != null && time <= 0)) throw ValidationException("Invalid scrobble")
+            if (trackId.isEmpty() || (time != null && time !in 1..MAX_PLAY_TIME_MS)) throw ValidationException("Invalid scrobble")
             if (!request.submission) {
                 if (catalogRepository.getTrackById(trackId)?.let { it.missingSince == null } != true) {
                     throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")

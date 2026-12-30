@@ -126,7 +126,7 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
   return (
     <fieldset disabled={pending || reading} className="grid min-w-0 gap-4">
       {preview ? (
-        <img className="mx-auto size-48 rounded-xl object-contain" alt="新封面" src={preview}
+        <img draggable={false} className="mx-auto size-48 rounded-xl object-contain" alt="新封面" src={preview}
           onError={() => { setPreview(undefined); setError('图片损坏，请重新选择') }} />
       ) : (
         <ArtworkImage artworkId={preview === null ? null : media.artworkId} className="mx-auto size-48" />

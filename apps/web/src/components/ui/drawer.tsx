@@ -136,7 +136,7 @@ export function DrawerViewport({
   return (
     <DrawerPrimitive.Viewport
       className={cn(
-        "fixed inset-0 z-50 [--bleed:--spacing(12)] [--inset:0px]",
+        "fixed inset-0 z-50 overflow-hidden overscroll-y-contain [--bleed:--spacing(12)] [--inset:0px]",
         "touch-none",
         position === "bottom" &&
           "grid grid-rows-[1fr_auto] pt-[max(--spacing(2),env(safe-area-inset-top,0px))] after:pointer-events-none after:fixed after:inset-x-0 after:bottom-0 after:h-(--bleed) after:bg-popover data-closed:after:opacity-0 has-[[data-swiping]]:after:opacity-0",

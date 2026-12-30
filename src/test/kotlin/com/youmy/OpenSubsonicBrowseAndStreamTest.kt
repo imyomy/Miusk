@@ -339,10 +339,12 @@ class OpenSubsonicBrowseAndStreamTest {
                     assertNull(error.headers["X-Miusk-Delivery"])
                 }
 
-                val rangeStream = client.get("/rest/stream?apiKey=$apiKey&id=$firstSongId") {
+                val rangeStream = client.get("/rest/stream?apiKey=$apiKey&id=$firstSongId&verify=sha256") {
                     header(HttpHeaders.Range, "bytes=0-63")
                 }
                 assertEquals(HttpStatusCode.PartialContent, rangeStream.status)
+                assertEquals(hash, rangeStream.headers["X-Miusk-Source-SHA256"])
+                assertEquals("private, no-store", rangeStream.headers[HttpHeaders.CacheControl])
                 assertEquals("bytes 0-63/${trackA1Bytes.size}", rangeStream.headers[HttpHeaders.ContentRange])
                 assertContentEquals(trackA1Bytes.copyOfRange(0, 64), rangeStream.readRawBytes())
 
@@ -434,10 +436,11 @@ class OpenSubsonicBrowseAndStreamTest {
             assertTrue(ogg.size in 11_000..14_000)
 
             Files.write(music.resolve("test song.wav"), byteArrayOf(1, 2, 3))
-            val failed = client.get(nativePath) { bearerAuth(token) }
+            val failed = client.get("$nativePath&verify=sha256") { bearerAuth(token) }
             assertEquals(HttpStatusCode.ServiceUnavailable, failed.status)
             assertEquals("AUDIO_TRANSCODE_FAILED", failed.body<com.youmy.common.ApiErrorResponse>().code)
             assertNull(failed.headers["X-Miusk-Delivery"])
+            assertNull(failed.headers["X-Miusk-Source-SHA256"])
             val invalid = client.get("/rest/stream?$params&format=mp3&f=json")
             val error = parseSubsonicJson(invalid.bodyAsText(), expectOk = false)["error"]!!.jsonObject
             assertEquals(0, error["code"]!!.jsonPrimitive.int)

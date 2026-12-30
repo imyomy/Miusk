@@ -4,6 +4,7 @@ import { Dialog, DialogPopup, DialogTitle } from '../src/components/ui/dialog'
 import { CommandPalette } from '../src/components/layout/command-palette'
 
 window.starts = []
+window.queries = []
 let closes = 0
 const previews = []
 let opens = 0
@@ -43,8 +44,22 @@ async function run() {
   enter(false)
   await wait(100)
   if (input.value !== 'lyrics:' || closes) return 'completion'
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  type('zhou')
+  await wait(500)
+  if (window.queries.length) return 'searched during composition'
+  enter(false)
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
+  await wait(50)
+  if (closes || previews.length) return 'composition key escaped'
+  type('周')
+  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '周' }))
+  await wait(500)
+  if (window.queries.join() !== '周') return 'composition commit: ' + window.queries.join()
   type('lyrics:Hello')
   await wait(500)
+  window.releaseOldSearch()
+  await wait(50)
   if (document.querySelector('mark')?.textContent !== 'Hello') return 'highlight'
   if (!document.body.textContent.includes('Artist · Album')) return 'album'
   enter(true)

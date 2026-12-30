@@ -102,6 +102,9 @@ class ServerTest {
             assertTrue(openApiBody.contains("\"/api/v1/auth/me\""))
             assertTrue(openApiBody.contains("\"/api/v1/plays/history\""))
             val paths = Json.parseToJsonElement(openApiBody).jsonObject.getValue("paths").jsonObject
+            val history = paths.getValue("/api/v1/plays/history").jsonObject.getValue("get").jsonObject
+            val historyParams = history.getValue("parameters").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
+            assertTrue(historyParams.containsAll(listOf("after", "limit")))
             val stream = paths.getValue("/api/v1/tracks/{id}/stream").jsonObject
             for (method in listOf("get", "head")) {
                 val operation = stream.getValue(method).jsonObject

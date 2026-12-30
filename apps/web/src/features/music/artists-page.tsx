@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { ArtistResponse } from '@miusk/shared'
 import { ArtistIcon } from '@/components/icons'
@@ -13,6 +12,7 @@ import {
 import type { BrowseScope, SortOrder } from './albums-page'
 import { ArtistGrid } from './catalog-cards'
 import { BrowseToolbar } from './browse-toolbar'
+import { useBrowseSearch } from './use-browse-search'
 import { PaginationBar } from './pagination-bar'
 import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
@@ -52,12 +52,6 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
   const order: SortOrder = search.order ?? (sort === 'name' ? 'asc' : 'desc')
   const page = search.page ?? 1
 
-  const [searchInput, setSearchInput] = useState(search.q ?? '')
-
-  useEffect(() => {
-    setSearchInput(search.q ?? '')
-  }, [search.q])
-
   const updateSearch = (patch: Partial<ArtistsSearchParams>) => {
     void navigate({
       search: (prev) => {
@@ -73,22 +67,14 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
     })
   }
 
-  useEffect(() => {
-    const trimmed = searchInput.trim()
-    const current = (search.q ?? '').trim()
-    if (trimmed === current) return
-    const timer = window.setTimeout(() => {
-      updateSearch({ q: trimmed || undefined, page: undefined })
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchInput, search.q])
+  const searchInput = useBrowseSearch(search.q, (q) => updateSearch({ q, page: undefined }))
 
   const isSearching = Boolean(search.q?.trim())
 
   const displayedArtists =
     scope === 'favorites'
       ? favorites.artists.filter((artist) => {
-          const q = searchInput.trim().toLowerCase()
+          const q = (search.q ?? '').trim().toLowerCase()
           if (!q) return true
           return [artist.name, artist.tagName, ...(artist.aliases ?? [])].some(name => name?.toLowerCase().includes(q))
         })
@@ -100,8 +86,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
     <div className="flex flex-col gap-5">
       <BrowseToolbar
         label="艺术家"
-        query={searchInput}
-        onQueryChange={setSearchInput}
+        searchInput={searchInput}
         favorites={scope === 'favorites'}
         onToggleFavorites={() =>
           updateSearch({
@@ -121,7 +106,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
             : `${displayedTotal.toLocaleString('zh-CN')} 位艺术家`
         }
         onClear={() => {
-          setSearchInput('')
+          searchInput.setValue('')
           updateSearch({ q: undefined, page: undefined })
         }}
       />
@@ -140,7 +125,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
                 <ArtistIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites' && !searchInput.trim()
+                {scope === 'favorites' && !search.q?.trim()
                   ? '暂无收藏艺术家'
                   : isSearching
                     ? '未找到匹配的艺术家'
@@ -151,7 +136,7 @@ export function ArtistsPage({ artists, total, search }: ArtistsPageProps) {
               <EmptyContent>
                 <Button
                   onClick={() => {
-                    setSearchInput('')
+                    searchInput.setValue('')
                     updateSearch({ q: undefined, page: undefined })
                   }}
                   size="sm"

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { AlbumResponse, GenreResponse } from '@miusk/shared'
 import { AlbumIcon } from '@/components/icons'
@@ -12,6 +11,7 @@ import {
 } from '@/components/ui/empty'
 import { AlbumCard } from './catalog-cards'
 import { BrowseToolbar } from './browse-toolbar'
+import { useBrowseSearch } from './use-browse-search'
 import { PaginationBar } from './pagination-bar'
 import { FavoritesError } from './favorites-error'
 import { useFavorites } from './use-favorites'
@@ -58,12 +58,6 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
   const page = search.page ?? 1
   const genreId = search.genreId ?? ''
 
-  const [searchInput, setSearchInput] = useState(search.q ?? '')
-
-  useEffect(() => {
-    setSearchInput(search.q ?? '')
-  }, [search.q])
-
   const updateSearch = (patch: Partial<AlbumsSearchParams>) => {
     void navigate({
       search: (prev) => {
@@ -80,15 +74,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
     })
   }
 
-  useEffect(() => {
-    const trimmed = searchInput.trim()
-    const current = (search.q ?? '').trim()
-    if (trimmed === current) return
-    const timer = window.setTimeout(() => {
-      updateSearch({ q: trimmed || undefined, page: undefined })
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchInput, search.q])
+  const searchInput = useBrowseSearch(search.q, (q) => updateSearch({ q, page: undefined }))
 
   const isSearching = Boolean(search.q?.trim())
   const hasFilters = Boolean(search.q?.trim() || genreId)
@@ -96,7 +82,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
   const displayedAlbums =
     scope === 'favorites'
       ? favorites.albums.filter((album) => {
-          const q = searchInput.trim().toLowerCase()
+          const q = (search.q ?? '').trim().toLowerCase()
           if (!q) return true
           return (
             album.title.toLowerCase().includes(q) ||
@@ -112,8 +98,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
     <div className="flex flex-col gap-5">
       <BrowseToolbar
         label="专辑"
-        query={searchInput}
-        onQueryChange={setSearchInput}
+        searchInput={searchInput}
         favorites={scope === 'favorites'}
         onToggleFavorites={() =>
           updateSearch({
@@ -143,7 +128,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
             : `${displayedTotal.toLocaleString('zh-CN')} 张专辑`
         }
         onClear={() => {
-          setSearchInput('')
+          searchInput.setValue('')
           updateSearch({ q: undefined, genreId: undefined, page: undefined })
         }}
       />
@@ -162,7 +147,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
                 <AlbumIcon />
               </EmptyMedia>
               <EmptyTitle className="text-base">
-                {scope === 'favorites' && !searchInput.trim()
+                {scope === 'favorites' && !search.q?.trim()
                   ? '暂无收藏专辑'
                   : hasFilters
                     ? '未找到匹配的专辑'
@@ -173,7 +158,7 @@ export function AlbumsPage({ albums, total, genres, search }: AlbumsPageProps) {
               <EmptyContent>
                 <Button
                   onClick={() => {
-                    setSearchInput('')
+                    searchInput.setValue('')
                     updateSearch({
                       q: undefined,
                       genreId: undefined,

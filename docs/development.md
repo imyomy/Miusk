@@ -153,9 +153,10 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 ```
 
 - 在播放时保存事件 ID（1–96 位英文字母、数字、`-`、`_`）、发生时间（Unix 毫秒）与当时的时区。重试沿用 ID；同账号首次成功写入的时区、日期和时长保持不变。复用 ID 但更改曲目或发生时间返回 409 `PLAY_EVENT_CONFLICT`。未知曲目返回 404 `TRACK_NOT_FOUND`，整批回滚。
+- 客户端可在批次中传入播放时的账号 ID `expectedUserId`。Web 始终传入，避免其他标签页切换账号后误写。与当前登录账号不符时整批返回 403，写入账号始终由认证会话决定。
 - `source` 可为 `WEB`、`NATIVE` 或空；设备来自登录会话。`listenedMs` 是实际聆听毫秒数，可为 0，未知留空。按事件计次，时长只累加已知值。按 `localDate` 归入日历月、年和周一开始的 ISO 周；示例归入 2023-12-31。未报告时区时日期为空，不能分配到日历周期。
 - `GET /api/v1/plays/history?after=0&limit=100` 返回 `PlayHistoryPage`（上限 200）。按账号内写入序号升序返回；处理完每页后保存 `nextAfter`，`hasMore` 为真时继续拉取。迟到事件排在新游标之后，日期仍按播放时间计算。曲目清理后保留事件。
-- 兼容入口 `/api/v1/scrobble` 与 `/rest/scrobble` 共用历史写入。提供时间时按账号、曲目、毫秒时间去重；缺少时间时保留未知，无法可靠区分重试和新播放。`submission=false` 不计次。旧历史保留原时间，无法确认的设备、来源、日期和时长为空。
+- 兼容入口 `/api/v1/scrobble` 与 `/rest/scrobble` 共用历史写入。提供时间时按账号、曲目、毫秒时间去重；缺少时间时保留未知，无法可靠区分重试和新播放。`submission=false` 不计次。没有已知播放时间的曲目和专辑不进入最近播放，但计入常听，常听列表的 `lastPlayedAt` 此时为空。旧历史保留原时间，无法确认的设备、来源、日期和时长为空。
 
 ## 配置项
 
@@ -187,6 +188,8 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 | `verify=sha256` | 按需读取完整源文件，返回小写十六进制 `X-Miusk-Source-SHA256`。大文件有额外读取开销，建议校验时单独请求一次 HEAD |
 
 `X-Miusk-Delivery` 为 `original` 或 `transcoded`。转码时 `Content-Type` 给出输出格式，`X-Miusk-Bitrate-Kbps` 给出目标码率，服务器记录源文件 ETag、目标格式、码率与偏移。HEAD 只协商，不启动编码器。原生请求参数错误返回 400；格式或编码器不可用返回 406 `AUDIO_QUALITY_UNAVAILABLE`；编码器繁忙或启动失败返回 503 `AUDIO_TRANSCODE_FAILED`。不会改发另一种音质。
+
+校验请求不使用响应缓存。原文件的摘要与各分段在同一请求内使用同一个文件句柄。计算摘要或启动转码时检测到源文件替换，原生接口返回 409 `AUDIO_SOURCE_CHANGED`，请重新请求。
 
 校验时把本地文件和完整原始响应分别计算 SHA-256，与源摘要比较。分段响应须先按顺序拼回完整文件。转码流的摘要头仍指向输入文件，不能拿转码结果直接比较。摘要不一致时重新检查文件版本，不能认定副本可用。同源校验不保证客户端解码和输出设备全链路无损。
 

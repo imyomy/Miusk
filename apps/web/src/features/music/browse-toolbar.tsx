@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { useBrowseSearch } from './use-browse-search'
 import ArrowDownIcon from '~icons/material-symbols/arrow-downward-rounded'
 import ArrowUpIcon from '~icons/material-symbols/arrow-upward-rounded'
 import CloseIcon from '~icons/material-symbols/close-rounded'
@@ -165,8 +166,7 @@ function FilterDrawer({ filters }: { filters: BrowseFilters }) {
 
 interface BrowseToolbarProps<T extends string> {
   label: string
-  query: string
-  onQueryChange: (query: string) => void
+  searchInput: ReturnType<typeof useBrowseSearch>
   favorites: boolean
   onToggleFavorites: () => void
   filters?: BrowseFilters
@@ -181,8 +181,7 @@ interface BrowseToolbarProps<T extends string> {
 
 export function BrowseToolbar<T extends string>({
   label,
-  query,
-  onQueryChange,
+  searchInput,
   favorites,
   onToggleFavorites,
   filters,
@@ -194,6 +193,7 @@ export function BrowseToolbar<T extends string>({
   onClear,
   children,
 }: BrowseToolbarProps<T>) {
+  const { value: query, setValue, inputProps } = searchInput
   const Heart = favorites ? FavoriteIcon : FavoriteOutlineIcon
   const Arrow = order === 'asc' ? ArrowUpIcon : ArrowDownIcon
   const sortLabel = sortItems.find((item) => item.value === sort)?.label
@@ -212,7 +212,8 @@ export function BrowseToolbar<T extends string>({
           </InputGroupAddon>
           <InputGroupInput
             aria-label={`搜索${label}`}
-            onChange={(event) => onQueryChange(event.target.value)}
+            {...inputProps}
+            onChange={(event) => setValue(event.target.value)}
             placeholder={`搜索${label}`}
             type="search"
             value={query}

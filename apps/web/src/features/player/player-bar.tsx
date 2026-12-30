@@ -22,13 +22,13 @@ interface SwipeState {
   pointerId: number
   startX: number
   startY: number
-  lastX: number
   locked: boolean
 }
 
 const SWIPE_LOCK_DISTANCE = 10
 const SWIPE_TRIGGER_DISTANCE = 48
 const SWIPE_MAX_OFFSET = 88
+const SYSTEM_EDGE_WIDTH = 24
 
 function dampOffset(deltaX: number): number {
   const abs = Math.abs(deltaX)
@@ -52,26 +52,22 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
   const [dragOffset, setDragOffset] = useState(0)
 
   const swipeRef = useRef<SwipeState | null>(null)
-  const didSwipeRef = useRef(false)
-  const clearSwipeFlagTimerRef = useRef<number | null>(null)
+  const suppressClickRef = useRef(false)
 
+  const trackId = currentTrack?.id
   useEffect(() => {
-    if (!currentTrack) {
+    const reset = () => {
+      swipeRef.current = null
+      setDragOffset(0)
+    }
+    reset()
+    if (!trackId) {
       setActiveDrawer(null)
       setDetailTrackId(null)
-      setDragOffset(0)
-      swipeRef.current = null
-      didSwipeRef.current = false
     }
-  }, [currentTrack])
-
-  useEffect(() => {
-    return () => {
-      if (clearSwipeFlagTimerRef.current !== null) {
-        window.clearTimeout(clearSwipeFlagTimerRef.current)
-      }
-    }
-  }, [])
+    window.addEventListener('blur', reset)
+    return () => window.removeEventListener('blur', reset)
+  }, [trackId])
 
   if (!currentTrack) return null
 
@@ -86,28 +82,19 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     setActiveDrawer('detail')
   }
 
-  const scheduleClearSwipeFlag = () => {
-    if (clearSwipeFlagTimerRef.current !== null) {
-      window.clearTimeout(clearSwipeFlagTimerRef.current)
-    }
-    clearSwipeFlagTimerRef.current = window.setTimeout(() => {
-      didSwipeRef.current = false
-      clearSwipeFlagTimerRef.current = null
-    }, 0)
-  }
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return
-    didSwipeRef.current = false
-    if (clearSwipeFlagTimerRef.current !== null) {
-      window.clearTimeout(clearSwipeFlagTimerRef.current)
-      clearSwipeFlagTimerRef.current = null
-    }
+    suppressClickRef.current = false
+    // Leave the system back gesture room on both edges.
+    if (
+      event.pointerType === 'touch' &&
+      (event.clientX < SYSTEM_EDGE_WIDTH || event.clientX > window.innerWidth - SYSTEM_EDGE_WIDTH)
+    ) return
+
     swipeRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      lastX: event.clientX,
       locked: false,
     }
   }
@@ -115,7 +102,6 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const state = swipeRef.current
     if (!state || state.pointerId !== event.pointerId) return
-
     if (event.pointerType === 'mouse' && !(event.buttons & 1)) {
       finishSwipe(event, true)
       return
@@ -123,25 +109,16 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
 
     const dx = event.clientX - state.startX
     const dy = event.clientY - state.startY
-    state.lastX = event.clientX
-
     if (!state.locked) {
-      if (Math.abs(dy) > SWIPE_LOCK_DISTANCE && Math.abs(dy) > Math.abs(dx)) {
+      if (Math.hypot(dx, dy) < SWIPE_LOCK_DISTANCE) return
+      suppressClickRef.current = true
+      if (Math.abs(dx) <= Math.abs(dy) * 1.5) {
         swipeRef.current = null
         return
       }
-      if (Math.abs(dx) <= SWIPE_LOCK_DISTANCE || Math.abs(dx) <= Math.abs(dy)) {
-        return
-      }
       state.locked = true
-      didSwipeRef.current = true
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId)
-      } catch {
-        // Ignore if pointer capture is unavailable.
-      }
+      event.currentTarget.setPointerCapture(event.pointerId)
     }
-
     setDragOffset(dampOffset(dx))
   }
 
@@ -149,37 +126,21 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
     const state = swipeRef.current
     if (!state || state.pointerId !== event.pointerId) return
 
-    const dx = state.lastX - state.startX
-    const wasLocked = state.locked
     swipeRef.current = null
-
-    if (wasLocked) {
-      try {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        }
-      } catch {
-        // Ignore release errors.
-      }
-      if (!cancelled && Math.abs(dx) >= SWIPE_TRIGGER_DISTANCE) {
-        if (dx < 0) next()
-        else prev()
-      }
-      scheduleClearSwipeFlag()
-    }
-
     setDragOffset(0)
+    if (cancelled || !state.locked) return
+    const dx = event.clientX - state.startX
+    if (Math.abs(dx) < SWIPE_TRIGGER_DISTANCE) return
+    if (dx < 0) next()
+    else prev()
   }
 
   const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!didSwipeRef.current) return
+    // A keyboard activation has no preceding pointer gesture.
+    if (!suppressClickRef.current || event.detail === 0) return
     event.preventDefault()
     event.stopPropagation()
-    didSwipeRef.current = false
-    if (clearSwipeFlagTimerRef.current !== null) {
-      window.clearTimeout(clearSwipeFlagTimerRef.current)
-      clearSwipeFlagTimerRef.current = null
-    }
+    suppressClickRef.current = false
   }
 
   return (
@@ -187,12 +148,12 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
       <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-20 mx-auto w-full max-w-lg px-3 sm:px-6 md:sticky md:bottom-4">
         <div
           aria-label="全局试听播放器"
-          className="pointer-events-auto flex items-center gap-1 rounded-(--player-r) bg-popover p-(--player-p) text-popover-foreground shadow-lg/12 ring-1 ring-border/60 [--player-p:8px] [--player-r:24px] dark:shadow-xl/40"
+          className="pointer-events-auto flex touch-pinch-zoom select-none items-center gap-1 overflow-hidden overscroll-y-contain rounded-(--player-r) bg-popover p-(--player-p) text-popover-foreground shadow-lg/12 ring-1 ring-border/60 [--player-p:8px] [--player-r:24px] dark:shadow-xl/40"
           role="region"
         >
           <div
             aria-description="左右滑动切换曲目"
-            className="relative min-w-0 flex-1 touch-pan-y select-none overflow-hidden rounded-[calc(var(--player-r)-var(--player-p))]"
+            className="relative min-w-0 flex-1 overflow-hidden rounded-[calc(var(--player-r)-var(--player-p))]"
             onClickCapture={handleClickCapture}
             onDragStart={(event) => event.preventDefault()}
             onPointerCancel={(event) => finishSwipe(event, true)}

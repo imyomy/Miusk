@@ -433,6 +433,7 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   INVALID_METADATA: '元数据字段或操作无效',
   TRACK_NOT_FOUND: '未找到目标曲目',
   PLAY_EVENT_CONFLICT: '播放事件编号已用于其他播放记录',
+  AUDIO_SOURCE_CHANGED: '音频文件已变动，请重试',
   AUDIO_QUALITY_UNAVAILABLE: '无法提供请求的音频格式或音质',
   AUDIO_TRANSCODE_FAILED: '音频转码失败或编码器繁忙',
   TRACK_FILE_MISSING: '音频文件不存在或已离线',
