@@ -9,6 +9,7 @@ let player
 let plays = 0
 HTMLMediaElement.prototype.play = async () => { plays++ }
 HTMLMediaElement.prototype.load = () => {}
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 function Probe() {
   player = usePlayer()
@@ -26,7 +27,7 @@ const lines = buildLyricsTimeline(parseLyrics([
 const root = createRoot(document.body)
 function render(mounted) {
   flushSync(() => root.render(
-    <PlayerProvider userId="test">
+    <PlayerProvider serverUrl="https://music.example" userId="test">
       <Probe />
       <Lyrics lines={lines} audio={audio} />
       {mounted && <audio ref={audio} />}
@@ -41,98 +42,112 @@ function check(condition, message) {
   }
 }
 
-render(false)
-const a = { id: 'a', durationMs: 20000, title: 'A', displayArtist: '', streamUrl: '' }
-const b = { ...a, id: 'b' }
-const media = document.querySelector('audio')
-flushSync(() => player.playTrack(b, [a, b], 1, 6))
-Object.defineProperty(media, 'readyState', { configurable: true, value: 1 })
-flushSync(() => media.dispatchEvent(new Event('loadedmetadata')))
-check(media.currentTime === 6 && player.currentTime === 6, 'lyric seek lost on load')
-flushSync(() => player.playTrack(b, [a, b], 1, 9))
-check(media.currentTime === 9, 'same-track lyric seek failed')
-flushSync(() => player.playTrack(b, [a, b], 1, 0))
-check(media.currentTime === 0, 'normal selection did not restart')
-Object.defineProperty(media, 'paused', { configurable: true, value: false })
-function advance(seconds) {
-  media.currentTime = seconds
-  flushSync(() => media.dispatchEvent(new Event('timeupdate')))
-}
-advance(1)
-const started = Date.now()
-advance(11)
-advance(12)
-check(window.playEvents.length === 1, 'duplicate listening event')
-const event = window.playEvents[0]
-check(event.expectedUserId === 'test' && event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
-  event.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone &&
-  event.listenedMs === undefined, 'invalid listening event')
-delete media.paused
-delete media.readyState
-flushSync(() => player.playQueue([a, a, b]))
-flushSync(() => player.seek(15))
-const before = plays
-flushSync(() => media.dispatchEvent(new Event('ended')))
-check(player.currentIndex === 1 && plays === before + 1 && player.currentTime === 0,
-  'duplicate did not restart')
-flushSync(() => player.seek(8))
-flushSync(() => player.removeFromQueue(0))
-check(player.currentIndex === 0 && player.currentTime === 8 && plays === before + 1,
-  'reindex restarted the track')
-flushSync(() => player.next())
-check(player.currentTrack.id === 'b' && plays === before + 2, 'failed to advance')
+async function main() {
+  render(false)
+  const a = { id: 'a', durationMs: 20000, title: 'A', displayArtist: '', streamUrl: '' }
+  const b = { ...a, id: 'b' }
+  const media = document.querySelector('audio')
+  flushSync(() => player.playTrack(b, [a, b], 1, 6))
+  await settle()
+  Object.defineProperty(media, 'readyState', { configurable: true, value: 1 })
+  flushSync(() => media.dispatchEvent(new Event('loadedmetadata')))
+  check(media.currentTime === 6 && player.currentTime === 6, 'lyric seek lost on load')
+  flushSync(() => player.playTrack(b, [a, b], 1, 9))
+  check(media.currentTime === 9, 'same-track lyric seek failed')
+  flushSync(() => player.playTrack(b, [a, b], 1, 0))
+  check(media.currentTime === 0, 'normal selection did not restart')
+  Object.defineProperty(media, 'paused', { configurable: true, value: false })
+  function advance(seconds) {
+    media.currentTime = seconds
+    flushSync(() => media.dispatchEvent(new Event('timeupdate')))
+  }
+  advance(1)
+  const started = Date.now()
+  advance(11)
+  advance(12)
+  check(window.playEvents.length === 1, 'duplicate listening event')
+  const event = window.playEvents[0]
+  check(event.expectedUserId === 'test' && event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
+    event.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone &&
+    event.listenedMs === undefined, 'invalid listening event')
+  delete media.paused
+  delete media.readyState
+  flushSync(() => player.playQueue([a, a, b]))
+  await settle()
+  flushSync(() => player.seek(15))
+  const before = plays
+  flushSync(() => media.dispatchEvent(new Event('ended')))
+  await settle()
+  check(player.currentIndex === 1 && plays === before + 1 && player.currentTime === 0,
+    'duplicate did not restart')
+  flushSync(() => player.seek(8))
+  flushSync(() => player.removeFromQueue(0))
+  check(player.currentIndex === 0 && player.currentTime === 8 && plays === before + 1,
+    'reindex restarted the track')
+  flushSync(() => player.next())
+  await settle()
+  check(player.currentTrack.id === 'b' && plays === before + 2, 'failed to advance')
 
-render(true)
-let mirror
-function Mirror() {
-  mirror = usePlayer()
-  useEffect(() => {
-    if (mirror.currentTrack?.id !== 'a') return
-    check(player.currentIndex === 0 && mirror.currentIndex === 0 && plays === before + 3,
-      'remote click failed or played twice')
-    document.body.dataset.result = 'passed'
-  }, [mirror.currentTrack])
-  return <button id="remote-next" onClick={mirror.next}>Next</button>
+  render(true)
+  let mirror
+  function Mirror() {
+    mirror = usePlayer()
+    useEffect(() => {
+      if (mirror.currentTrack?.id !== 'a') return
+      check(player.currentIndex === 0 && mirror.currentIndex === 0 && plays === before + 3,
+        'remote click failed or played twice')
+      document.body.dataset.result = 'passed'
+    }, [mirror.currentTrack])
+    return <button id="remote-next" onClick={mirror.next}>Next</button>
+  }
+  const other = createRoot(document.body.appendChild(document.createElement('section')))
+  flushSync(() => other.render(<PlayerProvider serverUrl="https://music.example" userId="test"><Mirror /></PlayerProvider>))
+  audio.current.currentTime = 12
+  setTimeout(() => {
+    try {
+      check(document.querySelector('[aria-current]')?.textContent === 'second',
+        'late audio did not bind')
+      const viewport = document.querySelector('.miusk-lc')
+      const activeRow = viewport.querySelector('[aria-current]')
+      check(Math.abs(activeRow.offsetTop - viewport.scrollTop - viewport.clientHeight * 0.3) <= 1,
+        'late audio did not align the current row')
+      const seekLyrics = seconds => flushSync(() => {
+        audio.current.currentTime = seconds
+        audio.current.dispatchEvent(new Event('seeked'))
+      })
+      seekLyrics(7)
+      const gap = document.querySelector('.miusk-lc-break[data-active]')
+      check(gap && !document.querySelector('[aria-current]'), 'missing instrumental break')
+      const dots = gap.getAnimations({ subtree: true })
+      check(dots.length === 3 && dots[1].currentTime === 3000 && dots[1].playState === 'paused',
+        'instrumental progress did not follow paused seek')
+      seekLyrics(5)
+      check(dots[1].currentTime === 1000, 'instrumental rewind drifted')
+      seekLyrics(10)
+      check(!gap.hasAttribute('data-active') && !gap.getAnimations({ subtree: true }).length,
+        'instrumental animations survived the next line')
+      seekLyrics(15)
+      const current = document.querySelector('.miusk-lc-row[aria-current]')
+      const word = current.querySelector('.miusk-lc-word')
+      check(getComputedStyle(word).direction === 'rtl' &&
+        getComputedStyle(word).backgroundPositionX === '100%' &&
+        getComputedStyle(current.querySelector('.miusk-lc-translation')).direction === 'ltr',
+        'wrong lyric or translation direction')
+      current.click()
+      check(audio.current.currentTime === 14, 'wrong seek target after instrumental break')
+      check(mirror.currentTrack?.id === 'b' && mirror.queue.length === 2, 'late tab missed queue')
+      const waitForMirror = setInterval(() => {
+        if (document.body.dataset.result) clearInterval(waitForMirror)
+      }, 10)
+      document.querySelector('#remote-next').click()
+    } catch (error) {
+      document.body.dataset.result = error instanceof Error ? error.message : String(error)
+      throw error
+    }
+  }, 500)
 }
-const other = createRoot(document.body.appendChild(document.createElement('section')))
-flushSync(() => other.render(<PlayerProvider userId="test"><Mirror /></PlayerProvider>))
-audio.current.currentTime = 12
-setTimeout(() => {
-  check(document.querySelector('[aria-current]')?.textContent === 'second',
-    'late audio did not bind')
-  const viewport = document.querySelector('.miusk-lc')
-  const activeRow = viewport.querySelector('[aria-current]')
-  check(Math.abs(activeRow.offsetTop - viewport.scrollTop - viewport.clientHeight * 0.3) <= 1,
-    'late audio did not align the current row')
-  const seekLyrics = seconds => flushSync(() => {
-    audio.current.currentTime = seconds
-    audio.current.dispatchEvent(new Event('seeked'))
-  })
-  seekLyrics(7)
-  const gap = document.querySelector('.miusk-lc-break[data-active]')
-  check(gap && !document.querySelector('[aria-current]'), 'missing instrumental break')
-  const dots = gap.getAnimations({ subtree: true })
-  check(dots.length === 3 && dots[1].currentTime === 3000 && dots[1].playState === 'paused',
-    'instrumental progress did not follow paused seek')
-  seekLyrics(5)
-  check(dots[1].currentTime === 1000, 'instrumental rewind drifted')
-  seekLyrics(10)
-  check(!gap.hasAttribute('data-active') && !gap.getAnimations({ subtree: true }).length,
-    'instrumental animations survived the next line')
-  seekLyrics(15)
-  const current = document.querySelector('.miusk-lc-row[aria-current]')
-  const word = current.querySelector('.miusk-lc-word')
-  check(getComputedStyle(word).direction === 'rtl' &&
-    getComputedStyle(word).backgroundPositionX === '100%' &&
-    getComputedStyle(current.querySelector('.miusk-lc-translation')).direction === 'ltr',
-    'wrong lyric or translation direction')
-  current.click()
-  check(audio.current.currentTime === 14, 'wrong seek target after instrumental break')
-  check(mirror.currentTrack?.id === 'b' && mirror.queue.length === 2, 'late tab missed queue')
-  // Give BroadcastChannel a chance to deliver the reply before headless
-  // Chromium advances straight to the end of its virtual time budget.
-  const waitForMirror = setInterval(() => {
-    if (document.body.dataset.result) clearInterval(waitForMirror)
-  }, 10)
-  document.querySelector('#remote-next').click()
-}, 500)
+
+main().catch(error => {
+  document.body.dataset.result = error instanceof Error ? error.message : String(error)
+  throw error
+})

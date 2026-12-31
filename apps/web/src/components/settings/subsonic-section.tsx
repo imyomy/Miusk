@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import type {
   ApiKeyInfoResponse,
   SubsonicCredentialStatusResponse,
@@ -59,14 +57,9 @@ import {
   TableRowControls,
 } from '@/components/ui/table'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError, formatDateTime } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import {
-  clearSubsonicPasswordFn,
-  createApiKeyFn,
-  revokeApiKeyFn,
-  setSubsonicPasswordFn,
-} from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 interface SecretRevealDialogContentProps {
   title: string
@@ -134,10 +127,6 @@ export function SubsonicSection({
   loadedAt,
 }: SubsonicSectionProps) {
   const router = useRouter()
-  const doSetSubsonicPassword = useServerFn(setSubsonicPasswordFn)
-  const doClearSubsonicPassword = useServerFn(clearSubsonicPasswordFn)
-  const doCreateApiKey = useServerFn(createApiKeyFn)
-  const doRevokeApiKey = useServerFn(revokeApiKeyFn)
 
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [customSubsonicPassword, setCustomSubsonicPassword] = useState('')
@@ -196,14 +185,9 @@ export function SubsonicSection({
     setRevealedSubsonicPassword(null)
     setSubsonicPending(true)
     try {
-      const result = await doSetSubsonicPassword({
-        data: { password: trimmed || undefined },
-      })
-      if (!result.ok) {
-        setPasswordError(formatAuthError(result.error))
-        return
-      }
-      setRevealedSubsonicPassword(result.data.subsonicPassword)
+      const client = await getApiClient()
+      const data = await client.auth.setSubsonicPassword({ password: trimmed || null })
+      setRevealedSubsonicPassword(data.subsonicPassword)
       setCustomSubsonicPassword('')
       toastManager.add({
         title: '应用密码已更新',
@@ -211,9 +195,7 @@ export function SubsonicSection({
       })
       await router.invalidate()
     } catch (error) {
-      setPasswordError(
-        formatClientError(error, '设置应用密码失败，请稍后重试'),
-      )
+      setPasswordError(formatApiError(error, 'auth'))
     } finally {
       setSubsonicPending(false)
     }
@@ -222,15 +204,8 @@ export function SubsonicSection({
   const handleClearSubsonicPassword = async () => {
     setSubsonicPending(true)
     try {
-      const result = await doClearSubsonicPassword()
-      if (!result.ok) {
-        toastManager.add({
-          title: '清除失败',
-          description: formatAuthError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.auth.clearSubsonicPassword()
       setConfirmClearOpen(false)
       toastManager.add({
         title: '已清除应用密码',
@@ -240,7 +215,7 @@ export function SubsonicSection({
     } catch (error) {
       toastManager.add({
         title: '清除失败',
-        description: formatClientError(error, '清除应用密码失败，请稍后重试'),
+        description: formatApiError(error, 'auth'),
         type: 'error',
       })
     } finally {
@@ -252,14 +227,16 @@ export function SubsonicSection({
     event.preventDefault()
     setCreateKeyError(null)
     setRevealedApiKey(null)
+    const trimmedName = apiKeyName.trim()
+    if (!trimmedName) {
+      setCreateKeyError('请输入密钥名称')
+      return
+    }
     setCreateKeyPending(true)
     try {
-      const result = await doCreateApiKey({ data: { name: apiKeyName } })
-      if (!result.ok) {
-        setCreateKeyError(formatAuthError(result.error))
-        return
-      }
-      setRevealedApiKey(result.data.rawKey)
+      const client = await getApiClient()
+      const data = await client.auth.createApiKey({ name: trimmedName, expiresInDays: null })
+      setRevealedApiKey(data.rawKey)
       setApiKeyName('')
       toastManager.add({
         title: 'API Key 已创建',
@@ -267,9 +244,7 @@ export function SubsonicSection({
       })
       await router.invalidate()
     } catch (error) {
-      setCreateKeyError(
-        formatClientError(error, '创建 API Key 失败，请稍后重试'),
-      )
+      setCreateKeyError(formatApiError(error, 'auth'))
     } finally {
       setCreateKeyPending(false)
     }
@@ -279,15 +254,8 @@ export function SubsonicSection({
     if (!revokeKeyTarget) return
     setRevokeKeyPending(true)
     try {
-      const result = await doRevokeApiKey({ data: { id: revokeKeyTarget.id } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '吊销失败',
-          description: formatAuthError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.auth.revokeApiKey(revokeKeyTarget.id)
       setRevokeDialogOpen(false)
       toastManager.add({
         title: 'API Key 已吊销',
@@ -297,7 +265,7 @@ export function SubsonicSection({
     } catch (error) {
       toastManager.add({
         title: '吊销失败',
-        description: formatClientError(error, '吊销 API Key 失败，请稍后重试'),
+        description: formatApiError(error, 'auth'),
         type: 'error',
       })
     } finally {

@@ -167,7 +167,7 @@ smokeTest(
     }
     expect(scanFinished).toBe(true)
 
-    const tracks = await client.queryTracks({ limit: 10, offset: 0 })
+    const tracks = await client.catalog.queryTracks({ limit: 10, offset: 0 })
     const track = tracks.items[0]
     expect(track?.id).toBeTruthy()
     expect(track?.artworkId).toBeTruthy()
@@ -186,7 +186,7 @@ smokeTest(
     expect(limitedRecent.limit).toBe(1)
     expect(limitedRecent.items.length).toBeLessThanOrEqual(1)
 
-    const trackPage = await client.queryTracks({
+    const trackPage = await client.catalog.queryTracks({
       libraryId,
       includeMissing: false,
       sort: 'title',
@@ -198,20 +198,20 @@ smokeTest(
     expect(trackPage.limit).toBe(10)
     expect(trackPage.offset).toBe(0)
 
-    const trackDetail = await client.getTrackDetail(track.id)
+    const trackDetail = await client.catalog.getTrackDetail(track.id)
     expect(trackDetail.track.id).toBe(track.id)
     expect(Array.isArray(trackDetail.credits)).toBe(true)
-    const lyrics = await client.getTrackLyrics(track.id)
+    const lyrics = await client.catalog.getTrackLyrics(track.id)
     expect(Array.isArray(lyrics.lyrics)).toBe(true)
 
-    const albums = await client.queryAlbums({ limit: 10, offset: 0 })
+    const albums = await client.catalog.queryAlbums({ limit: 10, offset: 0 })
     expect(albums.items.length).toBeGreaterThanOrEqual(1)
     const album = albums.items[0]
-    const albumDetail = await client.getAlbumDetail(album.id)
+    const albumDetail = await client.catalog.getAlbumDetail(album.id)
     expect(albumDetail.album.id).toBe(album.id)
     expect(albumDetail.tracks.some((item) => item.id === track.id)).toBe(true)
 
-    const artists = await client.queryArtists({
+    const artists = await client.catalog.queryArtists({
       sort: 'name',
       order: 'asc',
       limit: 10,
@@ -219,19 +219,19 @@ smokeTest(
     })
     expect(artists.items.length).toBeGreaterThanOrEqual(1)
     const artist = artists.items[0]
-    const artistDetail = await client.getArtistDetail(artist.id)
+    const artistDetail = await client.catalog.getArtistDetail(artist.id)
     expect(artistDetail.artist.id).toBe(artist.id)
 
-    const genres = await client.listGenres()
+    const genres = await client.catalog.listGenres()
     expect(genres.some((genre) => genre.name === 'Pop')).toBe(true)
 
-    const search = await client.searchCatalog({ q: 'Smoke', type: 'TRACK', limit: 10 })
+    const search = await client.catalog.searchCatalog({ q: 'Smoke', type: 'TRACK', limit: 10 })
     expect(search.query).toBe('Smoke')
     expect(search.tracks.some((item) => item.id === track.id)).toBe(true)
 
     let missingAlbumError: unknown
     try {
-      await client.getAlbumDetail('missing-album')
+      await client.catalog.getAlbumDetail('missing-album')
     } catch (error) {
       missingAlbumError = error
     }
@@ -443,7 +443,7 @@ smokeTest(
         revision: scrapeRevision,
       }),
     ).rejects.toMatchObject({ status: 409, code: 'SCRAPE_EXPIRED' })
-    const missingCover = await client.requestMatchCover(
+    const missingCover = await client.media.requestMatchCover(
       track.id,
       crypto.randomUUID(),
       scrapeRevision,
@@ -452,26 +452,26 @@ smokeTest(
     await missingCover.body?.cancel()
 
     // Direct authenticated audio GET/HEAD with Range and raw status preservation.
-    const partialAudio = await client.requestTrackAudio(track.id, { range: 'bytes=0-15' })
+    const partialAudio = await client.media.requestTrackAudio(track.id, { range: 'bytes=0-15' })
     expect(partialAudio.status).toBe(206)
     expect(partialAudio.headers.get('content-range')).toMatch(/^bytes 0-15\/\d+$/)
     expect(partialAudio.headers.get('x-miusk-delivery')).toBe('original')
     const partialBytes = new Uint8Array(await partialAudio.arrayBuffer())
     expect(new TextDecoder().decode(partialBytes.slice(0, 4))).toBe('RIFF')
-    const headAudio = await client.requestTrackAudio(track.id, { method: 'HEAD' })
+    const headAudio = await client.media.requestTrackAudio(track.id, { method: 'HEAD' })
     expect(headAudio.status).toBe(200)
     expect(headAudio.headers.get('accept-ranges')).toBe('bytes')
-    const badRange = await client.requestTrackAudio(track.id, { range: 'bytes=999999-' })
+    const badRange = await client.media.requestTrackAudio(track.id, { range: 'bytes=999999-' })
     expect(badRange.status).toBe(416)
 
     // Direct artwork GET/HEAD with size and ETag revalidation (304 preserved).
-    const artwork = await client.requestArtwork(track.artworkId, { size: 128 })
+    const artwork = await client.media.requestArtwork(track.artworkId, { size: 128 })
     expect(artwork.status).toBe(200)
     expect(artwork.headers.get('content-type')).toBe('image/png')
     const artworkEtag = artwork.headers.get('etag')
     expect(typeof artworkEtag).toBe('string')
     await artwork.arrayBuffer()
-    const notModified = await client.requestArtwork(track.artworkId, {
+    const notModified = await client.media.requestArtwork(track.artworkId, {
       method: 'HEAD',
       size: 128,
       ifNoneMatch: artworkEtag!,
@@ -481,7 +481,7 @@ smokeTest(
 
     // Scan SSE is authenticated and returns raw event-stream bytes.
     const sseController = new AbortController()
-    const sse = await client.openScanEvents({
+    const sse = await client.media.openScanEvents({
       libraryId,
       signal: sseController.signal,
     })
@@ -508,7 +508,7 @@ smokeTest(
     expect(ticketResponse.status).toBe(201)
     expect(ticketResponse.headers.get('cache-control')).toBe('private, no-store')
     await ticketResponse.body?.cancel()
-    const playback = await client.createPlaybackTicket(track.id)
+    const playback = await client.media.createPlaybackTicket(track.id)
     expect(playback.trackId).toBe(track.id)
     expect(playback.url.startsWith(`${baseUrl}/api/v1/playback/`)).toBe(true)
     expect(playback.url).not.toContain(accessToken)

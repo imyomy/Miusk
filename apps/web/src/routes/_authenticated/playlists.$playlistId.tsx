@@ -1,8 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
 import { PlaylistDetailPage } from '@/features/music/playlist-detail-page'
-import { unwrapResult } from '@/lib/loader-result'
-import { getPlaylistDetailFn } from '@/server/collection.functions'
+import { loadApi } from '@/api/loader'
 
 export const Route = createFileRoute('/_authenticated/playlists/$playlistId')({
   beforeLoad: ({ context }) => {
@@ -10,10 +9,10 @@ export const Route = createFileRoute('/_authenticated/playlists/$playlistId')({
       throw redirect({ to: '/forbidden' })
     }
   },
-  loader: async ({ params }) => {
-    const res = await getPlaylistDetailFn({ data: { id: params.playlistId } })
-    return unwrapResult(res, `/playlists/${params.playlistId}`)
-  },
+  loader: async ({ params }) =>
+    loadApi(`/playlists/${params.playlistId}`, (client) =>
+      client.collection.getPlaylistDetail(params.playlistId),
+    ),
   head: ({ loaderData }) =>
     loaderData?.playlist?.name
       ? { meta: [{ title: `${loaderData.playlist.name} · Miusk` }] }

@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react'
 import type { ReactNode } from 'react'
-import { FAVICON_INIT_HELPER, applyFavicon } from '@/lib/favicon'
+import { applyFavicon } from '@/lib/favicon'
 import {
   DEFAULT_MONET_CONFIG,
   applyMonetCssVars,
@@ -16,28 +16,25 @@ import {
   sanitizeMonetConfig,
 } from '@/lib/monet'
 import type { MonetConfig } from '@/lib/monet'
+import {
+  DEFAULT_DARK_BG,
+  DEFAULT_LIGHT_BG,
+  MONET_CONFIG_STORAGE_KEY,
+  MONET_VARS_CACHE_KEY,
+  THEME_STORAGE_KEY,
+} from '@/lib/theme-init'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
 
-export const THEME_STORAGE_KEY = 'miusk_theme'
-export const MONET_CONFIG_STORAGE_KEY = 'miusk_monet_config'
-export const MONET_VARS_CACHE_KEY = 'miusk_monet_vars_cache'
+export {
+  MONET_CONFIG_STORAGE_KEY,
+  MONET_VARS_CACHE_KEY,
+  THEME_STORAGE_KEY,
+} from '@/lib/theme-init'
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect
-
-const DEFAULT_LIGHT_BG = '#f5f5f5'
-const DEFAULT_DARK_BG = '#161616'
-
-// 与动态 favicon 一样，主题脚本独立维护此标签，避免删除 HeadContent 管理的节点。
-const THEME_COLOR_INIT_HELPER = [
-  'function setThemeColor(c){',
-  'var t=document.head.querySelector(\'meta[name="theme-color"]\');',
-  "if(!t){t=document.createElement('meta');t.name='theme-color';document.head.appendChild(t);}",
-  't.content=c;',
-  '}',
-].join('')
 
 function applyThemeColor(color: string): void {
   if (typeof document === 'undefined') return
@@ -49,27 +46,6 @@ function applyThemeColor(color: string): void {
   }
   if (meta.content !== color) meta.content = color
 }
-
-export const THEME_INIT_SCRIPT = [
-  '(function(){try{',
-  `var v=localStorage.getItem('${THEME_STORAGE_KEY}');`,
-  "var m=v==='light'||v==='dark'||v==='system'?v:'system';",
-  "var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);",
-  "document.documentElement.classList.toggle('dark',d);",
-  FAVICON_INIT_HELPER,
-  THEME_COLOR_INIT_HELPER,
-  `var fallbackBg=d?'${DEFAULT_DARK_BG}':'${DEFAULT_LIGHT_BG}';`,
-  `var raw=localStorage.getItem('${MONET_VARS_CACHE_KEY}');`,
-  "if(!raw||raw==='disabled'){setFavicon();setThemeColor(fallbackBg);return;}",
-  'var parsed=JSON.parse(raw);',
-  'var palette=d?parsed.dark:parsed.light;',
-  'var lightPalette=parsed.light;',
-  'if(!palette||!lightPalette){setFavicon();setThemeColor(fallbackBg);return;}',
-  'for(var key in palette){if(Object.prototype.hasOwnProperty.call(palette,key)){document.documentElement.style.setProperty(key,palette[key]);}}',
-  "setFavicon(lightPalette['--primary'],lightPalette['--primary-foreground']);",
-  "setThemeColor(palette['--background']||fallbackBg);",
-  '}catch(e){}})();',
-].join('')
 
 interface ThemeContextValue {
   theme: ThemeMode

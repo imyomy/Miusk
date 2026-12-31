@@ -17,14 +17,20 @@ test.skipIf(!chrome)('player transitions and delayed lyrics binding in Chromium'
       plugins: [{
         name: 'offline-player',
         setup(build) {
-          build.onResolve({ filter: /^(@tanstack\/react-start|@\/components\/ui\/toast|@\/server\/collection.functions)$/ },
+          build.onResolve({ filter: /^(@\/components\/ui\/toast|@\/api\/client|@\/api\/use-connection)$/ },
             ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
-              export const useServerFn = fn => fn
               window.playEvents = []
-              export const scrobbleTrackFn = async ({ data }) => window.playEvents.push(data)
               export const toastManager = { add() {} }
+              const ticketClient = {
+                collection: { submitPlayBatch: async (payload) => { for (const event of payload.events) window.playEvents.push({ expectedUserId: payload.expectedUserId, ...event }); return { accepted: payload.events.length, skipped: 0 } } },
+                media: { createPlaybackTicket: async (trackId) => ({ trackId, url: 'data:audio/wav;base64,UklGRg==', expiresAt: Date.now() + 120000 }), requestArtwork: async () => new Response(null, { status: 404 }), requestAvatar: async () => new Response(null, { status: 404 }), requestMatchCover: async () => new Response(null, { status: 404 }) },
+              }
+              export const getApiClient = async () => ticketClient
+              export const formatApiError = (error) => error instanceof Error && error.message ? error.message : '操作失败'
+              export const useApiClient = () => ticketClient
+              export const useConnectionSnapshot = () => ({ status: 'ready', connection: { client: ticketClient, serverUrl: 'https://music.example' }, targetUrl: 'https://music.example', error: null })
             `,
             loader: 'js',
           }))

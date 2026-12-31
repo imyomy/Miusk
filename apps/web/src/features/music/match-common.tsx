@@ -1,21 +1,14 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, type MetadataValues, type MatchPreview } from '@miusk/shared'
+import type { MetadataValues, MatchPreview } from '@miusk/shared'
 import ErrorIcon from '~icons/material-symbols/error-outline-rounded'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyTitle } from '@/components/ui/empty'
 import { SegmentedList, SegmentedListItem } from '@/components/ui/segmented-list'
-import type { ApiResult } from '@/server/authed-ktor'
-import { listProvidersFn } from '@/server/scrape.functions'
+import { callApi } from '@/api/client'
+import { useImage } from '@/api/use-image'
 import { ArtworkImage } from './artwork'
 import { display, label, type MatchField } from './match-selection'
-
-export function unwrap<T>(response: ApiResult<T>) {
-  if (!response.ok) throw Error(formatLibraryError(response.error))
-  return response.data
-}
 
 export const once = {
   gcTime: 0,
@@ -25,12 +18,11 @@ export const once = {
 } as const
 
 export function useMatchSources() {
-  const list = useServerFn(listProvidersFn)
   return useQuery({
     ...once,
     queryKey: ['online-match', 'providers'],
     queryFn: async () => {
-      const { sources, settings } = unwrap(await list({ data: { manage: false } }))
+      const { sources, settings } = await callApi((client) => client.scrape.listProviders(false))
       return sources.sort(
         (a, b) => Number(b.id === settings.defaultId) - Number(a.id === settings.defaultId),
       )
@@ -85,20 +77,23 @@ export function MatchCover({
   handle?: string
   small?: boolean
 }) {
-  const [failed, setFailed] = useState<string>()
+  const image = useImage(handle ? { kind: 'match', id, handle, revision } : null)
   const className = small
     ? 'size-11 shrink-0 rounded-xl object-cover'
     : 'size-20 rounded-xl object-cover'
-  if (!handle || failed === handle)
-    return <ArtworkImage className={className} alt={failed ? '封面加载失败' : ''} />
+
+  if (!image.url) {
+    return <ArtworkImage className={className} alt={image.failed ? '封面加载失败' : ''} />
+  }
   return (
-    <img draggable={false}
+    <img
+      draggable={false}
       alt={small ? '' : '在线封面'}
       loading="lazy"
       decoding="async"
       className={className}
-      src={`/api/match-cover/${id}/${handle}?revision=${revision}`}
-      onError={() => setFailed(handle)}
+      src={image.url}
+      onError={image.onError}
     />
   )
 }

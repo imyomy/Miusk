@@ -1,15 +1,12 @@
 import { useState } from 'react'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
+import { formatLibraryError, type WritebackField } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
-import { writeTagsFn } from '@/server/catalog.functions'
 import type { EditorProps } from './media-dialog'
 import { tagLabel } from './track-tags'
 
 export function WritebackEditor({ id, media, pending, submit }: EditorProps) {
-  const write = useServerFn(writeTagsFn)
   const [cover, setCover] = useState(false)
   const [lyrics, setLyrics] = useState(false)
   const tags = media.pendingTags.filter(key => key !== 'artworkId' && key !== 'lyrics')
@@ -44,8 +41,8 @@ export function WritebackEditor({ id, media, pending, submit }: EditorProps) {
         仅修改这首歌的音频文件。原文件会备份到同一目录，写回失败时自动尝试恢复。外部图片和 LRC 文件保持不变。
       </p>
       <DialogFooter>
-        <Button disabled={pending || !fields.length || Boolean(blockedReason)} onClick={() => submit(() =>
-          write({ data: { id, revision: media.revision, fields } }),
+        <Button disabled={pending || !fields.length || Boolean(blockedReason)} onClick={() => submit((client) =>
+          client.metadata.writeTags(id, { revision: media.revision, fields: fields as WritebackField[] }),
         )}>
           {pending ? '写回中…' : '备份并写回'}
         </Button>

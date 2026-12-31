@@ -5,8 +5,8 @@ import { LyricsEditor } from './lyrics-editor'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, type TrackMedia, type TrackResponse } from '@miusk/shared'
+import type { TrackMedia, TrackResponse, WritebackResult } from '@miusk/shared'
+import type { MiuskClient } from '@miusk/api-client'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import {
@@ -15,7 +15,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { toastManager } from '@/components/ui/toast'
 import { useEditorGuard } from '@/hooks/use-editor-guard'
-import { loadMediaFn, saveCoverFn, type writeTagsFn } from '@/server/catalog.functions'
+import { callApi, formatApiError, getApiClient, normalizeApiError } from '@/api/client'
 import { ArtworkImage } from './artwork'
 
 export type MediaSelection = { track: TrackResponse; mode: 'cover' | 'lyrics' | 'writeback' }
@@ -24,14 +24,13 @@ export type EditorProps = {
   id: string
   media: TrackMedia
   pending: boolean
-  submit: (save: () => ReturnType<typeof saveCoverFn | typeof writeTagsFn>) => void
+  submit: (save: (client: MiuskClient) => Promise<TrackMedia | WritebackResult>) => void
   onDirtyChange?: (dirty: boolean) => void
 }
 
 export function MediaDialog({ track, close, mode }: MediaSelection & { close: () => void }) {
   const Editor = { cover: CoverEditor, lyrics: LyricsEditor, writeback: WritebackEditor }[mode]
   const title = { cover: '管理封面', lyrics: '编辑歌词', writeback: '写回文件' }[mode]
-  const load = useServerFn(loadMediaFn)
   const router = useRouter()
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
@@ -41,11 +40,7 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
   const [blocked, setBlocked] = useState(false)
   const query = useQuery({
     queryKey: ['track-media', track.id],
-    queryFn: async () => {
-      const result = await load({ data: { id: track.id } })
-      if (!result.ok) throw new Error(formatLibraryError(result.error))
-      return result.data
-    },
+    queryFn: () => callApi((api) => api.metadata.loadMedia(track.id)),
     retry: false, gcTime: 0, staleTime: Infinity,
   })
   const submit: EditorProps['submit'] = async (save) => {
@@ -53,23 +48,26 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
     setError('')
     setPending(true)
     try {
-      const result = await save()
-      if (!result.ok) {
-        if (mode === 'writeback' && ['TAG_RECOVERY_REQUIRED', 'TAG_READ_ONLY', 'TAG_FILE_CHANGED', 'METADATA_VERSION_CONFLICT'].includes(result.error.code)) {
-          setBlocked(true)
-          void client.invalidateQueries({ queryKey: ['track-detail'] })
-        }
-        return setError(formatLibraryError(result.error))
-      }
+      const api = await getApiClient()
+      const data = await save(api)
       guard.finish()
-      toastManager.add('backup' in result.data
-        ? { type: 'success', title: '标签已写回', description: '同目录备份 ' + result.data.backup }
+      toastManager.add('backup' in data
+        ? { type: 'success', title: '标签已写回', description: '同目录备份 ' + data.backup }
         : { type: 'success', title: mode === 'cover' ? '封面已保存到曲库' : '歌词已保存到曲库' })
       void client.invalidateQueries()
       void router.invalidate()
-    } catch {
-      setError(mode === 'writeback' ? '未能确认写回结果，请重新打开核对文件状态' : '保存失败，请重试')
-      if (mode === 'writeback') setBlocked(true)
+    } catch (cause) {
+      const { status, error: apiError } = normalizeApiError(cause)
+      if (mode === 'writeback' && ['TAG_RECOVERY_REQUIRED', 'TAG_READ_ONLY', 'TAG_FILE_CHANGED', 'METADATA_VERSION_CONFLICT'].includes(apiError.code)) {
+        setBlocked(true)
+        void client.invalidateQueries({ queryKey: ['track-detail'] })
+        setError(formatApiError(cause))
+      } else if (mode === 'writeback' && status >= 500) {
+        setBlocked(true)
+        setError('未能确认写回结果，请重新打开核对文件状态')
+      } else {
+        setError(formatApiError(cause))
+      }
     } finally {
       setPending(false)
     }
@@ -111,7 +109,6 @@ export function MediaDialog({ track, close, mode }: MediaSelection & { close: ()
 }
 
 function CoverEditor({ id, media, pending, submit }: EditorProps) {
-  const save = useServerFn(saveCoverFn)
   const picker = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>()
   const [album, setAlbum] = useState(false)
@@ -165,10 +162,10 @@ function CoverEditor({ id, media, pending, submit }: EditorProps) {
       <p className="text-xs text-muted-foreground">仅更新曲库并锁定封面，可在编辑标签中恢复文件封面。</p>
       <DialogFooter>
         <Button disabled={pending || reading || (!useCurrent && preview === undefined) || (!album && !media.artworkId && !preview)}
-          onClick={() => submit(() => save({ data: {
-            id, revision: media.revision, albumRevisions: album ? media.albumRevisions : undefined,
-            useCurrent, remove: preview === null, image: preview?.split(',')[1],
-          } }))}>
+          onClick={() => submit((client) => client.metadata.saveCover(id, {
+          revision: media.revision, albumRevisions: album ? media.albumRevisions : undefined,
+          useCurrent, remove: preview === null, image: preview?.split(',')[1],
+        }))}>
           {pending ? '保存中…' : useCurrent ? '应用当前封面到整张专辑' : preview === null ? (album ? '移除整张专辑封面' : '确认移除') : '保存'}
         </Button>
       </DialogFooter>

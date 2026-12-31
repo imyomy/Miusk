@@ -30,34 +30,53 @@ test.skipIf(!chrome)('entity profiles, album covers, lyric restore, offset previ
       plugins: [{
         name: 'offline-media',
         setup(build) {
-          build.onResolve({ filter: /^(~icons\/|@tanstack\/react-(start|router)$|@\/components\/ui\/toast$|@\/server\/catalog.functions$)/ },
+          build.onResolve({ filter: /^(~icons\/|@tanstack\/react-router$|@\/components\/ui\/toast$|@\/api\/client$|@\/api\/use-connection$|@\/api\/media$)/ },
             ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
+              import { formatLibraryError } from '@miusk/shared'
+              import { MiuskApiError } from '@miusk/api-client'
               export default () => null
               export const useRouter = () => ({ invalidate() {} })
-              export const useServerFn = fn => fn
+              export const useApiClient = () => null
+              export const getImageUrlStore = () => ({ artwork: () => ({ url: Promise.resolve(''), release() {} }), avatar: async () => ({ url: '', release() {} }), matchCover: async () => ({ url: '', release() {} }), releaseAll() {} })
+              export const clearImageUrlStore = () => {}
               export const toastManager = { add(toast) { window.toast = toast } }
               window.errors = ${JSON.stringify(errors)}
-              export const loadMediaFn = async () => ({ ok: true, data: {
-                ...${JSON.stringify(mediaSample)}, ...window.media,
-              } })
-              export const loadProfileFn = async ({ data }) => ({ ok: true, data: {
-                revision: 2, preview: 'a'.repeat(64), trackCount: 1,
-                tracks: [{ id: '1', title: 'Song', artist: 'Singer', disc: 2 }],
-                ...(data.kind === 'albums' ? {
-                  values: { title: 'Edition', sortTitle: 'Edition', releaseDate: '2023' },
-                  originals: { title: 'Original' }, lockedFields: ['title'],
-                } : {
-                  values: { name: 'Singer', aliases: '', biography: '' }, originals: {}, lockedFields: [],
-                }),
-              } })
-              const save = async ({ data }) => {
+              const save = async (data) => {
                 window.saved = data
-                if (window.failure) return { ok: false, error: window.failure }
-                return { ok: true, data: data.fields ? { backup: '.miusk-1.bak' } : {} }
+                if (window.failure) throw new MiuskApiError({ status: 400, code: window.failure.code, message: window.failure.message })
+                return data.fields ? { backup: '.miusk-1.bak' } : {}
               }
-              export { save as saveProfileFn, save as saveCoverFn, save as saveLyricsFn, save as writeTagsFn }
+              const mockClient = {
+                metadata: {
+                  loadMedia: async () => ({ ...${JSON.stringify(mediaSample)}, ...window.media }),
+                  loadProfile: async (kind) => ({
+                    revision: 2, preview: 'a'.repeat(64), trackCount: 1,
+                    tracks: [{ id: '1', title: 'Song', artist: 'Singer', disc: 2 }],
+                    ...(kind === 'albums' ? {
+                      values: { title: 'Edition', sortTitle: 'Edition', releaseDate: '2023' },
+                      originals: { title: 'Original' }, lockedFields: ['title'],
+                    } : {
+                      values: { name: 'Singer', aliases: '', biography: '' }, originals: {}, lockedFields: [],
+                    }),
+                  }),
+                  saveProfile: async (kind, id, body) => save({ kind, id, ...body }),
+                  saveCover: async (id, body) => save({ id, ...body }),
+                  saveLyrics: async (id, body) => save({ id, ...body }),
+                  writeTags: async (id, body) => save({ id, ...body }),
+                },
+              }
+              export const normalizeApiError = (error) => {
+                if (error instanceof MiuskApiError) return { status: error.status, error: { code: error.code, message: error.message, requestId: error.requestId } }
+                return { status: 500, error: { code: 'INTERNAL_SERVER_ERROR', message: error instanceof Error ? error.message : 'error', requestId: null } }
+              }
+              export const toApiError = (error) => normalizeApiError(error).error
+              export const formatApiError = (error) => formatLibraryError(toApiError(error))
+              export const getApiClient = async () => mockClient
+              export const callApi = async (fn) => {
+                try { return await fn(mockClient) } catch (e) { throw new Error(formatApiError(e)) }
+              }
             `,
             loader: 'js',
           }))

@@ -33,14 +33,14 @@ try {
 
 ## 业务读取接口
 
-已迁移的读取接口按业务域定义在 [`src/catalog.ts`](src/catalog.ts) 与 [`src/library.ts`](src/library.ts)。目录接口作为 `MiuskClient` 方法暴露，曲库管理与读取接口通过 `createLibraryApi(transport)` 工厂直接定义并在 `client.library.*` 上绑定。所有方法复用 `@miusk/shared` 的响应类型，保留分页、筛选、`false`/`0`、子路径与 ID 编码：
+已迁移的读取接口按业务域定义在 [`src/catalog.ts`](src/catalog.ts) 与 [`src/library.ts`](src/library.ts)，分别通过 `client.catalog.*` 与 `client.library.*` 暴露；直连音频、封面、头像、匹配封面、扫描 SSE 与播放票据通过 `client.media.*` 暴露。所有方法复用 `@miusk/shared` 的响应类型，保留分页、筛选、`false`/`0`、子路径与 ID 编码：
 
 ```ts
-const page = await client.queryTracks({ libraryId, sort: 'title', limit: 50, offset: 0 })
-const album = await client.getAlbumDetail(albumId)
-const lyrics = await client.getTrackLyrics(trackId)
-const genres = await client.listGenres()
-const results = await client.searchCatalog({ q: 'jazz', type: 'ALBUM', limit: 30 })
+const page = await client.catalog.queryTracks({ libraryId, sort: 'title', limit: 50, offset: 0 })
+const album = await client.catalog.getAlbumDetail(albumId)
+const lyrics = await client.catalog.getTrackLyrics(trackId)
+const genres = await client.catalog.listGenres()
+const results = await client.catalog.searchCatalog({ q: 'jazz', type: 'ALBUM', limit: 30 })
 const stats = await client.library.getLibraryStats()
 const libraries = await client.library.listLibraries()
 const recent = await client.library.listRecentTracks({ limit: 8 })
@@ -151,7 +151,7 @@ const batch = await client.scrape.batchPreview(trackId, {
 
 ```ts
 // 音频：原始响应，保留 200/206/304/416；GET 或 HEAD，支持 Range 与 Transcode Query
-const audio = await client.requestTrackAudio(trackId, {
+const audio = await client.media.requestTrackAudio(trackId, {
   range: 'bytes=0-1023',
   query: { format: 'raw' }, // 可选 AudioStreamQuery；由服务端协商
 })
@@ -160,9 +160,9 @@ if (audio.status === 206) {
 }
 
 // 封面：支持 128 / 384 缩略图、HEAD 与 ETag 条件请求（304 原样返回）
-const art = await client.requestArtwork(artworkId, { size: 384 })
+const art = await client.media.requestArtwork(artworkId, { size: 384 })
 const etag = art.headers.get('etag')
-const check = await client.requestArtwork(artworkId, {
+const check = await client.media.requestArtwork(artworkId, {
   method: 'HEAD',
   size: 384,
   ifNoneMatch: etag ?? undefined,
@@ -172,17 +172,17 @@ if (check.status === 304) {
 }
 
 // 用户头像：受保护固定端点，返回原始图片流（200/204/404 原样保留）
-const avatar = await client.requestAvatar(userId)
+const avatar = await client.media.requestAvatar(userId)
 
 // 匹配封面：仅接受固定端点，按固定端点规则校验 track/key/revision，返回原始图片流
-const matchCover = await client.requestMatchCover(trackId, coverKey, revision)
+const matchCover = await client.media.requestMatchCover(trackId, coverKey, revision)
 if (matchCover.status === 200) {
   // 读取 matchCover.body；无效参数本地返回 400，不发起请求
 }
 
 // 扫描 SSE：返回原始流式 Response，需调用方按 SSE 帧解析
 const controller = new AbortController()
-const sse = await client.openScanEvents({ libraryId, signal: controller.signal })
+const sse = await client.media.openScanEvents({ libraryId, signal: controller.signal })
 const reader = sse.body!.getReader()
 const decoder = new TextDecoder()
 // 逐块读取、按空行分帧；解析 event: snapshot / scan_progress、id:、data: JSON，
@@ -200,7 +200,7 @@ controller.abort()
 `createPlaybackTicket(trackId)` 通过 Bearer 向 `POST /api/v1/tracks/{id}/playback-ticket` 申请单曲短时票据，返回与客户端同基址的 `url` 和 `expiresAt`（Unix 毫秒）：
 
 ```ts
-const source = await client.createPlaybackTicket(trackId)
+const source = await client.media.createPlaybackTicket(trackId)
 // source.url = `${client.baseUrl}/api/v1/playback/${ticket}`，不含登录令牌或查询串
 audioElement.src = source.url // 后续可重复 Range/HEAD，不需要 Authorization
 ```

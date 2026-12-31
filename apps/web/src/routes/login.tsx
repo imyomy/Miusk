@@ -1,15 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Link,
   createFileRoute,
   redirect,
   useRouter,
 } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import PasskeyIcon from '~icons/material-symbols/passkey-rounded'
 import type { FormEvent } from 'react'
+import { AuthServerField, useAuthServerSelection } from '@/components/layout/auth-server'
 import { AuthStage } from '@/components/layout/auth-stage'
 import { PasswordInput } from '@/components/layout/password-input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,12 +17,9 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import {
-  getAuthStatusFn,
-  getCurrentUserFn,
-  loginFn,
-} from '@/server/auth.functions'
+import { getApiClient, formatApiError } from '@/api/client'
+import { getAuthStatus, getCurrentUser } from '@/api/auth'
+import { getConnectionRuntime } from '@/api/runtime'
 
 function sanitizeRedirect(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
@@ -52,41 +48,71 @@ export const Route = createFileRoute('/login')({
   head: () => ({ meta: [{ title: '登录 · Miusk' }] }),
   beforeLoad: async ({ search }) => {
     // 后端不可用时仍显示登录页，由页面内的提示说明原因。
-    const user = await getCurrentUserFn().catch(() => null)
+    const user = await getCurrentUser().catch(() => null)
     if (user) {
       throw redirect({ to: search.redirect ?? '/dashboard' })
     }
-    const authStatus = await getAuthStatusFn()
+    const authStatus = await getAuthStatus()
     return { authStatus }
   },
   component: LoginPage,
 })
 
 function LoginPage() {
-  const { authStatus } = Route.useRouteContext()
+  const { authStatus: initialAuthStatus } = Route.useRouteContext()
   const { redirect: redirectTo } = Route.useSearch()
   const router = useRouter()
-  const submitLogin = useServerFn(loginFn)
+  const [authStatus, setAuthStatus] = useState(initialAuthStatus)
+  const selection = useAuthServerSelection(async (authenticated) => {
+    if (authenticated) {
+      await router.navigate({ to: redirectTo ?? '/dashboard', replace: true })
+      return
+    }
+    setAuthStatus(await getAuthStatus())
+  })
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isPending, setIsPending] = useState(false)
 
+  useEffect(() => {
+    setPassword('')
+    setErrorMessage(null)
+  }, [selection.connectedUrl])
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setErrorMessage(null)
+    if (!selection.canSubmit) {
+      setErrorMessage(
+        selection.error ??
+          (selection.connectedUrl && selection.needsConfirmation
+            ? '请先点击「切换」确认新服务器地址'
+            : '请先连接并确认服务器地址'),
+      )
+      return
+    }
+    const trimmedUsername = username.trim()
+    if (!trimmedUsername) {
+      setErrorMessage('请输入用户名或邮箱')
+      return
+    }
+    if (!password) {
+      setErrorMessage('请输入密码')
+      return
+    }
     setIsPending(true)
     try {
-      const result = await submitLogin({ data: { username, password } })
-      if (!result.ok) {
-        setErrorMessage(formatAuthError(result.error))
-        return
-      }
-      await router.invalidate()
-      await router.navigate({ to: redirectTo ?? '/dashboard' })
+      const client = await getApiClient()
+      await client.login({
+        username: trimmedUsername,
+        password,
+        deviceId: getConnectionRuntime().getDeviceId(),
+      })
+      await router.navigate({ to: redirectTo ?? '/dashboard', replace: true })
     } catch (error) {
-      setErrorMessage(formatClientError(error, '登录失败，请稍后重试'))
+      setErrorMessage(formatApiError(error, 'auth'))
     } finally {
       setIsPending(false)
     }
@@ -101,7 +127,8 @@ function LoginPage() {
   }
 
   const canRegister = Boolean(
-    authStatus.status &&
+    selection.connectedUrl &&
+      authStatus.status &&
       (!authStatus.status.initialized ||
         authStatus.status.registrationEnabled),
   )
@@ -123,10 +150,12 @@ function LoginPage() {
       }
     >
       <div className="flex flex-col gap-5">
-        {authStatus.backendUnavailable && (
+        <AuthServerField selection={selection} disabled={isPending} />
+
+        {selection.connectedUrl && authStatus.backendUnavailable && (
           <Alert variant="warning">
             <AlertCircleIcon aria-hidden="true" />
-            <AlertTitle>服务暂不可达</AlertTitle>
+            <AlertTitle>无法读取服务状态</AlertTitle>
             <AlertDescription>{authStatus.error}</AlertDescription>
           </Alert>
         )}
@@ -165,7 +194,12 @@ function LoginPage() {
           </Field>
 
           <div className="mt-2 flex flex-col gap-2.5">
-            <Button className="w-full" loading={isPending} type="submit">
+            <Button
+              className="w-full"
+              disabled={!selection.canSubmit}
+              loading={isPending}
+              type="submit"
+            >
               登录
             </Button>
             <Button

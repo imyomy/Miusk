@@ -1,9 +1,8 @@
 import { Checkbox } from '@/components/ui/checkbox'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { hasPermission, formatLibraryError } from '@miusk/shared'
+import { hasPermission } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import type { TrackResponse } from '@miusk/shared'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
 import GraphicEqIcon from '~icons/material-symbols/graphic-eq-rounded'
@@ -47,7 +46,7 @@ import {
   formatTrackDuration,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { createTrackSelectionFn, loadTrackSelectionPageFn } from '@/server/catalog.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 import { toastManager } from '@/components/ui/toast'
 import { ArtworkImage } from './artwork'
 import { BatchMatchDialog } from './batch-match-dialog'
@@ -137,8 +136,6 @@ export function TrackTable({
     }
   }, [tagLayer, editTracks, session, tagLayerName])
   const [batch, setBatch] = useState<{ kind: BatchKind; source: BatchMatchSource }>()
-  const createSelection = useServerFn(createTrackSelectionFn)
-  const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
   const byId = new Map<string, TrackResponse>()
   const duplicates = new Set<string>()
   for (const track of queueTracks ?? tracks) {
@@ -171,27 +168,22 @@ export function TrackTable({
     }
     setEditResolving(true)
     try {
-      const created = await createSelection({
-        data: { ...selection.filters, excludeIds: selection.excludedIds },
-      })
+      const api = await getApiClient()
+      const created = await api.metadata.createTrackSelection({ ...selection.filters, excludeIds: selection.excludedIds })
       if (!mounted.current || editRequest.current !== request) return
-      if (!created.ok) throw Error(formatLibraryError(created.error))
-      if (created.data.total > 500)
+      if (created.total > 500)
         throw Error('批量编辑标签一次最多 500 首')
-      if (created.data.total !== chosenCount)
+      if (created.total !== chosenCount)
         throw Error('所选曲目已变化，请重新选择')
-      const page = await loadSelectionPage({
-        data: { selectionId: created.data.selectionId, offset: 0, limit: 500 },
-      })
+      const page = await api.metadata.loadTrackSelectionPage({ selectionId: created.selectionId, offset: 0, limit: 500 })
       if (!mounted.current || editRequest.current !== request) return
-      if (!page.ok) throw Error(formatLibraryError(page.error))
-      const resolved = page.data.items.map((item) => item.track)
-      if (resolved.length !== page.data.total)
+      const resolved = page.items.map((item) => item.track)
+      if (resolved.length !== page.total)
         throw Error('所选曲目已变化，请重新选择')
       showTagEditor(resolved)
     } catch (error) {
       if (!mounted.current || editRequest.current !== request) return
-      toastManager.add({ type: 'error', title: (error as Error).message })
+      toastManager.add({ type: 'error', title: formatApiError(error) })
     } finally {
       if (mounted.current && editRequest.current === request) setEditResolving(false)
     }

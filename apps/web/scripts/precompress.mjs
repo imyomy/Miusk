@@ -21,7 +21,7 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
 const MIN_BYTES = 1024
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
-const clientDir = path.resolve(rootDir, '..', 'dist', 'client')
+const defaultClientDir = path.resolve(rootDir, '..', 'dist')
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true })
@@ -37,16 +37,16 @@ async function walk(directory) {
   return files
 }
 
-async function exists(candidate) {
+async function isFresh(candidate, sourceMtimeMs) {
   try {
-    await stat(candidate)
-    return true
+    const info = await stat(candidate)
+    return info.mtimeMs >= sourceMtimeMs
   } catch {
     return false
   }
 }
 
-async function main() {
+export async function precompressDirectory(clientDir) {
   const files = await walk(clientDir)
   let compressedCount = 0
   await Promise.all(files.map(async (file) => {
@@ -55,8 +55,10 @@ async function main() {
     if (file.endsWith('.br') || file.endsWith('.gz')) return
     const info = await stat(file)
     if (info.size < MIN_BYTES) return
+    if (await isFresh(`${file}.br`, info.mtimeMs) && await isFresh(`${file}.gz`, info.mtimeMs)) {
+      return
+    }
     const input = await readFile(file)
-    if (await exists(`${file}.br`) && await exists(`${file}.gz`)) return
     const [brotli, gzipped] = await Promise.all([
       brotliCompressAsync(input, {
         params: {
@@ -72,10 +74,19 @@ async function main() {
     ])
     compressedCount++
   }))
-  console.log(`[precompress] wrote ${compressedCount * 2} precompressed files in ${path.relative(process.cwd(), clientDir)}`)
+  return compressedCount
 }
 
-main().catch((error) => {
-  console.error('[precompress] failed:', error)
-  process.exitCode = 1
-})
+async function main() {
+  const compressedCount = await precompressDirectory(defaultClientDir)
+  console.log(
+    `[precompress] wrote ${compressedCount * 2} precompressed files in ${path.relative(process.cwd(), defaultClientDir)}`,
+  )
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error('[precompress] failed:', error)
+    process.exitCode = 1
+  })
+}

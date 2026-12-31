@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError, hasPermission, hasRole } from '@miusk/shared'
+import { hasPermission, hasRole } from '@miusk/shared'
 import type { UserProfileResponse, UserRole } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import EllipsisIcon from '~icons/material-symbols/more-horiz'
@@ -84,19 +83,14 @@ import {
 } from '@/components/ui/table'
 import { toastManager } from '@/components/ui/toast'
 import {
-  formatClientError,
   formatDateTime,
   formatRoleLabel,
 } from '@/lib/format'
-import { unwrapResult } from '@/lib/loader-result'
 import { cn } from '@/lib/utils'
-import {
-  adminCreateUserFn,
-  adminDeleteUserFn,
-  adminResetPasswordFn,
-  adminUpdateUserFn,
-  listAdminUsersFn,
-} from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
+import { loadApi } from '@/api/loader'
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/
 
 type RoleFilter = 'ALL' | UserRole
 type StatusFilter = 'ALL' | 'ACTIVE' | 'DISABLED'
@@ -115,9 +109,9 @@ export const Route = createFileRoute('/_authenticated/admin/users')({
       throw redirect({ to: '/forbidden' })
     }
   },
-  loader: async () => {
-    return { users: unwrapResult(await listAdminUsersFn(), '/admin/users') }
-  },
+  loader: async () => ({
+    users: await loadApi('/admin/users', (client) => client.auth.listAdminUsers()),
+  }),
   component: AdminUsersPage,
 })
 
@@ -126,10 +120,6 @@ function AdminUsersPage() {
   const { user: currentUser } = Route.useRouteContext()
   const router = useRouter()
 
-  const createUser = useServerFn(adminCreateUserFn)
-  const updateUser = useServerFn(adminUpdateUserFn)
-  const resetPassword = useServerFn(adminResetPasswordFn)
-  const deleteUser = useServerFn(adminDeleteUserFn)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL')
@@ -234,32 +224,32 @@ function AdminUsersPage() {
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setCreateError(null)
+    const trimmedUsername = createUsername.trim()
+    if (!USERNAME_PATTERN.test(trimmedUsername)) {
+      setCreateError('用户名仅支持字母、数字、点、下划线和连字符')
+      return
+    }
     setCreatePending(true)
     try {
-      const result = await createUser({
-        data: {
-          username: createUsername,
-          displayName: createDisplayName.trim() || undefined,
-          email: createEmail.trim() || undefined,
-          password: createPassword,
-          role: createRole,
-          isActive: createActive,
-        },
+      const client = await getApiClient()
+      const created = await client.auth.adminCreateUser({
+        username: trimmedUsername,
+        displayName: createDisplayName.trim() || null,
+        email: createEmail.trim() || null,
+        password: createPassword,
+        role: createRole,
+        isActive: createActive,
       })
-      if (!result.ok) {
-        setCreateError(formatAuthError(result.error))
-        return
-      }
       setCreateOpen(false)
       resetCreateForm()
       toastManager.add({
         title: '账户已创建',
-        description: `已创建账户 ${result.data.username}。`,
+        description: `已创建账户 ${created.username}。`,
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
-      setCreateError(formatClientError(error, '创建用户失败'))
+      setCreateError(formatApiError(error, 'auth'))
     } finally {
       setCreatePending(false)
     }
@@ -271,28 +261,22 @@ function AdminUsersPage() {
     setEditError(null)
     setEditPending(true)
     try {
-      const result = await updateUser({
-        data: {
-          userId: editingUser.id,
-          displayName: editDisplayName.trim(),
-          email: editEmail.trim(),
-          role: editRole,
-          isActive: editActive,
-        },
+      const client = await getApiClient()
+      const updated = await client.auth.adminUpdateUser(editingUser.id, {
+        displayName: editDisplayName.trim(),
+        email: editEmail.trim(),
+        role: editRole,
+        isActive: editActive,
       })
-      if (!result.ok) {
-        setEditError(formatAuthError(result.error))
-        return
-      }
       setEditDialogOpen(false)
       toastManager.add({
         title: '账户已更新',
-        description: `已保存 ${result.data.username} 的更改。`,
+        description: `已保存 ${updated.username} 的更改。`,
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
-      setEditError(formatClientError(error, '更新用户失败'))
+      setEditError(formatApiError(error, 'auth'))
     } finally {
       setEditPending(false)
     }
@@ -304,16 +288,10 @@ function AdminUsersPage() {
     setResetError(null)
     setResetPending(true)
     try {
-      const result = await resetPassword({
-        data: {
-          userId: resetTarget.id,
-          newPassword: resetNewPassword,
-        },
+      const client = await getApiClient()
+      await client.auth.adminResetPassword(resetTarget.id, {
+        newPassword: resetNewPassword,
       })
-      if (!result.ok) {
-        setResetError(formatAuthError(result.error))
-        return
-      }
       const targetName = resetTarget.username
       setResetDialogOpen(false)
       setResetNewPassword('')
@@ -323,7 +301,7 @@ function AdminUsersPage() {
         type: 'success',
       })
     } catch (error) {
-      setResetError(formatClientError(error, '重置密码失败'))
+      setResetError(formatApiError(error, 'auth'))
     } finally {
       setResetPending(false)
     }
@@ -334,11 +312,8 @@ function AdminUsersPage() {
     setDeleteError(null)
     setDeletePending(true)
     try {
-      const result = await deleteUser({ data: { id: deleteTarget.id } })
-      if (!result.ok) {
-        setDeleteError(formatAuthError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.auth.adminDeleteUser(deleteTarget.id)
       const targetName = deleteTarget.username
       setDeleteDialogOpen(false)
       toastManager.add({
@@ -348,7 +323,7 @@ function AdminUsersPage() {
       })
       await router.invalidate()
     } catch (error) {
-      setDeleteError(formatClientError(error, '删除用户失败'))
+      setDeleteError(formatApiError(error, 'auth'))
     } finally {
       setDeletePending(false)
     }

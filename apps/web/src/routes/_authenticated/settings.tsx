@@ -8,12 +8,7 @@ import {
   ConnectedButtonGroup,
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
-import { unwrapResult } from '@/lib/loader-result'
-import {
-  getSubsonicStatusFn,
-  listApiKeysFn,
-  listSessionsFn,
-} from '@/server/auth.functions'
+import { loadApi } from '@/api/loader'
 
 export type SettingsTab = 'general' | 'account' | 'client'
 
@@ -35,19 +30,20 @@ export const Route = createFileRoute('/_authenticated/settings')({
   validateSearch: (search: Record<string, unknown>): { tab?: SettingsTab } => ({
     tab: search.tab ? sanitizeTab(search.tab) : undefined,
   }),
-  loader: async () => {
-    const [sessionsRes, subsonicRes, apiKeysRes] = await Promise.all([
-      listSessionsFn(),
-      getSubsonicStatusFn(),
-      listApiKeysFn(),
-    ])
-    return {
-      sessions: unwrapResult(sessionsRes, '/settings'),
-      subsonicStatus: unwrapResult(subsonicRes, '/settings'),
-      apiKeys: unwrapResult(apiKeysRes, '/settings'),
-      loadedAt: Date.now(),
-    }
-  },
+  loader: async () =>
+    loadApi('/settings', async (client) => {
+      const [sessions, subsonicStatus, apiKeys] = await Promise.all([
+        client.auth.listSessions(),
+        client.auth.getSubsonicStatus(),
+        client.auth.listApiKeys(),
+      ])
+      return {
+        sessions,
+        subsonicStatus,
+        apiKeys,
+        loadedAt: Date.now(),
+      }
+    }),
   component: SettingsPage,
 })
 

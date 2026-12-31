@@ -19,15 +19,32 @@ test.skipIf(!chrome)('playback shortcuts, slider, queue follow and lyrics browsi
         name: 'offline-controls',
         setup(build) {
           build.onResolve({
-            filter: /(~icons\/.*|@tanstack\/react-start$|@\/components\/ui\/toast$|@\/server\/collection\.functions$|@\/server\/catalog\.functions$|\/artwork$)/,
+            filter: /(~icons\/.*|@\/components\/ui\/toast$|@\/api\/client$|@\/api\/use-connection$|\/artwork$)/,
           }, ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `export default () => null
-              export const useServerFn = fn => fn
               export const toastManager = { add() {} }
-              export const scrobbleTrackFn = async () => {}
-              export const getTrackLyricsFn = async (args) => window.getLyricsHandler ? window.getLyricsHandler(args) : { ok: true, data: { lyrics: [] } }
-              export const ArtworkImage = () => null`,
+              export const ArtworkImage = () => null
+              const ticketClient = {
+                collection: { submitPlayBatch: async () => ({ accepted: 0, skipped: 0 }) },
+                catalog: {
+                  getTrackLyrics: async (id) => {
+                    if (!window.getLyricsHandler) return { lyrics: [] }
+                    const res = await window.getLyricsHandler({ id })
+                    if (res && typeof res === 'object' && 'ok' in res) {
+                      if (!res.ok) throw new Error(res.error?.message || 'error')
+                      return res.data
+                    }
+                    return res
+                  },
+                },
+                media: { createPlaybackTicket: async (trackId) => ({ trackId, url: 'data:audio/wav;base64,UklGRg==', expiresAt: Date.now() + 120000 }), requestArtwork: async () => new Response(null, { status: 404 }), requestAvatar: async () => new Response(null, { status: 404 }), requestMatchCover: async () => new Response(null, { status: 404 }) },
+              }
+              export const getApiClient = async () => ticketClient
+              export const formatApiError = (error) => error instanceof Error && error.message ? error.message : '操作失败'
+              export const callApi = async (fn) => fn(ticketClient)
+              export const useApiClient = () => ticketClient
+              export const useConnectionSnapshot = () => ({ status: 'ready', connection: { client: ticketClient, serverUrl: 'https://music.example' }, targetUrl: 'https://music.example', error: null })`,
             loader: 'js',
           }))
         },

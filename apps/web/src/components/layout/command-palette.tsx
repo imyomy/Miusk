@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, hasPermission, hasRole } from '@miusk/shared'
+import { hasPermission, hasRole } from '@miusk/shared'
 import type { UserProfileResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import KeyRoundIcon from '~icons/material-symbols/key-outline-rounded'
@@ -42,10 +41,9 @@ import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { ArtworkImage } from '@/features/music/artwork'
 import { usePlayer } from '@/features/player/player-context'
-import { formatClientError } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import { useSearchComposition } from '@/hooks/use-search-composition'
-import { searchCatalogFn } from '@/server/catalog.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 import {
   COMMAND_SEARCH_DEBOUNCE_MS,
   COMMAND_SEARCH_REQUEST_LIMIT,
@@ -95,9 +93,6 @@ export function CommandPalette({
   const router = useRouter()
   const { setTheme } = useTheme()
   const { currentTrack, isPlaying, playTrack } = usePlayer()
-  const runSearchCatalog = useServerFn(searchCatalogFn)
-  const searchCatalogRef = useRef(runSearchCatalog)
-  searchCatalogRef.current = runSearchCatalog
 
   const [query, setQuery] = useState('')
   const { composing, inputProps } = useSearchComposition()
@@ -182,28 +177,17 @@ export function CommandPalette({
     const timerId = window.setTimeout(() => {
       void (async () => {
         try {
-          const result = await searchCatalogRef.current({
-            data: {
-              q: normalizedQuery,
-              limit: COMMAND_SEARCH_REQUEST_LIMIT,
-            },
+          const client = await getApiClient()
+          const data = await client.catalog.searchCatalog({
+            q: normalizedQuery,
+            limit: COMMAND_SEARCH_REQUEST_LIMIT,
           })
           if (cancelled || requestSeqRef.current !== requestSeq) return
-          if (!result.ok) {
-            loadedKeyRef.current = null
-            setSearchState({
-              status: 'error',
-              query: normalizedQuery,
-              data: null,
-              error: formatLibraryError(result.error),
-            })
-            return
-          }
           loadedKeyRef.current = key
           setSearchState({
             status: 'success',
             query: normalizedQuery,
-            data: result.data,
+            data,
             error: null,
           })
         } catch (error) {
@@ -213,7 +197,7 @@ export function CommandPalette({
             status: 'error',
             query: normalizedQuery,
             data: null,
-            error: formatClientError(error, '曲库搜索失败，请稍后重试'),
+            error: formatApiError(error),
           })
         }
       })()
@@ -476,15 +460,9 @@ export function CommandPalette({
     setSearchState({ ...searchState, more: 'loading' })
     try {
       // One extra result tells us whether to keep the next-page action.
-      const result = await searchCatalogRef.current({
-        data: { q: normalizedQuery, type: 'TRACK', offset, limit: COMMAND_SEARCH_REQUEST_LIMIT + 1 },
-      })
+      const client = await getApiClient()
+      const page = await client.catalog.searchCatalog({ q: normalizedQuery, type: 'TRACK', offset, limit: COMMAND_SEARCH_REQUEST_LIMIT + 1 })
       if (requestSeqRef.current !== seq) return
-      if (!result.ok) {
-        setSearchState({ ...searchState, more: 'failed' })
-        return
-      }
-      const page = result.data
       const tracks = current.tracks.slice(0, offset).concat(page.tracks)
       setSearchState({
         ...searchState,

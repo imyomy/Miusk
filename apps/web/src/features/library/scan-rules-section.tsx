@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type { ArtistSplitConfig } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
@@ -36,11 +34,7 @@ import {
   SegmentedListSwitchItem,
 } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import {
-  rebuildSearchIndexFn,
-  updateArtistSplitConfigFn,
-} from '@/server/library.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 interface ScanRulesSectionProps {
   config: ArtistSplitConfig | null
@@ -62,8 +56,6 @@ export function ScanRulesSection({
   canAdmin,
 }: ScanRulesSectionProps) {
   const router = useRouter()
-  const doUpdateConfig = useServerFn(updateArtistSplitConfigFn)
-  const doRebuildIndex = useServerFn(rebuildSearchIndexFn)
 
   const [savingSwitch, setSavingSwitch] = useState(false)
   const [rebuilding, setRebuilding] = useState(false)
@@ -79,15 +71,8 @@ export function ScanRulesSection({
     successTitle: string,
   ): Promise<boolean> => {
     try {
-      const result = await doUpdateConfig({ data: next })
-      if (!result.ok) {
-        toastManager.add({
-          title: '保存失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return false
-      }
+      const client = await getApiClient()
+      await client.library.updateArtistSplitConfig(next)
       toastManager.add({
         title: successTitle,
         type: 'success',
@@ -97,7 +82,7 @@ export function ScanRulesSection({
     } catch (error) {
       toastManager.add({
         title: '保存失败',
-        description: formatClientError(error, '保存扫描规则失败'),
+        description: formatApiError(error),
         type: 'error',
       })
       return false
@@ -174,18 +159,15 @@ export function ScanRulesSection({
         editorKind === 'separators'
           ? { ...config, separators: draftItems }
           : { ...config, whitelist: draftItems }
-      const result = await doUpdateConfig({ data: next })
-      if (!result.ok) {
-        setEditorError(formatLibraryError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.library.updateArtistSplitConfig(next)
       const title =
         editorKind === 'separators' ? '分隔符已保存' : '保留白名单已保存'
       setEditorKind(null)
       toastManager.add({ title, type: 'success' })
       await router.invalidate()
     } catch (error) {
-      setEditorError(formatClientError(error, '保存失败，请稍后重试'))
+      setEditorError(formatApiError(error))
     } finally {
       setEditorPending(false)
     }
@@ -194,15 +176,8 @@ export function ScanRulesSection({
   const handleRebuildIndex = async () => {
     setRebuilding(true)
     try {
-      const result = await doRebuildIndex()
-      if (!result.ok) {
-        toastManager.add({
-          title: '重建失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.library.rebuildSearchIndex()
       toastManager.add({
         title: '搜索索引已重建',
         type: 'success',
@@ -210,7 +185,7 @@ export function ScanRulesSection({
     } catch (error) {
       toastManager.add({
         title: '重建失败',
-        description: formatClientError(error, '重建搜索索引失败'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {

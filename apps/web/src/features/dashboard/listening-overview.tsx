@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type {
   PlayedAlbumResponse,
   PlayedTrackResponse,
@@ -30,12 +28,11 @@ import { toastManager } from '@/components/ui/toast'
 import { ArtworkImage } from '@/features/music/artwork'
 import { usePlayer } from '@/features/player/player-context'
 import {
-  formatClientError,
   formatShortDateTime,
   formatTrackDuration,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { getAlbumDetailFn } from '@/server/catalog.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 type ListeningKind = 'tracks' | 'albums'
 type ListeningMode = 'recent' | 'frequent'
@@ -342,7 +339,6 @@ function PlayedAlbumCard({
 }) {
   const { album } = item
   const { playQueue } = usePlayer()
-  const fetchAlbum = useServerFn(getAlbumDetailFn)
   const [loadingPlay, setLoadingPlay] = useState(false)
 
   const handleQuickPlay = async (
@@ -353,24 +349,17 @@ function PlayedAlbumCard({
     if (loadingPlay) return
     setLoadingPlay(true)
     try {
-      const result = await fetchAlbum({ data: { id: album.id } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '播放失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
-      if (result.data.tracks.length === 0) {
+      const client = await getApiClient()
+      const detail = await client.catalog.getAlbumDetail(album.id)
+      if (detail.tracks.length === 0) {
         toastManager.add({ title: '该专辑暂无可播放曲目', type: 'info' })
         return
       }
-      playQueue(result.data.tracks, 0)
+      playQueue(detail.tracks, 0)
     } catch (error) {
       toastManager.add({
         title: '播放失败',
-        description: formatClientError(error, '无法读取专辑曲目'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {

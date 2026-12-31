@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import AddIcon from '~icons/material-symbols/add-rounded'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import CheckIcon from '~icons/material-symbols/check-rounded'
@@ -29,10 +27,9 @@ import {
 } from '@/components/ui/segmented-list'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError, formatTrackDuration } from '@/lib/format'
+import { formatTrackDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { queryTracksFn } from '@/server/catalog.functions'
-import { updatePlaylistFn } from '@/server/collection.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 import { ArtworkImage } from './artwork'
 
 interface TrackPickerDialogProps {
@@ -50,8 +47,6 @@ export function TrackPickerDialog({
   playlistName,
   onAdded,
 }: TrackPickerDialogProps) {
-  const fetchTracks = useServerFn(queryTracksFn)
-  const doUpdate = useServerFn(updatePlaylistFn)
 
   const [input, setInput] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -76,21 +71,16 @@ export function TrackPickerDialog({
   const query = useInfiniteQuery({
     queryKey: ['track-picker', debouncedQuery],
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
-      const result = await fetchTracks({
-        data: {
+    queryFn: ({ pageParam }) =>
+      callApi((client) =>
+        client.catalog.queryTracks({
           q: debouncedQuery || undefined,
           sort: debouncedQuery ? 'title' : 'recent',
           order: debouncedQuery ? 'asc' : 'desc',
           limit: 30,
           offset: pageParam,
-        },
-      })
-      if (!result.ok) {
-        throw new Error(formatLibraryError(result.error))
-      }
-      return result.data
-    },
+        }),
+      ),
     getNextPageParam: (page) => {
       const next = page.offset + page.items.length
       return page.items.length && next < page.total ? next : undefined
@@ -114,13 +104,8 @@ export function TrackPickerDialog({
     setPending(true)
     try {
       const ids = Array.from(selectedIds)
-      const result = await doUpdate({
-        data: { id: playlistId, addTrackIds: ids },
-      })
-      if (!result.ok) {
-        setError(formatLibraryError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.collection.updatePlaylist(playlistId, { addTrackIds: ids })
       toastManager.add({
         title: `已添加 ${ids.length} 首曲目到「${playlistName}」`,
         type: 'success',
@@ -128,7 +113,7 @@ export function TrackPickerDialog({
       onOpenChange(false)
       onAdded()
     } catch (err) {
-      setError(formatClientError(err, '添加曲目失败，请稍后重试'))
+      setError(formatApiError(err))
     } finally {
       setPending(false)
     }

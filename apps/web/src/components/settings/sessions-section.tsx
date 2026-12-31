@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import type { SessionInfoResponse } from '@miusk/shared'
 import LaptopIcon from '~icons/material-symbols/laptop-mac-outline-rounded'
 import MusicIcon from '~icons/material-symbols/music-note-rounded'
@@ -31,14 +29,10 @@ import {
 import { toastManager } from '@/components/ui/toast'
 import { useUndoableAction } from '@/hooks/use-undoable-action'
 import {
-  formatClientError,
   formatDateTime,
   parseDeviceLabel,
 } from '@/lib/format'
-import {
-  revokeOtherSessionsFn,
-  revokeSessionFn,
-} from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 interface SessionsSectionProps {
   sessions: SessionInfoResponse[]
@@ -56,8 +50,6 @@ function getDeviceIcon(deviceTitle: string) {
 
 export function SessionsSection({ sessions }: SessionsSectionProps) {
   const router = useRouter()
-  const doRevokeSession = useServerFn(revokeSessionFn)
-  const doRevokeOtherSessions = useServerFn(revokeOtherSessionsFn)
   const { hiddenIds, schedule, cancelAll } = useUndoableAction()
 
   const [confirmOthersOpen, setConfirmOthersOpen] = useState(false)
@@ -70,26 +62,20 @@ export function SessionsSection({ sessions }: SessionsSectionProps) {
 
   const handleRevokeSession = (item: SessionInfoResponse) => {
     const device = parseDeviceLabel(item.userAgent)
-    let errorMessage: string | null = null
 
     schedule({
       id: item.id,
       title: `已下线「${device.title}」`,
       onCommit: async () => {
-        const result = await doRevokeSession({ data: { id: item.id } })
-        if (!result.ok) {
-          errorMessage = formatAuthError(result.error)
-          return false
-        }
+        const client = await getApiClient()
+        await client.auth.revokeSession(item.id)
         await router.invalidate()
         return true
       },
       onError: (error) => {
         toastManager.add({
           title: '下线失败',
-          description:
-            errorMessage ??
-            formatClientError(error, '移除设备会话失败，请稍后重试'),
+          description: formatApiError(error, 'auth'),
           type: 'error',
         })
       },
@@ -99,27 +85,20 @@ export function SessionsSection({ sessions }: SessionsSectionProps) {
   const handleRevokeOthers = async () => {
     setRevokeOthersPending(true)
     try {
-      const result = await doRevokeOtherSessions()
-      if (!result.ok) {
-        toastManager.add({
-          title: '操作失败',
-          description: formatAuthError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      const data = await client.auth.revokeOtherSessions()
       // 请求成功后再清理挂起的单设备撤销，避免列表项短暂闪回。
       cancelAll()
       setConfirmOthersOpen(false)
       toastManager.add({
-        title: `已登出其他 ${result.data.revokedCount} 台设备`,
+        title: `已登出其他 ${data.revokedCount} 台设备`,
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
       toastManager.add({
         title: '操作失败',
-        description: formatClientError(error, '登出其他设备失败，请稍后重试'),
+        description: formatApiError(error, 'auth'),
         type: 'error',
       })
     } finally {

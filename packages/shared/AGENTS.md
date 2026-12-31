@@ -25,7 +25,7 @@ packages/shared/
    - `collection.ts` 对照 `collection/CollectionModels.kt`。新增契约文件时同步从 `src/index.ts` 导出。
    - 新增认证错误码（`ApiException` / `StatusPages`）时，同步补充 `formatAuthError` 映射；新增审计事件类型（`AuthService`）时，同步补充 `formatAuditEventType` 映射。
 2. **保持零运行时框架依赖**：
-   - 不要在本包中引入 React、Ktor/Node 专属 API 或浏览器 DOM API，确保可同时在浏览器、SSR 与 Bun 中安全导入。
+   - 不要在本包中引入 React、Ktor/Node 专属 API 或浏览器 DOM API，确保可同时在浏览器与 Bun 中安全导入。
 3. **类型校验命令**（仓库根目录执行）：
 
 ```bash

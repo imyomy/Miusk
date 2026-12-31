@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, hasPermission } from '@miusk/shared'
+import { hasPermission } from '@miusk/shared'
 import type { TrackResponse, UserProfileResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import EditIcon from '~icons/material-symbols/edit-rounded'
@@ -52,7 +51,7 @@ import {
   getDsdRateLabel,
 } from '@/lib/format'
 import { useTaskLayer } from '@/hooks/task-history'
-import { getTrackDetailFn } from '@/server/catalog.functions'
+import { callApi } from '@/api/client'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { MediaDialog, type MediaSelection } from './media-dialog'
@@ -81,7 +80,6 @@ export function TrackDetailDrawer({
   user,
   editorLayer = 'editor',
 }: TrackDetailDrawerProps) {
-  const fetchDetail = useServerFn(getTrackDetailFn)
   const { currentTrack, currentIndex, queue, isPlaying, playTrack, togglePlay } = usePlayer()
   const canEdit = hasPermission(user, 'METADATA_EDIT')
   const [editor, setEditor] = useTaskLayer<'tags' | 'recording' | 'match' | MediaSelection['mode']>(editorLayer)
@@ -96,11 +94,7 @@ export function TrackDetailDrawer({
     queryKey: ['track-detail', trackId],
     queryFn: async () => {
       if (!trackId) throw new Error('缺少曲目 ID')
-      const result = await fetchDetail({ data: { id: trackId } })
-      if (!result.ok) {
-        throw new Error(formatLibraryError(result.error))
-      }
-      return result.data
+      return callApi((client) => client.catalog.getTrackDetail(trackId))
     },
     enabled: open && Boolean(trackId),
   })

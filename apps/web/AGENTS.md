@@ -4,12 +4,12 @@
 
 `@miusk/web` 是 Miusk 的管理后台前端，位于根仓库 Bun Workspaces 中：
 
-- **框架**：TanStack Start `1.170.1` + TanStack Router + TanStack Query
+- **框架**：纯静态 Vite SPA，TanStack Router 文件路由 + TanStack Query（不使用 SSR / Server Functions / BFF）
 - **构建 / 样式**：Vite 8 + Tailwind CSS v4
 - **组件库**：`@coss/ui`（基于 `@base-ui/react`，已安装于 `src/components/ui/`；新增组件用 `bunx --bun shadcn@latest add @coss/<name>`，**严禁混入 Radix 原语**）
 - **动态配色**：`@material/material-color-utilities` `^0.4.0`（官方 Monet 引擎，`specVersion: '2025'`，固定使用 `EXPRESSIVE`）
 - **动效**：`motion`（`MotionProvider` 异步加载引擎，组件用 `m.*`；弹簧参数在 `src/lib/motion.ts`）
-- **校验与图标**：Zod + Material Symbols Rounded（`unplugin-icons` + `@iconify-json/material-symbols`）
+- **图标**：Material Symbols Rounded（`unplugin-icons` + `@iconify-json/material-symbols`）
 - **共享契约**：`@miusk/shared`（`workspace:*`）
 - **同步歌词**：[包接口与样式](../../packages/lyrics/README.md)，由 `features/player/lyrics-drawer.tsx` 接入，样式从 `src/styles.css` 导入
 
@@ -37,9 +37,10 @@
 
 ```bash
 bun run dev:web        # 启动 Vite 开发服务（0.0.0.0:3000）
-bun run build:web      # 生产构建（client + SSR）并生成 src/routeTree.gen.ts
-bun run typecheck:web  # 校验歌词包、Web 和 Service Worker
-bun run test:web       # 运行 Web 与歌词包测试，浏览器依赖见 README.md
+bun run build:web      # 生产构建静态 SPA → dist/ 并生成 src/routeTree.gen.ts
+bun run typecheck:web  # 校验歌词包、API Client、Web 和 Service Worker
+bun run test:web       # 运行 Web、歌词包与 API Client 测试，浏览器依赖见 README.md
+bash scripts/browser-smoke.sh  # 隔离同源真实浏览器验收（--cross-origin / --web-url / --skip-build）
 ```
 
 - **依赖安装**：新增或升级依赖后，统一回到**仓库根目录**执行 `bun install`，确保锁文件只存在于根目录 `bun.lock`，**不要在 `apps/web` 下保留子 `bun.lock` / `bun.lockb`**。
@@ -50,38 +51,37 @@ bun run test:web       # 运行 Web 与歌词包测试，浏览器依赖见 READ
 ```text
 apps/web/
 ├── components.json              # shadcn CLI + @coss registry 配置
+├── Caddyfile                    # 自托管静态资源、SPA 深链与 /api/* 同源反代
+├── caddy-entrypoint.sh          # 规范化代理 IP 列表并启动 Caddy
+├── index.html                   # SPA 入口（构建注入主题脚本 + #root）
 ├── package.json                 # @miusk/web
 ├── tsconfig.json                # strict + verbatimModuleSyntax + noUnusedLocals
-├── vite.config.ts               # devtools + tailwindcss + tanstackStart + react
-├── public/                      # 网站图标，更换方法见 README.md
+├── vite.config.ts               # devtools + tailwindcss + tanstackRouter + react + PWA 插件
+├── public/                      # 网站图标与 .assetsignore；更换图标方法见 README.md
 └── src/
-    ├── router.tsx               # TanStack Router + SSR Query 集成，默认的报错 / 404 / 加载页
+    ├── main.tsx                 # 挂载 RouterProvider 与全局样式
+    ├── router.tsx               # TanStack Router 实例，默认的报错 / 404 / 加载页
     ├── styles.css               # Tailwind v4 + @coss/style 语义变量 + 字体导入
     ├── routeTree.gen.ts         # 自动生成的路由树（勿手改）
+    ├── api/                     # 浏览器直连 MiuskClient：连接运行时、客户端/loader 辅助、媒体/存储/SSE
     ├── components/
     │   ├── color-picker.tsx     # 自维护取色器（ColorPicker / ColorSwatch）
     │   ├── icons/               # 自维护分段双色块定制图标（按 layout / navigation / appearance / media 分域）
     │   ├── ui/                  # 基础组件（coss 与自维护，清单见 component-style.md）
-    │   ├── layout/              # 应用壳层组件（app-sidebar / command-palette / top-bar / page-section / auth-stage / auth-shapes / logo / route-fallbacks 等）
+    │   ├── layout/              # 应用壳层组件（auth-server / session-sync / app-sidebar / command-palette / top-bar / route-fallbacks 等）
     │   └── settings/            # 设置页分区组件（appearance / profile / password / sessions / subsonic）
     ├── features/                # dashboard / library / music / player / component-demo
-    ├── sw.ts                    # Serwist，静态资源缓存与离线回退
+    ├── sw.ts                    # Serwist，仅缓存静态资源；导航与 API 一律网络优先
     ├── hooks/                   # 媒体查询与可撤销操作
-    ├── lib/                     # utils / format / monet / color / theme / motion / loader-result / request-env 等工具
+    ├── lib/                     # utils / format / monet / color / theme / motion / request-env 等工具
     ├── integrations/            # TanStack Query 与 motion 集成
-    ├── server/
-    │   ├── ktor-client.ts       # Ktor REST 请求封装与 KtorApiError
-    │   ├── session.ts           # 双 HttpOnly Cookie（miusk_token / miusk_refresh_token）
-    │   ├── authed-ktor.ts       # 鉴权请求、刷新会话与原始响应转发
-    │   └── *.functions.ts       # auth / library / catalog / collection 的 Server Functions
     └── routes/
-        ├── api/                 # 扫描 SSE、音频流、封面与头像
-        ├── __root.tsx           # 根文档壳（body.relative + .isolate + ThemeProvider + ToastProvider）
+        ├── __root.tsx           # 根布局（HeadContent + QueryClientProvider + Theme/Toast/SessionSync）
         ├── index.tsx            # 入口分流
         ├── login.tsx            # 登录页
         ├── register.tsx         # 注册 / 首次管理员初始化页
         ├── forbidden.tsx        # 403 无权访问页
-        ├── _authenticated.tsx   # 登录态布局路由 Guard 与侧边栏应用壳
+        ├── _authenticated.tsx   # 登录态布局路由 Guard、PlayerProvider 与侧边栏应用壳
         └── _authenticated/
             ├── dashboard.tsx    # 曲库、扫描、最近添加与收听统计
             ├── libraries.tsx    # 曲库与扫描管理
@@ -92,21 +92,22 @@ apps/web/
             └── admin.audit.tsx  # 管理员审计日志
 ```
 
-## TanStack Start 与服务端对接约定
+## 浏览器直连约定
 
-1. **API 版本与导入**：
-   - `@tanstack/react-start@1.170.1` 的 `createServerFn` 使用 **`.validator(...)`**（不要误写 `.inputValidator(...)`）。
-   - `getCookie` / `setCookie` / `deleteCookie` / `getRequestHeader` / `getRequestProtocol` 统一从 `@tanstack/react-start/server` 导入。
-   - **所有代码默认同构**：私有逻辑与后端请求放在服务端，普通请求走 `src/server/` 的 `createServerFn`，流式请求见下文，禁止在客户端直接读写 Cookie 或暴露服务端密钥。
-2. **双 Cookie 会话与局域网 HTTP 兼容**：
-   - `miusk_token`（短效 Access Token）+ `miusk_refresh_token`（轮换 Refresh Token）均为 HttpOnly Cookie。
-   - `shouldUseSecureCookie()` 优先读取 `MIUSK_COOKIE_SECURE`（`true` / `false`），默认按 `X-Forwarded-Proto` 或请求协议自动判定，**不要写死 `NODE_ENV === 'production'`**，否则自托管局域网 HTTP 部署会导致 Cookie 被浏览器拒收。
-   - 所有受保护 Server Function 统一走 `authenticatedKtorFetch`，遇 401 时自动调用 Ktor `/api/v1/auth/refresh` 轮换双 Cookie 并重试一次；仅当刷新令牌被明确拒绝时清空 Cookie；后端不可用时抛出 503，不当作退出登录。
-   - 路由 loader 用 `unwrapResult`（`lib/loader-result.ts`）取数据，失败交给错误页，**不要用 0 或空数组代替**。
-   - 后端地址通过 `MIUSK_API_URL` 配置（默认 `http://127.0.0.1:8080`）。
-3. **模块组织与流式边界**：
+1. **连接与鉴权**：
+   - 全部后端请求直接调用 `@miusk/api-client` 的 `MiuskClient`；不要在组件里直接 `fetch`，也不再为查询或提交叠加额外 BFF/Zod 包装层。
+   - 路由 loader 统一用 `src/api/loader.ts` 的 `loadApi(currentPath, (client) => ...)`（自动处理 401/403 跳转与错误文案），失败交给错误页，**不要用 0 或空数组代替**；TanStack Query 与组件异步操作使用 `src/api/client.ts` 的 `getApiClient`、`callApi`、`toApiError`、`formatApiError`，响应式状态使用 `src/api/use-connection.ts` 的 `useApiClient` / `useConnectionSnapshot`。
+   - 服务器地址与会话恢复由 `api/runtime.ts` 统一管理并暴露包含 `userId` 与 `loss` 的单一可订阅快照：优先用户明确选择的地址，其次 `VITE_MIUSK_SERVER_URL`，否则同源。访问令牌只在内存；刷新令牌仅存于当前标签页的 `sessionStorage`（不写入 `localStorage`），且只发给完成探测的同一服务器；账号或服务器变更时同步清理图片 Blob URL。退出、会话失效或显式切换服务器时清除恢复记录；播放器队列与进度按服务器和用户另行持久化。
+   - 登录/注册页必须确认当前服务器后才允许提交凭据（`useAuthServerSelection` + `AuthServerField`）；静态域首次连接需在页面选择后端地址（默认同源探测失败是正常的），切换服务器成功清空密码字段，探测失败可修改地址恢复。跨源需后端允许 CORS；HTTPS 页面不能访问 HTTP 局域网服务器。
+2. **会话隔离与清理**：
+   - 账号/服务器切换由 `components/layout/session-sync.tsx` 订阅 `api/runtime.ts` 快照，统一清除 Query 缓存与路由缓存（终态会话失效绕过编辑器导航拦截）；播放器以 `serverUrl:userId` 作为 key 重挂载，存储键由 `player-storage.ts` 按服务器与用户分区。
+   - 播放票据（`createPlaybackTicket`）仅存内存且不记录日志，按需在播放或跳转时签发（恢复队列时不预签票据）；音频直连 Ktor Range。过期或解码错误按需换票并保留进度，重试最多一次，稳定播放 5 秒后重置重试预算。
+   - 扫描 SSE 通过 `api/scan-events.ts` 使用 Bearer 流解析与重连；组件卸载或会话变化时中止。
+3. **模块组织与缓存边界**：
    - 新增曲库、扫描、刮削、歌单、插件、播放器等业务模块优先按域聚拢在 `src/features/<domain>/`，`routes/` 保持薄壳。
-   - 扫描 SSE 与音频直出使用 `routes/api/` 下的 `scans.events.ts` 和 `tracks.$id.stream.ts`，通过 `authenticatedRawFetch` 转发。保留取消信号、流式响应及音频的 Range 请求头、响应状态和范围头。
+   - 图片（缩略图/原图、头像、匹配封面、MediaSession）统一经 `api/media.ts` 的 `getImageUrlStore(client)` 租约获取 Blob URL，并在 effect cleanup 中释放。租约同步返回，`url` 为异步结果，未完成的请求在最后一个租约释放时取消，已加载的 Blob URL 与 `204` 空头像结果在当前会话内通过有限容量 LRU 复用，并在登出/切号/切换服务器时同步撤销。
+   - Service Worker 只缓存静态资源与离线回退；受保护数据、播放票据、音频与 `/api/` 一律不缓存。
+   - 可使用 Caddy（`Caddyfile`，`/api/*` 透明反代）、Ktor `MIUSK_WEB_DIR` 或 Cloudflare Workers Static Assets（根 `wrangler.jsonc`）托管同一份 `dist/`；Workers 仅静态托管不中转 API，`public/.assetsignore` 保证不发布预压缩 sidecar 与敏感文件。
    - 播放器状态由 `features/player/player-context.tsx` 管理。队列可重复收录同一曲目，恢复时用队列索引区分。持久化由 `player-storage.ts` 与 `playback-writer.ts` 处理，恢复、媒体事件和自动切歌都不能抢走其他标签页的写入权。
 4. **TypeScript 严格规则**：
    - `tsconfig.json` 开启了 `verbatimModuleSyntax: true`、`noUnusedLocals: true`、`noUnusedParameters: true`；纯类型导入必须使用 `import type`。

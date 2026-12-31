@@ -149,7 +149,7 @@ describe('direct media, artwork and scan SSE requests', () => {
 
     await client.login({ username: 'alice', password: 'pw' })
 
-    const partial = await client.requestTrackAudio('track/1', { range: 'bytes=0-15' })
+    const partial = await client.media.requestTrackAudio('track/1', { range: 'bytes=0-15' })
     expect(partial.status).toBe(206)
     expect(partial.headers.get('content-range')).toBe('bytes 0-15/100')
     expect(partial.headers.get('x-miusk-delivery')).toBe('original')
@@ -162,7 +162,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     expect(audioCall.headers.range).toBe('bytes=0-15')
     expectSafeRawTransport(audioCall)
 
-    const head = await client.requestTrackAudio('track/1', {
+    const head = await client.media.requestTrackAudio('track/1', {
       method: 'HEAD',
       query: { format: 'mp3', maxBitRate: 128, timeOffset: 5, verify: 'sha256' },
     })
@@ -174,7 +174,7 @@ describe('direct media, artwork and scan SSE requests', () => {
       'https://music.example.com/miusk/api/v1/tracks/track%2F1/stream?format=mp3&maxBitRate=128&timeOffset=5&verify=sha256',
     )
 
-    const unsatisfiable = await client.requestTrackAudio('track/1', { range: 'bytes=999-' })
+    const unsatisfiable = await client.media.requestTrackAudio('track/1', { range: 'bytes=999-' })
     expect(unsatisfiable.status).toBe(416)
   })
 
@@ -203,7 +203,7 @@ describe('direct media, artwork and scan SSE requests', () => {
 
     await client.login({ username: 'alice', password: 'pw' })
 
-    const head = await client.requestArtwork('art/1', {
+    const head = await client.media.requestArtwork('art/1', {
       method: 'HEAD',
       size: 128,
       ifNoneMatch: '"art-etag-128"',
@@ -217,7 +217,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     expect(headCall.authorization).toBe('Bearer access-1')
     expectSafeRawTransport(headCall)
 
-    const get = await client.requestArtwork('art/1', { size: 128 })
+    const get = await client.media.requestArtwork('art/1', { size: 128 })
     expect(get.status).toBe(200)
     expect(get.headers.get('content-type')).toBe('image/png')
     expect(new Uint8Array(await get.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]))
@@ -240,7 +240,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const avatar = await client.requestAvatar('user/1')
+    const avatar = await client.media.requestAvatar('user/1')
     expect(avatar.status).toBe(200)
     expect(avatar.headers.get('content-type')).toBe('image/jpeg')
     expect(new Uint8Array(await avatar.arrayBuffer())).toEqual(new Uint8Array([255, 216, 255]))
@@ -250,7 +250,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     expect(avatarCall.authorization).toBe('Bearer access-1')
     expectSafeRawTransport(avatarCall)
 
-    const empty = await client.requestAvatar('empty')
+    const empty = await client.media.requestAvatar('empty')
     expect(empty.status).toBe(204)
     await empty.body?.cancel()
   })
@@ -275,7 +275,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const image = await client.requestMatchCover(trackId, coverKey, 7)
+    const image = await client.media.requestMatchCover(trackId, coverKey, 7)
     expect(image.status).toBe(200)
     expect(image.headers.get('content-type')).toBe('image/png')
     expect(image.headers.get('cache-control')).toBe('private, no-store')
@@ -290,7 +290,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     expect(coverCall.headers.accept).toBe('*/*')
     expectSafeRawTransport(coverCall)
 
-    const missing = await client.requestMatchCover(trackId, missingKey, 7)
+    const missing = await client.media.requestMatchCover(trackId, missingKey, 7)
     expect(missing.status).toBe(409)
     await missing.body?.cancel()
 
@@ -301,7 +301,7 @@ describe('direct media, artwork and scan SSE requests', () => {
       ['../evil', coverKey, 1],
       [trackId, `${coverKey}x`, 1],
     ] as const) {
-      const invalid = await client.requestMatchCover(...args)
+      const invalid = await client.media.requestMatchCover(...args)
       expect(invalid.status).toBe(400)
       await invalid.body?.cancel()
     }
@@ -310,7 +310,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     const controller = new AbortController()
     controller.abort()
     await expect(
-      client.requestMatchCover(trackId, coverKey, 7, { signal: controller.signal }),
+      client.media.requestMatchCover(trackId, coverKey, 7, { signal: controller.signal }),
     ).rejects.toMatchObject({ code: 'ABORTED' })
   })
 
@@ -334,7 +334,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const response = await client.openScanEvents({ libraryId: 'lib 1' })
+    const response = await client.media.openScanEvents({ libraryId: 'lib 1' })
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('text/event-stream')
     expect(await response.text()).toContain('event: snapshot')
@@ -364,7 +364,7 @@ describe('direct media, artwork and scan SSE requests', () => {
 
     await client.login({ username: 'alice', password: 'pw' })
     const controller = new AbortController()
-    const response = await client.openScanEvents({
+    const response = await client.media.openScanEvents({
       libraryId: 'lib-1',
       signal: controller.signal,
     })
@@ -395,8 +395,8 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const audioPromise = client.requestTrackAudio('t1', { range: 'bytes=0-2' })
-    const artPromise = client.requestArtwork('a1')
+    const audioPromise = client.media.requestTrackAudio('t1', { range: 'bytes=0-2' })
+    const artPromise = client.media.requestArtwork('a1')
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(refreshCalls).toBe(1)
     refreshGate.resolve(jsonResponse(authResponse({ accessToken: 'access-2', refreshToken: 'refresh-2' })))
@@ -429,7 +429,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    await expect(client.requestTrackAudio('t1')).rejects.toMatchObject({
+    await expect(client.media.requestTrackAudio('t1')).rejects.toMatchObject({
       status: 401,
       code: 'UNAUTHORIZED',
       requestId: 'req-terminal',
@@ -454,7 +454,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const head = await client.requestTrackAudio('t1', { method: 'HEAD' })
+    const head = await client.media.requestTrackAudio('t1', { method: 'HEAD' })
     expect(head.status).toBe(200)
     expect(refreshCalls).toBe(1)
     const streamCalls = calls.filter((call) => call.url.includes('/stream'))
@@ -477,7 +477,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
     await terminal.client.login({ username: 'alice', password: 'pw' })
     await expect(
-      terminal.client.requestTrackAudio('t1', { method: 'HEAD' }),
+      terminal.client.media.requestTrackAudio('t1', { method: 'HEAD' }),
     ).rejects.toMatchObject({ status: 401, code: 'HTTP_401' })
     expect(terminalRefreshes).toBe(1)
     expect(terminal.client.isAuthenticated).toBe(false)
@@ -493,7 +493,7 @@ describe('direct media, artwork and scan SSE requests', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    await expect(client.requestTrackAudio('t1')).rejects.toMatchObject({
+    await expect(client.media.requestTrackAudio('t1')).rejects.toMatchObject({
       status: 302,
       code: 'REDIRECT_BLOCKED',
     })
@@ -518,12 +518,12 @@ describe('direct media, artwork and scan SSE requests', () => {
     const preAborted = new AbortController()
     preAborted.abort()
     await expect(
-      client.requestArtwork('a1', { signal: preAborted.signal }),
+      client.media.requestArtwork('a1', { signal: preAborted.signal }),
     ).rejects.toMatchObject({ status: 0, code: 'ABORTED' })
     expect(calls.filter((call) => call.url.includes('/artworks/'))).toHaveLength(0)
 
     const controller = new AbortController()
-    const request = client.requestTrackAudio('t1', { signal: controller.signal })
+    const request = client.media.requestTrackAudio('t1', { signal: controller.signal })
     await new Promise((resolve) => setTimeout(resolve, 1))
     const call = calls.find((item) => item.url.includes('/stream'))!
     expect(call.signal).not.toBeNull()
@@ -545,7 +545,7 @@ describe('playback tickets and stream abort boundaries', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const source = await client.createPlaybackTicket('track/1')
+    const source = await client.media.createPlaybackTicket('track/1')
     expect(source).toEqual({
       trackId: 'track/1',
       url: 'https://music.example.com/miusk/api/v1/playback/ticket-abc_123',
@@ -567,7 +567,7 @@ describe('playback tickets and stream abort boundaries', () => {
         return jsonResponse({ ticket, expiresAt: 1_800_000 }, 201)
       })
       await invalid.client.login({ username: 'alice', password: 'pw' })
-      await expect(invalid.client.createPlaybackTicket('t1')).rejects.toMatchObject({
+      await expect(invalid.client.media.createPlaybackTicket('t1')).rejects.toMatchObject({
         status: 201,
         code: 'INVALID_RESPONSE',
       })
@@ -578,7 +578,7 @@ describe('playback tickets and stream abort boundaries', () => {
       return jsonResponse({ ticket: 'valid_ticket-1', expiresAt: 0 }, 201)
     })
     await expiredShape.client.login({ username: 'alice', password: 'pw' })
-    await expect(expiredShape.client.createPlaybackTicket('t1')).rejects.toMatchObject({
+    await expect(expiredShape.client.media.createPlaybackTicket('t1')).rejects.toMatchObject({
       status: 201,
       code: 'INVALID_RESPONSE',
     })
@@ -623,9 +623,9 @@ describe('playback tickets and stream abort boundaries', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const pendingAudio = client.requestTrackAudio('t1')
+    const pendingAudio = client.media.requestTrackAudio('t1')
     await new Promise((resolve) => setTimeout(resolve, 1))
-    const sse = await client.openScanEvents()
+    const sse = await client.media.openScanEvents()
     const reader = sse.body!.getReader()
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('retry: 3000')
     const pendingRead = reader.read()
@@ -675,7 +675,7 @@ describe('playback tickets and stream abort boundaries', () => {
     })
 
     await client.login({ username: 'alice', password: 'pw' })
-    const firstStream = await client.requestTrackAudio('t1')
+    const firstStream = await client.media.requestTrackAudio('t1')
     const firstReader = firstStream.body!.getReader()
     expect((await firstReader.read()).value).toEqual(new Uint8Array([1]))
     const firstRead = firstReader.read()
@@ -685,14 +685,14 @@ describe('playback tickets and stream abort boundaries', () => {
     await expect(firstRead).rejects.toThrow()
     expect(client.currentUser?.id).toBe('user-b')
 
-    const secondStream = await client.requestTrackAudio('t2')
+    const secondStream = await client.media.requestTrackAudio('t2')
     const secondReader = secondStream.body!.getReader()
     expect((await secondReader.read()).value).toEqual(new Uint8Array([1]))
     const secondRead = secondReader.read()
     client.dispose()
     expect(activeSignal?.aborted).toBe(true)
     await expect(secondRead).rejects.toThrow()
-    await expect(client.requestTrackAudio('t3')).rejects.toMatchObject({ code: 'CLIENT_DISPOSED' })
+    await expect(client.media.requestTrackAudio('t3')).rejects.toMatchObject({ code: 'CLIENT_DISPOSED' })
   })
 })
 
@@ -703,7 +703,7 @@ test('API client never exposes tokens in error objects or playback URLs', async 
     return jsonResponse({ code: 'TRACK_NOT_FOUND', message: 'Missing' }, 404)
   })
   await client.login({ username: 'alice', password: 'pw' })
-  const source = await client.createPlaybackTicket('track-1').catch((error: unknown) => error)
+  const source = await client.media.createPlaybackTicket('track-1').catch((error: unknown) => error)
   expect(source).toBeInstanceOf(MiuskApiError)
   expect(String(source)).not.toContain('access-1')
   expect(JSON.stringify(source)).not.toContain('access-1')

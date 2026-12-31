@@ -1,34 +1,13 @@
+import { getAlbumDetail, getArtistDetail, getTrackDetail, getTrackLyrics, listGenres, queryAlbums, queryArtists, queryTracks, searchCatalog } from './catalog'
+import { createLibraryApi } from './library'
+import { createMetadataApi } from './metadata'
+import { createPlaylist, deletePlaylist, getFavorites, getPlaylistDetail, listFrequentPlayedAlbums, listFrequentPlayedTracks, listPlaylists, listRecentPlayedAlbums, listRecentPlayedTracks, starEntity, submitPlayBatch, unstarEntity, updatePlaylist } from './collection'
+import { type MiuskTransport, type ApiRequest } from './transport'
 import { describe, expect, test } from 'bun:test'
 import type { AuthResponse, UserProfileResponse } from '@miusk/shared'
 import {
   MiuskApiError,
   connectMiuskServer,
-  createLibraryApi,
-  createMetadataApi,
-  createPlaylist,
-  deletePlaylist,
-  getAlbumDetail,
-  getArtistDetail,
-  getFavorites,
-  getPlaylistDetail,
-  getTrackDetail,
-  getTrackLyrics,
-  listFrequentPlayedAlbums,
-  listFrequentPlayedTracks,
-  listGenres,
-  listPlaylists,
-  listRecentPlayedAlbums,
-  listRecentPlayedTracks,
-  queryAlbums,
-  queryArtists,
-  queryTracks,
-  searchCatalog,
-  starEntity,
-  submitPlayBatch,
-  unstarEntity,
-  updatePlaylist,
-  type ApiRequest,
-  type MiuskTransport,
   type ProbeFetch,
 } from './index'
 
@@ -522,7 +501,7 @@ describe('MiuskClient business methods', () => {
       return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404)
     })
 
-    await expect(client.listGenres()).rejects.toMatchObject({
+    await expect(client.catalog.listGenres()).rejects.toMatchObject({
       status: 0,
       code: 'NOT_AUTHENTICATED',
     })
@@ -531,7 +510,7 @@ describe('MiuskClient business methods', () => {
     await client.login({ username: 'alice', password: 'secret', deviceId: 'device-1' })
     calls.length = 0
 
-    const page = await client.queryAlbums({ limit: 10, offset: 0 })
+    const page = await client.catalog.queryAlbums({ limit: 10, offset: 0 })
     expect(page).toEqual({ items: [], total: 0, limit: 10, offset: 0 })
     expect(calls).toHaveLength(1)
     expect(calls[0].url).toBe('https://music.example.com/miusk/api/v1/albums?limit=10&offset=0')
@@ -541,7 +520,7 @@ describe('MiuskClient business methods', () => {
 
     let detailError: unknown
     try {
-      await client.getAlbumDetail('missing')
+      await client.catalog.getAlbumDetail('missing')
     } catch (error) {
       detailError = error
     }
@@ -577,8 +556,8 @@ describe('MiuskClient business methods', () => {
     await client.login({ username: 'alice', password: 'secret', deviceId: 'device-1' })
     calls.length = 0
 
-    const first = client.queryAlbums({ limit: 10 })
-    const second = client.queryAlbums({ limit: 10, offset: 0 })
+    const first = client.catalog.queryAlbums({ limit: 10 })
+    const second = client.catalog.queryAlbums({ limit: 10, offset: 0 })
     await waitFor(
       () =>
         unauthorizedCalls === 2 &&
@@ -741,7 +720,7 @@ describe('MiuskClient business methods', () => {
     })
 
     await client.login({ username: 'alice', password: 'secret', deviceId: 'device-1' })
-    const pendingGenres = client.listGenres()
+    const pendingGenres = client.catalog.listGenres()
     const pendingFavorites = client.collection.getFavorites()
     await waitFor(
       () =>

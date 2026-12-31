@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type { MetadataField, TrackMetadata, TrackResponse } from '@miusk/shared'
 import ErrorIcon from '~icons/material-symbols/error-outline-rounded'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -21,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastManager } from '@/components/ui/toast'
 import { useEditorGuard } from '@/hooks/use-editor-guard'
-import { loadTagBatchFn, saveTagBatchFn } from '@/server/catalog.functions'
+import { callApi, formatApiError, getApiClient, toApiError } from '@/api/client'
 import { ArtworkImage } from './artwork'
 import { TrackTagField } from './track-tag-field'
 import { prepareSelection, selectionMetadata } from './tag-selection'
@@ -40,17 +38,12 @@ interface Props {
 
 export function TrackTagDialog({ track, removeRecording, selection = [track], onSaved, onClose }: Props) {
   const ids = selection.map((item) => item.id)
-  const fetchTags = useServerFn(loadTagBatchFn)
   const [pending, setPending] = useState(false)
   const [dirty, setDirty] = useState(false)
   const guard = useEditorGuard(onClose, pending, dirty)
   const query = useQuery({
     queryKey: ['track-tags', ids],
-    queryFn: async () => {
-      const result = await fetchTags({ data: { ids } })
-      if (!result.ok) throw new Error(formatLibraryError(result.error))
-      return result.data
-    },
+    queryFn: () => callApi((api) => api.metadata.loadTagBatch({ ids })),
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
@@ -152,7 +145,6 @@ interface FormProps extends Props {
 }
 
 function TagForm({ items, track, removeRecording, selection = [], pending, setPending, onSaved, onClose, cancel, onDirtyChange, reload }: FormProps) {
-  const save = useServerFn(saveTagBatchFn)
   const batch = selection.length > 1
   const { meta, mixed } = useMemo(() => selectionMetadata(Object.values(items)), [items])
   const [album, setAlbum] = useState<AlbumResponse>()
@@ -246,12 +238,8 @@ function TagForm({ items, track, removeRecording, selection = [], pending, setPe
     if (pending || conflict || !dirty || Object.keys(errors).length) return
     setPending(true)
     try {
-      const result = await save({ data: { patches } })
-      if (!result.ok) {
-        setConflict(result.error.code === 'METADATA_VERSION_CONFLICT')
-        setError(formatLibraryError(result.error))
-        return
-      }
+      const api = await getApiClient()
+      await api.metadata.saveTagBatch({ patches })
       onClose()
       onSaved?.()
       toastManager.add({
@@ -263,8 +251,9 @@ function TagForm({ items, track, removeRecording, selection = [], pending, setPe
       void client.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY })
       void client.invalidateQueries({ queryKey: ['tag-suggestions'] })
       void router.invalidate()
-    } catch {
-      setError('保存失败，请稍后重试')
+    } catch (cause) {
+      setConflict(toApiError(cause).code === 'METADATA_VERSION_CONFLICT')
+      setError(formatApiError(cause))
     } finally {
       setPending(false)
     }

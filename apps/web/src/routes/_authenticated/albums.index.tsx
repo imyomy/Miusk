@@ -10,12 +10,7 @@ import type {
   BrowseScope,
   SortOrder,
 } from '@/features/music/albums-page'
-import { unwrapResult } from '@/lib/loader-result'
-import {
-  listGenresFn,
-  queryAlbumsFn,
-  searchCatalogFn,
-} from '@/server/catalog.functions'
+import { loadApi } from '@/api/loader'
 
 function sanitizeSort(raw: unknown): AlbumSort | undefined {
   if (
@@ -67,45 +62,35 @@ export const Route = createFileRoute('/_authenticated/albums/')({
     const page = deps.page ?? 1
     const offset = (page - 1) * ALBUMS_PAGE_SIZE
 
-    const [genresRes, catalogRes] = await Promise.all([
-      listGenresFn(),
-      queryText
-        ? searchCatalogFn({
-            data: { q: queryText, type: 'ALBUM', limit: 60 },
-          })
-        : queryAlbumsFn({
-            data: {
-              genreId: deps.genreId,
-              sort,
-              order,
-              limit: ALBUMS_PAGE_SIZE,
-              offset,
-            },
-          }),
-    ])
+    return loadApi('/albums', async (client) => {
+      if (queryText) {
+        const [genres, searchResult] = await Promise.all([
+          client.catalog.listGenres(),
+          client.catalog.searchCatalog({ q: queryText, type: 'ALBUM', limit: 60 }),
+        ])
+        return {
+          albums: searchResult.albums,
+          total: searchResult.albums.length,
+          genres,
+        }
+      }
 
-    const genres = unwrapResult(genresRes, '/albums')
-    if (queryText) {
-      const searchResult = unwrapResult(
-        catalogRes as Awaited<ReturnType<typeof searchCatalogFn>>,
-        '/albums',
-      )
+      const [genres, pageResult] = await Promise.all([
+        client.catalog.listGenres(),
+        client.catalog.queryAlbums({
+          genreId: deps.genreId,
+          sort,
+          order,
+          limit: ALBUMS_PAGE_SIZE,
+          offset,
+        }),
+      ])
       return {
-        albums: searchResult.albums,
-        total: searchResult.albums.length,
+        albums: pageResult.items,
+        total: pageResult.total,
         genres,
       }
-    }
-
-    const pageResult = unwrapResult(
-      catalogRes as Awaited<ReturnType<typeof queryAlbumsFn>>,
-      '/albums',
-    )
-    return {
-      albums: pageResult.items,
-      total: pageResult.total,
-      genres,
-    }
+    })
   },
   component: AlbumsRouteComponent,
 })

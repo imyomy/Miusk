@@ -6,9 +6,7 @@ import {
   TracksPage,
 } from '@/features/music/tracks-page'
 import type { TrackSort, TracksSearchParams } from '@/features/music/tracks-page'
-import { unwrapResult } from '@/lib/loader-result'
-import { listGenresFn, queryTracksFn } from '@/server/catalog.functions'
-import { listLibrariesFn } from '@/server/library.functions'
+import { loadApi } from '@/api/loader'
 
 function sanitizeSort(raw: unknown): TrackSort | undefined {
   if (
@@ -67,9 +65,9 @@ export const Route = createFileRoute('/_authenticated/tracks')({
     const page = deps.page ?? 1
     const offset = (page - 1) * TRACKS_PAGE_SIZE
 
-    const [tracksRes, librariesRes, genresRes] = await Promise.all([
-      queryTracksFn({
-        data: {
+    return loadApi('/tracks', async (client) => {
+      const [trackPage, libraries, genres] = await Promise.all([
+        client.catalog.queryTracks({
           q: deps.q?.trim() || undefined,
           libraryId: deps.libraryId,
           genreId: deps.genreId,
@@ -77,21 +75,17 @@ export const Route = createFileRoute('/_authenticated/tracks')({
           order,
           limit: TRACKS_PAGE_SIZE,
           offset,
-        },
-      }),
-      listLibrariesFn(),
-      listGenresFn(),
-    ])
-
-    const trackPage = unwrapResult(tracksRes, '/tracks')
-    const libraries = unwrapResult(librariesRes, '/tracks')
-    const genres = unwrapResult(genresRes, '/tracks')
-    return {
-      tracks: trackPage.items,
-      total: trackPage.total,
-      libraries,
-      genres,
-    }
+        }),
+        client.library.listLibraries(),
+        client.catalog.listGenres(),
+      ])
+      return {
+        tracks: trackPage.items,
+        total: trackPage.total,
+        libraries,
+        genres,
+      }
+    })
   },
   component: TracksRouteComponent,
 })

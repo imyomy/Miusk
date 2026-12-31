@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import type { TrackResponse, TrackMatch, MetadataProvider, MatchPreview } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,8 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { toastManager } from '@/components/ui/toast'
 import { formatTrackDuration } from '@/lib/format'
-import { loadTagBatchFn, loadMediaFn } from '@/server/catalog.functions'
-import { resolveMatchFn, previewMatchFn, applyMatchFn } from '@/server/scrape.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 import { MatchFields, type Version } from './match-fields'
 import {
   MatchChanges,
@@ -24,7 +22,6 @@ import {
   MatchError,
   NoSources,
   once,
-  unwrap,
   useMatchSources,
 } from './match-common'
 import { MatchSearch } from './match-search'
@@ -40,26 +37,22 @@ export function MatchDialog({
   onSaved?: () => void
 }) {
   const sources = useMatchSources()
-  const tags = useServerFn(loadTagBatchFn)
-  const media = useServerFn(loadMediaFn)
-  const resolve = useServerFn(resolveMatchFn)
-  const preview = useServerFn(previewMatchFn)
-  const apply = useServerFn(applyMatchFn)
   const client = useQueryClient()
   const router = useRouter()
   const id = track.id
   const context = useQuery({
     ...once,
     queryKey: ['online-match', 'context', id],
-    queryFn: async () => {
-      const [batch, current] = await Promise.all([
-        tags({ data: { ids: [id] } }),
-        media({ data: { id } }),
-      ])
-      const meta = unwrap(batch)[id]
-      if (meta.revision !== unwrap(current).revision) throw Error('曲目已更新，请重试')
-      return { meta, lyrics: unwrap(current).lyrics }
-    },
+    queryFn: () =>
+      callApi(async (api) => {
+        const [batch, current] = await Promise.all([
+          api.metadata.loadTagBatch({ ids: [id] }),
+          api.metadata.loadMedia(id),
+        ])
+        const meta = batch[id]
+        if (meta.revision !== current.revision) throw Error('曲目已更新，请重试')
+        return { meta, lyrics: current.lyrics }
+      }),
   })
   const [ready, setReady] = useState<Version[]>([])
   const [stage, setStage] = useState<'search' | 'add' | 'fields' | 'confirm'>('search')
@@ -97,7 +90,11 @@ export function MatchDialog({
     setBusy(true)
     setError('')
     try {
-      const result = unwrap(await resolve({ data: { ...target, candidateId: item.candidateId } }))
+      const api = await getApiClient()
+      const result = await api.scrape.resolveMatch(target.id, {
+        revision: target.revision,
+        candidateId: item.candidateId,
+      })
       const old = replace ?? ready.find((v) => v.id === replacing)
       const next = { ...source, result, item }
       if (old) {
@@ -114,7 +111,7 @@ export function MatchDialog({
       }
       go('fields')
     } catch (e) {
-      setError((e as Error).message)
+      setError(formatApiError(e))
     } finally {
       setBusy(false)
     }
@@ -123,8 +120,15 @@ export function MatchDialog({
     setBusy(true)
     setError('')
     try {
+      const api = await getApiClient()
       if (!plan) {
-        const result = unwrap(await preview({ data: { ...target, choices } }))
+        const cleanChoices = Object.fromEntries(
+          Object.entries(choices).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+        )
+        const result = await api.scrape.previewMatch(target.id, {
+          revision: target.revision,
+          choices: cleanChoices,
+        })
         if (!Object.keys(result.changes).length) setError('所选内容与当前曲目相同')
         else {
           setPlan(result)
@@ -132,14 +136,17 @@ export function MatchDialog({
         }
         return
       }
-      unwrap(await apply({ data: { ...target, previewId: plan.previewId } }))
+      await api.scrape.applyMatch(target.id, {
+        revision: target.revision,
+        previewId: plan.previewId,
+      })
       onSaved?.()
       close()
       if (!onSaved) toastManager.add({ type: 'success', title: '在线元数据已保存到曲库' })
       void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'online-match' })
       void router.invalidate()
     } catch (e) {
-      setError((e as Error).message)
+      setError(formatApiError(e))
     } finally {
       setBusy(false)
     }

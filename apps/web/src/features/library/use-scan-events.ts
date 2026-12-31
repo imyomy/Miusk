@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ScanEventSnapshot, ScanProgressEvent } from '@miusk/shared'
+import type { ScanProgressEvent } from '@miusk/shared'
+import { streamScanEvents, type ScanStreamConnectionState } from '@/api/scan-events'
+import { useApiClient } from '@/api/use-connection'
 
-export type ScanStreamConnectionState =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'closed'
+export type { ScanStreamConnectionState }
 
 const TERMINAL_PHASES = new Set<ScanProgressEvent['phase']>([
   'COMPLETED',
@@ -19,9 +16,7 @@ function toLibraryMap(
 ): Map<string, ScanProgressEvent> {
   const map = new Map<string, ScanProgressEvent>()
   for (const event of events) {
-    if (!TERMINAL_PHASES.has(event.phase)) {
-      map.set(event.libraryId, event)
-    }
+    if (!TERMINAL_PHASES.has(event.phase)) map.set(event.libraryId, event)
   }
   return map
 }
@@ -39,6 +34,7 @@ export function useScanEvents({
   onScanTerminal,
   onSnapshotSync,
 }: UseScanEventsOptions) {
+  const client = useApiClient()
   const [activeScanByLibrary, setActiveScanByLibrary] = useState<
     Map<string, ScanProgressEvent>
   >(() => toLibraryMap(initialActiveScans))
@@ -51,21 +47,16 @@ export function useScanEvents({
   onSnapshotSyncRef.current = onSnapshotSync
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !client) {
       setConnectionState('idle')
       return
     }
-
+    const controller = new AbortController()
     setConnectionState('connecting')
-    const source = new EventSource('/api/scans/events')
-
-    source.onopen = () => {
-      setConnectionState('connected')
-    }
-
-    source.addEventListener('snapshot', (message) => {
-      try {
-        const snapshot = JSON.parse(message.data) as ScanEventSnapshot
+    void streamScanEvents(client.media, {
+      signal: controller.signal,
+      onStateChange: setConnectionState,
+      onSnapshot: (snapshot) => {
         const next = toLibraryMap(snapshot.activeScans ?? [])
         let lostActive = false
         setActiveScanByLibrary((prev) => {
@@ -77,17 +68,9 @@ export function useScanEvents({
           }
           return next
         })
-        if (lostActive) {
-          onSnapshotSyncRef.current?.()
-        }
-      } catch {
-        // Ignore malformed snapshot frame
-      }
-    })
-
-    source.addEventListener('scan_progress', (message) => {
-      try {
-        const event = JSON.parse(message.data) as ScanProgressEvent
+        if (lostActive) onSnapshotSyncRef.current?.()
+      },
+      onProgress: (event) => {
         if (TERMINAL_PHASES.has(event.phase)) {
           setActiveScanByLibrary((prev) => {
             if (!prev.has(event.libraryId)) return prev
@@ -103,23 +86,14 @@ export function useScanEvents({
             return next
           })
         }
-      } catch {
-        // Ignore malformed progress frame
-      }
+      },
+    }).catch(() => {
+      if (!controller.signal.aborted) setConnectionState('closed')
     })
-
-    source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED) {
-        setConnectionState('closed')
-      } else {
-        setConnectionState('reconnecting')
-      }
-    }
-
     return () => {
-      source.close()
+      controller.abort()
     }
-  }, [enabled])
+  }, [enabled, client])
 
   const activeScans = useMemo(
     () => Array.from(activeScanByLibrary.values()),

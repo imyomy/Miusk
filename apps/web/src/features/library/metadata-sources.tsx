@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, type ProviderSettings } from '@miusk/shared'
+import type { ProviderSettings } from '@miusk/shared'
 import AddIcon from '~icons/material-symbols/add-rounded'
 import { PageSection } from '@/components/layout/page-section'
 import {
@@ -12,32 +11,26 @@ import {
 } from '@/components/ui/segmented-list'
 import { ConnectedButtonGroup, ConnectedButtonGroupItem } from '@/components/ui/button-group'
 import { toastManager } from '@/components/ui/toast'
-import { configureProvidersFn, listProvidersFn } from '@/server/scrape.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 import { PluginCatalogDialog } from './plugin-catalog-dialog'
 
 export function MetadataSources() {
-  const list = useServerFn(listProvidersFn)
-  const save = useServerFn(configureProvidersFn)
   const client = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [pending, setPending] = useState(false)
   const query = useQuery({
     queryKey: ['metadata-sources'],
-    queryFn: async () => {
-      const result = await list({ data: { manage: true } })
-      if (!result.ok) throw Error(formatLibraryError(result.error))
-      return result.data
-    },
+    queryFn: () => callApi((api) => api.scrape.listProviders(true)),
   })
   async function update(settings: ProviderSettings) {
     setPending(true)
     try {
-      const result = await save({ data: settings })
-      if (!result.ok) throw Error(formatLibraryError(result.error))
-      client.setQueryData(['metadata-sources'], result.data)
+      const api = await getApiClient()
+      const data = await api.scrape.configureProviders(settings)
+      client.setQueryData(['metadata-sources'], data)
       toastManager.add({ type: 'success', title: '在线来源已更新' })
     } catch (e) {
-      toastManager.add({ type: 'error', title: '更新失败', description: (e as Error).message })
+      toastManager.add({ type: 'error', title: '更新失败', description: formatApiError(e) })
     } finally {
       setPending(false)
     }

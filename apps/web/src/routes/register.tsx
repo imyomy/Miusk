@@ -1,15 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Link,
   createFileRoute,
   redirect,
   useRouter,
 } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import ShieldAlertIcon from '~icons/material-symbols/gpp-maybe-outline-rounded'
 import type { FormEvent } from 'react'
+import { AuthServerField, useAuthServerSelection } from '@/components/layout/auth-server'
 import { AuthStage } from '@/components/layout/auth-stage'
 import { PasswordInput } from '@/components/layout/password-input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -17,20 +16,19 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { formatClientError } from '@/lib/format'
-import {
-  getAuthStatusFn,
-  getCurrentUserFn,
-  registerFn,
-} from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
+import { getAuthStatus, getCurrentUser } from '@/api/auth'
+import { getConnectionRuntime } from '@/api/runtime'
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/
 
 export const Route = createFileRoute('/register')({
   beforeLoad: async () => {
-    const user = await getCurrentUserFn().catch(() => null)
+    const user = await getCurrentUser().catch(() => null)
     if (user) {
       throw redirect({ to: '/dashboard' })
     }
-    const authStatus = await getAuthStatusFn()
+    const authStatus = await getAuthStatus()
     return { authStatus }
   },
   head: ({ match }) => {
@@ -48,9 +46,16 @@ export const Route = createFileRoute('/register')({
 })
 
 function RegisterPage() {
-  const { authStatus } = Route.useRouteContext()
+  const { authStatus: initialAuthStatus } = Route.useRouteContext()
   const router = useRouter()
-  const submitRegister = useServerFn(registerFn)
+  const [authStatus, setAuthStatus] = useState(initialAuthStatus)
+  const selection = useAuthServerSelection(async (authenticated) => {
+    if (authenticated) {
+      await router.navigate({ to: '/dashboard', replace: true })
+      return
+    }
+    setAuthStatus(await getAuthStatus())
+  })
 
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -61,11 +66,19 @@ function RegisterPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isPending, setIsPending] = useState(false)
 
+  useEffect(() => {
+    setPassword('')
+    setConfirmPassword('')
+    setConfirmError(null)
+    setErrorMessage(null)
+  }, [selection.connectedUrl])
+
   const isFirstRun = Boolean(
-    authStatus.status && !authStatus.status.initialized,
+    selection.connectedUrl && authStatus.status && !authStatus.status.initialized,
   )
   const isClosed = Boolean(
-    authStatus.status &&
+    selection.connectedUrl &&
+      authStatus.status &&
       authStatus.status.initialized &&
       !authStatus.status.registrationEnabled,
   )
@@ -74,28 +87,37 @@ function RegisterPage() {
     event.preventDefault()
     setErrorMessage(null)
     setConfirmError(null)
+    if (!selection.canSubmit) {
+      setErrorMessage(
+        selection.error ??
+          (selection.connectedUrl && selection.needsConfirmation
+            ? '请先点击「切换」确认新服务器地址'
+            : '请先连接并确认服务器地址'),
+      )
+      return
+    }
+    const trimmedUsername = username.trim()
+    if (!USERNAME_PATTERN.test(trimmedUsername)) {
+      setErrorMessage('用户名仅支持字母、数字、点、下划线和连字符')
+      return
+    }
     if (password !== confirmPassword) {
       setConfirmError('两次输入的密码不一致')
       return
     }
     setIsPending(true)
     try {
-      const result = await submitRegister({
-        data: {
-          username,
-          password,
-          displayName: displayName.trim() || undefined,
-          email: email.trim() || undefined,
-        },
+      const client = await getApiClient()
+      await client.register({
+        deviceId: getConnectionRuntime().getDeviceId(),
+        username: trimmedUsername,
+        password,
+        displayName: displayName.trim() || null,
+        email: email.trim() || null,
       })
-      if (!result.ok) {
-        setErrorMessage(formatAuthError(result.error))
-        return
-      }
-      await router.invalidate()
-      await router.navigate({ to: '/dashboard' })
+      await router.navigate({ to: '/dashboard', replace: true })
     } catch (error) {
-      setErrorMessage(formatClientError(error, '注册失败，请稍后重试'))
+      setErrorMessage(formatApiError(error, 'auth'))
     } finally {
       setIsPending(false)
     }
@@ -119,10 +141,12 @@ function RegisterPage() {
       }
     >
       <div className="flex flex-col gap-5">
-        {authStatus.backendUnavailable && (
+        <AuthServerField selection={selection} disabled={isPending} />
+
+        {selection.connectedUrl && authStatus.backendUnavailable && (
           <Alert variant="warning">
             <AlertCircleIcon aria-hidden="true" />
-            <AlertTitle>服务暂不可达</AlertTitle>
+            <AlertTitle>无法读取服务状态</AlertTitle>
             <AlertDescription>{authStatus.error}</AlertDescription>
           </Alert>
         )}
@@ -234,7 +258,12 @@ function RegisterPage() {
                 )}
               </Field>
 
-              <Button className="mt-2 w-full" loading={isPending} type="submit">
+              <Button
+                className="mt-2 w-full"
+                disabled={!selection.canSubmit}
+                loading={isPending}
+                type="submit"
+              >
                 {isFirstRun ? '创建管理员账户' : '注册并登录'}
               </Button>
             </Form>

@@ -36,6 +36,7 @@ async function profile(kind) {
     </QueryClientProvider>,
   )
   await wait()
+  for (let n = 0; n < 20 && !document.querySelector('main button'); n++) await wait()
   await click('main button')
   for (let n = 0; n < 20 && !document.querySelector('summary'); n++) await wait()
   await click('summary')
@@ -142,4 +143,4 @@ async function run() {
   if (window.closeCount !== 1) throw new Error('discard lyrics close')
   document.body.dataset.result = 'passed'
 }
-run().catch(error => { document.body.dataset.result = error.message })
+run().catch(error => { document.body.dataset.result = error.stack })

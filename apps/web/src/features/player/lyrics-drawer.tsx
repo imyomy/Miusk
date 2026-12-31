@@ -1,8 +1,6 @@
 import {Dialog} from '@base-ui/react/dialog'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {keepPreviousData, useQuery} from '@tanstack/react-query'
-import {useServerFn} from '@tanstack/react-start'
-import {formatLibraryError} from '@miusk/shared'
 import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded'
 import ExitFullscreenIcon from '~icons/material-symbols/fullscreen-exit-rounded'
 import MyLocationIcon from '~icons/material-symbols/my-location-rounded'
@@ -42,7 +40,7 @@ import {Skeleton} from '@/components/ui/skeleton'
 import {Tooltip, TooltipPopup, TooltipTrigger} from '@/components/ui/tooltip'
 import {buildLyricsVariantLabels, formatLyricsMeta} from '@/lib/format'
 import {cn} from '@/lib/utils'
-import {getTrackLyricsFn} from '@/server/catalog.functions'
+import {callApi} from '@/api/client'
 import {ArtworkImage} from '@/features/music/artwork'
 import {PlaybackControls, PlaybackProgress} from './playback-controls'
 import {usePlayer} from './player-context'
@@ -55,7 +53,6 @@ interface LyricsDrawerProps {
 
 export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps) {
   const {currentTrack, duration, seek, getAudioElement} = usePlayer()
-  const fetchLyrics = useServerFn(getTrackLyricsFn)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const [expandedDrawer, setExpanded] = useState(false)
@@ -68,11 +65,8 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
     queryKey: ['track-lyrics', currentTrack?.id],
     queryFn: async () => {
       if (!currentTrack?.id) return []
-      const result = await fetchLyrics({data: {id: currentTrack.id}})
-      if (!result.ok) {
-        throw new Error(formatLibraryError(result.error))
-      }
-      return result.data.lyrics
+      const data = await callApi((client) => client.catalog.getTrackLyrics(currentTrack.id))
+      return data.lyrics
     },
     enabled: open && Boolean(currentTrack?.id),
     placeholderData: keepPreviousData,

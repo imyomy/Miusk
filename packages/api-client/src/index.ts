@@ -29,20 +29,10 @@ export type {
   SessionLossReason,
   TrackAudioRequestOptions,
 } from './client'
-export {
-  getAlbumDetail,
-  getArtistDetail,
-  getTrackDetail,
-  getTrackLyrics,
-  listGenres,
-  queryAlbums,
-  queryArtists,
-  queryTracks,
-  searchCatalog,
-} from './catalog'
 export type {
   AlbumSort,
   ArtistSort,
+  CatalogApi,
   QueryAlbumsParams,
   QueryArtistsParams,
   QueryTracksParams,
@@ -50,37 +40,17 @@ export type {
   SortOrder,
   TrackSort,
 } from './catalog'
-export { createLibraryApi } from './library'
+export type { MediaApi } from './media'
 export type {
   LibraryApi,
   ListRecentTracksParams,
   ListScanJobsParams,
 } from './library'
-export { createMetadataApi } from './metadata'
 export type { MetadataApi } from './metadata'
-export { createAccountAuthApi, createAuthApi } from './auth'
-export type { AccountAuthApi, AuthApi } from './auth'
-export { createScrapeApi } from './scrape'
+export type { AccountAuthApi } from './auth'
 export type { ScrapeApi } from './scrape'
-export {
-  createCollectionApi,
-  createPlaylist,
-  deletePlaylist,
-  getFavorites,
-  getPlaylistDetail,
-  listFrequentPlayedAlbums,
-  listFrequentPlayedTracks,
-  listPlaylists,
-  listRecentPlayedAlbums,
-  listRecentPlayedTracks,
-  starEntity,
-  submitPlayBatch,
-  unstarEntity,
-  updatePlaylist,
-} from './collection'
 export type {
   CollectionApi,
   FavoriteTarget,
   PlayStatsQueryParams,
 } from './collection'
-export type { ApiMethod, ApiRequest, MiuskTransport } from './transport'

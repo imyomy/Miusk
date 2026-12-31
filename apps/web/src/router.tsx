@@ -1,8 +1,5 @@
-import { createRouter as createTanStackRouter } from '@tanstack/react-router'
+import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
-
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-
 import {
   NotFoundPage,
   PageError,
@@ -13,7 +10,7 @@ import { getContext } from './integrations/tanstack-query/root-provider'
 export function getRouter() {
   const context = getContext()
 
-  const router = createTanStackRouter({
+  return createRouter({
     routeTree,
     context,
     scrollRestoration: true,
@@ -25,10 +22,6 @@ export function getRouter() {
     defaultNotFoundComponent: NotFoundPage,
     defaultPendingComponent: PagePending,
   })
-
-  setupRouterSsrQueryIntegration({ router, queryClient: context.queryClient })
-
-  return router
 }
 
 declare module '@tanstack/react-router' {

@@ -1,12 +1,8 @@
-import { useEffect, useState } from 'react'
-import {
-  AlbumIcon,
-  ArtistIcon,
-  PlaylistIcon,
-  TrackIcon,
-} from '@/components/icons'
-import { artworkUrl } from '@/lib/artwork-url'
-import type { ArtworkSize } from '@/lib/artwork-url'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlbumIcon, ArtistIcon, PlaylistIcon, TrackIcon } from '@/components/icons'
+import { useImage } from '@/api/use-image'
+import { useApiClient } from '@/api/use-connection'
+import type { ArtworkSize } from '@miusk/api-client'
 import { cn } from '@/lib/utils'
 
 type ArtworkFallbackKind = 'album' | 'artist' | 'track' | 'playlist'
@@ -36,16 +32,49 @@ export function ArtworkImage({
   fallbackText,
   iconClassName,
 }: ArtworkImageProps) {
-  const [failed, setFailed] = useState(false)
+  const client = useApiClient()
   const resolvedSize = size ?? (thumbnail ? 128 : null)
+  const key = artworkId ? `${artworkId}:${resolvedSize ?? 'original'}` : null
+  const [nearKey, setNearKey] = useState<string | null>(null)
+  const rootRef = useRef<HTMLElement | null>(null)
+  const setRoot = useCallback((node: HTMLElement | null) => {
+    rootRef.current = node
+  }, [])
+  const shouldLoad = Boolean(
+    artworkId && client && key && (priority || nearKey === key),
+  )
 
   useEffect(() => {
-    setFailed(false)
-  }, [artworkId, resolvedSize])
+    if (!artworkId || !client || !key) {
+      setNearKey(null)
+      return
+    }
+    if (priority) return
+    const node = rootRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setNearKey(key)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        setNearKey(key)
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [artworkId, client, key, priority])
+
+  const image = useImage(artworkId && shouldLoad
+    ? { kind: 'artwork', id: artworkId, size: resolvedSize }
+    : null)
 
   const shapeClass = shape === 'circle' ? 'rounded-full' : 'rounded-[12px]'
+  const visible = image.url
 
-  if (!artworkId || failed) {
+  if (!artworkId || !visible) {
     const FallbackIcon =
       kind === 'artist'
         ? ArtistIcon
@@ -62,6 +91,7 @@ export function ArtworkImage({
           shapeClass,
           className,
         )}
+        ref={setRoot}
       >
         {fallbackText ?? (
           <FallbackIcon className={cn('size-1/2 max-h-12 max-w-12', iconClassName)} />
@@ -73,17 +103,12 @@ export function ArtworkImage({
   return (
     <img
       alt={alt}
-      className={cn(
-        'shrink-0 bg-muted object-cover',
-        shapeClass,
-        className,
-      )}
+      className={cn('shrink-0 bg-muted object-cover', shapeClass, className)}
       decoding="async"
       draggable={false}
-      fetchPriority={priority ? 'high' : undefined}
-      loading={priority ? 'eager' : 'lazy'}
-      onError={() => setFailed(true)}
-      src={artworkUrl(artworkId, resolvedSize)}
+      onError={image.onError}
+      ref={setRoot}
+      src={visible}
     />
   )
 }

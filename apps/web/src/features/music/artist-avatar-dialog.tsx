@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import ErrorIcon from '~icons/material-symbols/error-outline-rounded'
-import { formatLibraryError, type ArtistAvatarEdit, type ArtistResponse } from '@miusk/shared'
+import type { ArtistAvatarEdit, ArtistResponse } from '@miusk/shared'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup, ConnectedButtonGroup, ConnectedButtonGroupItem } from '@/components/ui/button-group'
@@ -12,7 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { toastManager } from '@/components/ui/toast'
 import { getUserInitials } from '@/lib/format'
-import { listArtistAvatarCoversFn, saveArtistAvatarFn } from '@/server/catalog.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 import { ArtworkImage } from './artwork'
 
 type Choice = { kind: 'upload'; dataUrl: string } | { kind: 'cover'; artworkId: string }
@@ -24,8 +23,6 @@ interface ArtistAvatarDialogProps {
 }
 
 export function ArtistAvatarDialog({ artist, onOpenChange, open }: ArtistAvatarDialogProps) {
-  const save = useServerFn(saveArtistAvatarFn)
-  const listCovers = useServerFn(listArtistAvatarCoversFn)
   const router = useRouter()
   const client = useQueryClient()
   const picker = useRef<HTMLInputElement>(null)
@@ -39,11 +36,7 @@ export function ArtistAvatarDialog({ artist, onOpenChange, open }: ArtistAvatarD
     queryKey: ['artist-avatar-covers', artist.id],
     enabled: open && mode === 'cover',
     retry: false,
-    queryFn: async () => {
-      const result = await listCovers({ data: { id: artist.id } })
-      if (!result.ok) throw new Error(formatLibraryError(result.error))
-      return result.data
-    },
+    queryFn: () => callApi((api) => api.metadata.listArtistAvatarCovers(artist.id)),
   })
   const initials = getUserInitials(artist.name.split(/[（(]/)[0], artist.name)
 
@@ -77,17 +70,14 @@ export function ArtistAvatarDialog({ artist, onOpenChange, open }: ArtistAvatarD
     setError('')
     setSaving(true)
     try {
-      const result = await save({ data: { id: artist.id, ...payload } })
-      if (!result.ok) {
-        setError(formatLibraryError(result.error))
-        return
-      }
+      const api = await getApiClient()
+      await api.metadata.saveArtistAvatar(artist.id, payload)
       close()
       toastManager.add({ type: 'success', title: successTitle })
       void client.invalidateQueries()
       void router.invalidate()
-    } catch {
-      setError('保存失败，请重试')
+    } catch (cause) {
+      setError(formatApiError(cause))
     } finally {
       setSaving(false)
     }

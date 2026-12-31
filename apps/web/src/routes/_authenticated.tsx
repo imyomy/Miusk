@@ -4,10 +4,8 @@ import {
   createFileRoute,
   redirect,
   useMatches,
-  useRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import SearchIcon from '~icons/material-symbols/search-rounded'
 import type {
   AlbumDetailResponse,
@@ -41,7 +39,9 @@ import {
 import { restoreFocus } from '@/lib/focus'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { getCurrentUserFn, logoutFn } from '@/server/auth.functions'
+import { getCurrentUser } from '@/api/auth'
+import { getConnectionRuntime } from '@/api/runtime'
+import { useConnectionSnapshot } from '@/api/use-connection'
 
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': '概览',
@@ -95,7 +95,7 @@ function resolveTopBarMeta(
 
 export const Route = createFileRoute('/_authenticated')({
   beforeLoad: async ({ location }) => {
-    const user = await getCurrentUserFn()
+    const user = await getCurrentUser()
     if (!user) {
       throw redirect({
         to: '/login',
@@ -114,8 +114,7 @@ export const Route = createFileRoute('/_authenticated')({
 })
 
 function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
-  const router = useRouter()
-  const submitLogout = useServerFn(logoutFn)
+  const runtime = getConnectionRuntime()
   const { resolvedTheme, setTheme } = useTheme()
   const { currentTrack } = usePlayer()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
@@ -179,9 +178,7 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
   const handleLogout = async () => {
     setIsLoggingOut(true)
     try {
-      await submitLogout()
-      await router.invalidate()
-      await router.navigate({ to: '/login' })
+      await runtime.logout()
     } finally {
       setIsLoggingOut(false)
     }
@@ -305,13 +302,16 @@ function AuthenticatedShell({ user }: { user: UserProfileResponse }) {
 
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
+  const snapshot = useConnectionSnapshot()
+  if (snapshot.status !== 'ready' || snapshot.userId !== user.id) return null
+  const serverUrl = snapshot.connection.serverUrl
   const permissionKey = [
     user.role,
     ...[...user.permissions].sort(),
   ].join(',')
   return (
-    <PlayerProvider key={user.id} userId={user.id}>
-      <TaskHistory key={`${user.id}:${permissionKey}`}>
+    <PlayerProvider key={`${serverUrl}:${user.id}`} serverUrl={serverUrl} userId={user.id}>
+      <TaskHistory key={`${serverUrl}:${user.id}:${permissionKey}`}>
         <AuthenticatedShell user={user} />
       </TaskHistory>
     </PlayerProvider>

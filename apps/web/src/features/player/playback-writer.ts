@@ -1,4 +1,5 @@
 import type { TrackResponse } from '@miusk/shared'
+import { getScopedStorageKey } from '@/api/storage'
 import {
   clearPersistedPlayback,
   savePersistedCursor,
@@ -10,8 +11,8 @@ import {
 
 // Only explicit player actions claim ownership. Restoring, native media events
 // and automatic transitions must never take it back from another tab.
-export function createPlaybackWriter(userId: string, storage?: StorageLike) {
-  const key = `miusk.player.writer.v1:${userId}`
+export function createPlaybackWriter(serverUrl: string, userId: string, storage?: StorageLike) {
+  const key = getScopedStorageKey(serverUrl, userId, 'player.writer.v1')
   let owner: string | undefined
   let savedQueue: TrackResponse[] | undefined
   let savedWindow: PersistedQueueWindow | null = null
@@ -50,11 +51,12 @@ export function createPlaybackWriter(userId: string, storage?: StorageLike) {
       index < savedWindow.start ||
       index >= savedWindow.start + savedWindow.length
     ) {
-      savedWindow = savePersistedQueue(userId, queue, index, storage)
+      savedWindow = savePersistedQueue(serverUrl, userId, queue, index, storage)
       if (!savedWindow) return
       savedQueue = queue
     }
     savePersistedCursor(
+      serverUrl,
       userId,
       { ...cursor, currentIndex: index - savedWindow.start },
       storage,
@@ -64,7 +66,7 @@ export function createPlaybackWriter(userId: string, storage?: StorageLike) {
   function clear() {
     savedQueue = undefined
     // Explicitly closing a restored queue also invalidates older writers.
-    clearPersistedPlayback(userId, storage)
+    clearPersistedPlayback(serverUrl, userId, storage)
     try {
       const target = storage ?? window.localStorage
       target.removeItem(key)

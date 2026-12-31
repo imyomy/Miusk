@@ -2,8 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
 import { PlaylistsPage } from '@/features/music/playlists-page'
 import type { PlaylistsTab } from '@/features/music/playlists-page'
-import { unwrapResult } from '@/lib/loader-result'
-import { listPlaylistsFn } from '@/server/collection.functions'
+import { loadApi } from '@/api/loader'
 
 export const Route = createFileRoute('/_authenticated/playlists/')({
   validateSearch: (search: Record<string, unknown>): { tab?: PlaylistsTab } => ({
@@ -14,10 +13,9 @@ export const Route = createFileRoute('/_authenticated/playlists/')({
       throw redirect({ to: '/forbidden' })
     }
   },
-  loader: async () => {
-    const res = await listPlaylistsFn()
-    return { playlists: unwrapResult(res, '/playlists') }
-  },
+  loader: async () => ({
+    playlists: await loadApi('/playlists', (client) => client.collection.listPlaylists()),
+  }),
   component: PlaylistsRouteComponent,
 })
 

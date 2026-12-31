@@ -1,7 +1,5 @@
 import { useCallback, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type {
   ArtistSplitConfig,
   LibraryResponse,
@@ -13,8 +11,7 @@ import {
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import { cancelScanFn } from '@/server/library.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 import { MetadataSources } from './metadata-sources'
 import { ActiveScansPanel } from './active-scans-panel'
 import { LibrarySourcesSection } from './library-sources-section'
@@ -48,7 +45,6 @@ export function LibrariesPage({
   jobId,
 }: LibrariesPageProps) {
   const router = useRouter()
-  const doCancelScan = useServerFn(cancelScanFn)
   const [cancellingIds, setCancellingIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -98,15 +94,8 @@ export function LibrariesPage({
   const handleStopScan = async (libraryId: string) => {
     setCancellingIds((prev) => new Set(prev).add(libraryId))
     try {
-      const result = await doCancelScan({ data: { id: libraryId } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '停止扫描失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.library.cancelScan(libraryId)
       toastManager.add({
         title: '已请求停止扫描',
         type: 'info',
@@ -114,7 +103,7 @@ export function LibrariesPage({
     } catch (error) {
       toastManager.add({
         title: '停止扫描失败',
-        description: formatClientError(error, '停止扫描失败，请稍后重试'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {

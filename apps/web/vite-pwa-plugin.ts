@@ -21,7 +21,7 @@ export function miuskPwaPlugin(): Plugin {
       if (envName && envName !== 'client') return
       built = true
 
-      const clientDist = path.resolve(rootDir, 'dist/client')
+      const clientDist = path.resolve(rootDir, 'dist')
       const swSrc = path.resolve(rootDir, 'src/sw.ts')
       const swOut = path.resolve(clientDist, 'sw.js')
 
@@ -52,6 +52,7 @@ export function miuskPwaPlugin(): Plugin {
         swDest: swOut,
         globDirectory: clientDist,
         globPatterns: [
+          'index.html',
           'offline.html',
           'manifest.webmanifest',
           'favicon.svg',

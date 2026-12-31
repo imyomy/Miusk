@@ -104,9 +104,9 @@ export class Session {
     }
   }
 
-  save(session: RefreshSession | null): void {
+  save(session: RefreshSession | null, reason?: SessionLossReason): void {
     try {
-      this.onRefreshSessionChange?.(session)
+      this.onRefreshSessionChange?.(session, reason)
     } catch {
       // Host storage may be unavailable; keep the in-memory session usable.
     }
@@ -114,7 +114,7 @@ export class Session {
 
   lose(reason: SessionLossReason): void {
     this.invalidate()
-    this.save(null)
+    this.save(null, reason)
     for (const listener of [...this.#sessionLostListeners]) {
       try {
         listener(reason)

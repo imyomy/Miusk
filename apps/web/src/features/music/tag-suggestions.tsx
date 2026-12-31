@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useServerFn } from '@tanstack/react-start'
 import { useQuery } from '@tanstack/react-query'
 import type { AlbumResponse } from '@miusk/shared'
-import { searchCatalogFn } from '@/server/catalog.functions'
+import { getApiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { ArtworkImage } from './artwork'
 
@@ -17,7 +16,6 @@ export function TagSuggestions({
   choose: (value: string) => void
   selectAlbum?: (album: AlbumResponse) => void
 }) {
-  const search = useServerFn(searchCatalogFn)
   const parts = album ? [value] : value.split(/\s+\/\s+|[;；]/)
   const term = parts.pop()?.trim() ?? ''
   const [q, setQ] = useState('')
@@ -29,8 +27,12 @@ export function TagSuggestions({
     queryKey: ['tag-suggestions', album, q],
     enabled: !!q && q === term,
     queryFn: async () => {
-      const result = await search({ data: { q, type: album ? 'ALBUM' : 'ARTIST', limit: 5 } })
-      return result.ok ? result.data : null
+      try {
+        const client = await getApiClient()
+        return await client.catalog.searchCatalog({ q, type: album ? 'ALBUM' : 'ARTIST', limit: 5 })
+      } catch {
+        return null
+      }
     },
   })
   if (!data || q !== term) return null

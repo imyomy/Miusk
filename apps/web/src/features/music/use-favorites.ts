@@ -1,7 +1,5 @@
 import { useCallback, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type {
   AlbumResponse,
   ArtistResponse,
@@ -10,12 +8,7 @@ import type {
   TrackResponse,
 } from '@miusk/shared'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import {
-  getFavoritesFn,
-  starEntityFn,
-  unstarEntityFn,
-} from '@/server/collection.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 
 export const FAVORITES_QUERY_KEY = ['favorites'] as const
 
@@ -33,19 +26,11 @@ export interface ToggleFavoriteMeta {
 
 export function useFavorites() {
   const queryClient = useQueryClient()
-  const fetchFavorites = useServerFn(getFavoritesFn)
-  const doStar = useServerFn(starEntityFn)
-  const doUnstar = useServerFn(unstarEntityFn)
 
   const query = useQuery({
     queryKey: FAVORITES_QUERY_KEY,
-    queryFn: async (): Promise<FavoritesResponse> => {
-      const result = await fetchFavorites()
-      if (!result.ok) {
-        throw new Error(formatLibraryError(result.error))
-      }
-      return result.data
-    },
+    queryFn: (): Promise<FavoritesResponse> =>
+      callApi((client) => client.collection.getFavorites()),
     staleTime: 30_000,
   })
 
@@ -123,19 +108,11 @@ export function useFavorites() {
       )
 
       try {
-        const result = currentlyStarred
-          ? await doUnstar({ data: { entityType, entityId } })
-          : await doStar({ data: { entityType, entityId } })
-        if (!result.ok) {
-          if (previous) {
-            queryClient.setQueryData(FAVORITES_QUERY_KEY, previous)
-          }
-          toastManager.add({
-            title: currentlyStarred ? '取消收藏失败' : '收藏失败',
-            description: formatLibraryError(result.error),
-            type: 'error',
-          })
-          return false
+        const client = await getApiClient()
+        if (currentlyStarred) {
+          await client.collection.unstarEntity({ entityType, entityId })
+        } else {
+          await client.collection.starEntity({ entityType, entityId })
         }
         if (!currentlyStarred && !meta?.track && !meta?.album && !meta?.artist) {
           void queryClient.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY })
@@ -147,13 +124,13 @@ export function useFavorites() {
         }
         toastManager.add({
           title: currentlyStarred ? '取消收藏失败' : '收藏失败',
-          description: formatClientError(error, '网络异常，请稍后重试'),
+          description: formatApiError(error),
           type: 'error',
         })
         return false
       }
     },
-    [doStar, doUnstar, isFavorited, queryClient],
+    [isFavorited, queryClient],
   )
 
   return {

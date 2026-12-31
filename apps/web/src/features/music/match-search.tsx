@@ -1,15 +1,14 @@
 import { useId, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
 import type { MetadataProvider, TrackMatch, TrackResponse } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import { ConnectedButtonGroup, ConnectedButtonGroupItem } from '@/components/ui/button-group'
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
 import { SegmentedList, SegmentedListActionItem } from '@/components/ui/segmented-list'
 import { Empty, EmptyTitle } from '@/components/ui/empty'
-import { searchSourceFn } from '@/server/scrape.functions'
+import { callApi } from '@/api/client'
 import { formatTrackDuration } from '@/lib/format'
-import { MatchCover, MatchError, once, unwrap } from './match-common'
+import { MatchCover, MatchError, once } from './match-common'
 import { display, candidatePriority } from './match-selection'
 
 export function MatchSearch({
@@ -29,7 +28,6 @@ export function MatchSearch({
   adding: string[]
   busy: boolean
 }) {
-  const search = useServerFn(searchSourceFn)
   const session = useId()
   const [keyword, setKeyword] = useState(
     [track.title, track.displayArtist].filter(Boolean).join(' ').slice(0, 256),
@@ -51,10 +49,13 @@ export function MatchSearch({
           !!query.keyword &&
           (!active || active === source.id),
         queryKey: ['online-match', 'search', session, track.id, revision, query, source.id, page],
-        queryFn: async () =>
-          unwrap(
-            await search({
-              data: { id: track.id, revision, providerId: source.id, keyword: query.keyword, page },
+        queryFn: () =>
+          callApi((client) =>
+            client.scrape.searchSource(track.id, {
+              revision,
+              providerId: source.id,
+              keyword: query.keyword,
+              page,
             }),
           ),
       }

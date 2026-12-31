@@ -39,20 +39,8 @@ import {
   formatTotalDuration,
   formatTrackDuration,
 } from '@/lib/format'
-import { unwrapResult } from '@/lib/loader-result'
 import { cn } from '@/lib/utils'
-import {
-  listFrequentPlayedAlbumsFn,
-  listFrequentPlayedTracksFn,
-  listRecentPlayedAlbumsFn,
-  listRecentPlayedTracksFn,
-} from '@/server/collection.functions'
-import {
-  getLibraryStatsFn,
-  listLibrariesFn,
-  listRecentTracksFn,
-  listScanJobsFn,
-} from '@/server/library.functions'
+import { loadApi } from '@/api/loader'
 
 export const Route = createFileRoute('/_authenticated/dashboard')({
   loader: async ({ context }) => {
@@ -60,60 +48,41 @@ export const Route = createFileRoute('/_authenticated/dashboard')({
     const canManageLibraries =
       canScan || hasPermission(context.user, 'SYSTEM_ADMIN')
 
-    const [
-      statsRes,
-      librariesRes,
-      tracksRes,
-      scanRes,
-      recentPlayedTracksRes,
-      recentPlayedAlbumsRes,
-      frequentPlayedTracksRes,
-      frequentPlayedAlbumsRes,
-    ] = await Promise.all([
-      getLibraryStatsFn(),
-      listLibrariesFn(),
-      listRecentTracksFn({ data: { limit: 8 } }),
-      canScan ? listScanJobsFn({ data: { limit: 5 } }) : Promise.resolve(null),
-      listRecentPlayedTracksFn({ data: { limit: 6 } }),
-      listRecentPlayedAlbumsFn({ data: { limit: 6 } }),
-      listFrequentPlayedTracksFn({ data: { limit: 6 } }),
-      listFrequentPlayedAlbumsFn({ data: { limit: 6 } }),
-    ])
+    return loadApi('/dashboard', async (client) => {
+      const [
+        stats,
+        libraries,
+        recentTracksPage,
+        scanData,
+        recentPlayedTracksPage,
+        recentPlayedAlbumsPage,
+        frequentPlayedTracksPage,
+        frequentPlayedAlbumsPage,
+      ] = await Promise.all([
+        client.library.getLibraryStats(),
+        client.library.listLibraries(),
+        client.library.listRecentTracks({ limit: 8 }),
+        canScan ? client.library.listScanJobs({ limit: 5 }) : Promise.resolve(null),
+        client.collection.listRecentPlayedTracks({ limit: 6 }),
+        client.collection.listRecentPlayedAlbums({ limit: 6 }),
+        client.collection.listFrequentPlayedTracks({ limit: 6 }),
+        client.collection.listFrequentPlayedAlbums({ limit: 6 }),
+      ])
 
-    const stats = unwrapResult(statsRes, '/dashboard')
-    const libraries = unwrapResult(librariesRes, '/dashboard')
-    const recentTracks = unwrapResult(tracksRes, '/dashboard').items
-    const scanData = scanRes ? unwrapResult(scanRes, '/dashboard') : null
-    const recentPlayedTracks = unwrapResult(
-      recentPlayedTracksRes,
-      '/dashboard',
-    ).items
-    const recentPlayedAlbums = unwrapResult(
-      recentPlayedAlbumsRes,
-      '/dashboard',
-    ).items
-    const frequentPlayedTracks = unwrapResult(
-      frequentPlayedTracksRes,
-      '/dashboard',
-    ).items
-    const frequentPlayedAlbums = unwrapResult(
-      frequentPlayedAlbumsRes,
-      '/dashboard',
-    ).items
-
-    return {
-      stats,
-      libraries,
-      recentTracks,
-      recentPlayedTracks,
-      recentPlayedAlbums,
-      frequentPlayedTracks,
-      frequentPlayedAlbums,
-      recentJobs: scanData?.jobs ?? [],
-      initialActiveScans: scanData?.activeScans ?? [],
-      canScan,
-      canManageLibraries,
-    }
+      return {
+        stats,
+        libraries,
+        recentTracks: recentTracksPage.items,
+        recentPlayedTracks: recentPlayedTracksPage.items,
+        recentPlayedAlbums: recentPlayedAlbumsPage.items,
+        frequentPlayedTracks: frequentPlayedTracksPage.items,
+        frequentPlayedAlbums: frequentPlayedAlbumsPage.items,
+        recentJobs: scanData?.jobs ?? [],
+        initialActiveScans: scanData?.activeScans ?? [],
+        canScan,
+        canManageLibraries,
+      }
+    })
   },
   component: DashboardPage,
 })

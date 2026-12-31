@@ -1,16 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useServerFn } from '@tanstack/react-start'
 import { parseLyrics } from '@miusk/lyrics'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
-import { saveLyricsFn } from '@/server/catalog.functions'
 import type { EditorProps } from './media-dialog'
 import { shiftLyrics } from './lyrics-offset'
 
 export function LyricsEditor({ id, media, pending, submit, onDirtyChange }: EditorProps) {
-  const save = useServerFn(saveLyricsFn)
   const picker = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(media.lyrics)
   const [shift, setShift] = useState('0')
@@ -102,7 +99,7 @@ export function LyricsEditor({ id, media, pending, submit, onDirtyChange }: Edit
         </p>
       )}
       <Button disabled={pending || reading || (!restore && (tooLarge || !text.trim() || content === media.lyrics || (synced && !valid)))}
-        onClick={() => submit(() => save({ data: { id, revision: media.revision, content: restore ? '' : content, restore } }))}>
+        onClick={() => submit((client) => client.metadata.saveLyrics(id, { revision: media.revision, content: restore ? '' : content, restore }))}>
         {pending ? '保存中…' : restore ? '确认恢复原歌词' : '保存歌词'}
       </Button>
     </fieldset>

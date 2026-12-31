@@ -1,10 +1,9 @@
+import { createAuthApi } from './auth'
+import { type MiuskTransport, type ApiRequest } from './transport'
 import { describe, expect, test } from 'bun:test'
 import type { AuthResponse, UserProfileResponse } from '@miusk/shared'
 import {
   connectMiuskServer,
-  createAuthApi,
-  type ApiRequest,
-  type MiuskTransport,
   type ProbeFetch,
 } from './index'
 

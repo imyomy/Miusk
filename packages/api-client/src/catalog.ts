@@ -187,3 +187,28 @@ export function searchCatalog(
   )
   return getJson<SearchResponse>(transport, `/api/v1/search${query}`, options)
 }
+
+export function createCatalogApi(transport: MiuskTransport) {
+  return {
+    queryAlbums: (params?: QueryAlbumsParams, options?: RequestOptions) =>
+      queryAlbums(transport, params, options),
+    getAlbumDetail: (id: string, options?: RequestOptions) =>
+      getAlbumDetail(transport, id, options),
+    queryArtists: (params?: QueryArtistsParams, options?: RequestOptions) =>
+      queryArtists(transport, params, options),
+    getArtistDetail: (id: string, options?: RequestOptions) =>
+      getArtistDetail(transport, id, options),
+    queryTracks: (params?: QueryTracksParams, options?: RequestOptions) =>
+      queryTracks(transport, params, options),
+    getTrackDetail: (id: string, options?: RequestOptions) =>
+      getTrackDetail(transport, id, options),
+    getTrackLyrics: (id: string, options?: RequestOptions) =>
+      getTrackLyrics(transport, id, options),
+    listGenres: (options?: RequestOptions) =>
+      listGenres(transport, options),
+    searchCatalog: (params: SearchCatalogParams, options?: RequestOptions) =>
+      searchCatalog(transport, params, options),
+  }
+}
+
+export type CatalogApi = ReturnType<typeof createCatalogApi>

@@ -16,6 +16,8 @@ import {
 import { createPlaybackWriter } from './playback-writer'
 import type { StorageLike } from './player-storage'
 
+const SERVER = 'https://music.example'
+
 function createMemoryStorage(maxBytes?: number): StorageLike & {
   data: Map<string, string>
 } {
@@ -184,12 +186,12 @@ describe('persisted queue and cursor storage', () => {
     const queueA = [makeTrack('a1'), makeTrack('a2'), makeTrack('a3')]
     const queueB = [makeTrack('b1')]
 
-    expect(savePersistedQueue('user-a', queueA, 1, storage)).toEqual({
+    expect(savePersistedQueue(SERVER, 'user-a', queueA, 1, storage)).toEqual({
       start: 0,
       length: 3,
     })
     expect(
-      savePersistedCursor(
+      savePersistedCursor(SERVER,
         'user-a',
         {
           currentIndex: 1,
@@ -201,12 +203,12 @@ describe('persisted queue and cursor storage', () => {
       ),
     ).toBe(true)
 
-    expect(savePersistedQueue('user-b', queueB, 0, storage)).toEqual({
+    expect(savePersistedQueue(SERVER, 'user-b', queueB, 0, storage)).toEqual({
       start: 0,
       length: 1,
     })
     expect(
-      savePersistedCursor(
+      savePersistedCursor(SERVER,
         'user-b',
         {
           currentIndex: 0,
@@ -218,13 +220,13 @@ describe('persisted queue and cursor storage', () => {
       ),
     ).toBe(true)
 
-    expect(loadPersistedPlayback('user-a', storage)).toEqual({
+    expect(loadPersistedPlayback(SERVER, 'user-a', storage)).toEqual({
       queue: queueA,
       currentIndex: 1,
       currentTime: 64.5,
       scrobbled: true,
     })
-    expect(loadPersistedPlayback('user-b', storage)).toEqual({
+    expect(loadPersistedPlayback(SERVER, 'user-b', storage)).toEqual({
       queue: queueB,
       currentIndex: 0,
       currentTime: 12,
@@ -232,12 +234,42 @@ describe('persisted queue and cursor storage', () => {
     })
   })
 
+  test('isolates the same user on different servers', () => {
+    const storage = createMemoryStorage()
+    const serverA = 'https://a.example.com/music'
+    const serverB = 'https://b.example.com'
+    savePersistedQueue(serverA, 'user-1', [makeTrack('a')], 0, storage)
+    savePersistedQueue(serverB, 'user-1', [makeTrack('b')], 0, storage)
+    savePersistedCursor(
+      serverA,
+      'user-1',
+      { currentIndex: 0, currentTrackId: 'a', currentTime: 5, scrobbled: false },
+      storage,
+    )
+    savePersistedCursor(
+      serverB,
+      'user-1',
+      { currentIndex: 0, currentTrackId: 'b', currentTime: 15, scrobbled: false },
+      storage,
+    )
+    expect(loadPersistedPlayback(serverA, 'user-1', storage)?.queue[0]?.id).toBe('a')
+    expect(loadPersistedPlayback(serverA, 'user-1', storage)?.currentTime).toBe(5)
+    expect(loadPersistedPlayback(serverB, 'user-1', storage)?.queue[0]?.id).toBe('b')
+    expect(loadPersistedPlayback(serverB, 'user-1', storage)?.currentTime).toBe(15)
+    expect(getQueueStorageKey(serverA, 'user-1')).not.toBe(
+      getQueueStorageKey(serverB, 'user-1'),
+    )
+    clearPersistedPlayback(serverA, 'user-1', storage)
+    expect(loadPersistedPlayback(serverA, 'user-1', storage)).toBeNull()
+    expect(loadPersistedPlayback(serverB, 'user-1', storage)?.queue[0]?.id).toBe('b')
+  })
+
   test('restores exact index for duplicate track IDs', () => {
     const storage = createMemoryStorage()
     const queue = [makeTrack('dup'), makeTrack('other'), makeTrack('dup')]
 
-    savePersistedQueue('user-1', queue, 2, storage)
-    savePersistedCursor(
+    savePersistedQueue(SERVER, 'user-1', queue, 2, storage)
+    savePersistedCursor(SERVER,
       'user-1',
       {
         currentIndex: 2,
@@ -248,7 +280,7 @@ describe('persisted queue and cursor storage', () => {
       storage,
     )
 
-    const restored = loadPersistedPlayback('user-1', storage)
+    const restored = loadPersistedPlayback(SERVER, 'user-1', storage)
     expect(restored?.currentIndex).toBe(2)
     expect(restored?.currentTime).toBe(25)
   })
@@ -256,9 +288,9 @@ describe('persisted queue and cursor storage', () => {
   test('falls back to matching track id or index 0 when cursor diverges', () => {
     const storage = createMemoryStorage()
     const queue = [makeTrack('t1'), makeTrack('t2'), makeTrack('t3')]
-    savePersistedQueue('user-1', queue, 0, storage)
+    savePersistedQueue(SERVER, 'user-1', queue, 0, storage)
 
-    savePersistedCursor(
+    savePersistedCursor(SERVER,
       'user-1',
       {
         currentIndex: 0,
@@ -268,14 +300,14 @@ describe('persisted queue and cursor storage', () => {
       },
       storage,
     )
-    expect(loadPersistedPlayback('user-1', storage)).toEqual({
+    expect(loadPersistedPlayback(SERVER, 'user-1', storage)).toEqual({
       queue,
       currentIndex: 2,
       currentTime: 40,
       scrobbled: true,
     })
 
-    savePersistedCursor(
+    savePersistedCursor(SERVER,
       'user-1',
       {
         currentIndex: 1,
@@ -285,7 +317,7 @@ describe('persisted queue and cursor storage', () => {
       },
       storage,
     )
-    expect(loadPersistedPlayback('user-1', storage)).toEqual({
+    expect(loadPersistedPlayback(SERVER, 'user-1', storage)).toEqual({
       queue,
       currentIndex: 0,
       currentTime: 0,
@@ -296,24 +328,24 @@ describe('persisted queue and cursor storage', () => {
   test('returns null for corrupted JSON, wrong version, or invalid track entries', () => {
     const storage = createMemoryStorage()
 
-    storage.setItem(getQueueStorageKey('user-1'), '{not-json')
-    expect(loadPersistedPlayback('user-1', storage)).toBeNull()
+    storage.setItem(getQueueStorageKey(SERVER, 'user-1'), '{not-json')
+    expect(loadPersistedPlayback(SERVER, 'user-1', storage)).toBeNull()
 
     storage.setItem(
-      getQueueStorageKey('user-1'),
+      getQueueStorageKey(SERVER, 'user-1'),
       JSON.stringify({ version: 2, tracks: [makeTrack('t1')], updatedAt: 0 }),
     )
-    expect(loadPersistedPlayback('user-1', storage)).toBeNull()
+    expect(loadPersistedPlayback(SERVER, 'user-1', storage)).toBeNull()
 
     storage.setItem(
-      getQueueStorageKey('user-1'),
+      getQueueStorageKey(SERVER, 'user-1'),
       JSON.stringify({
         version: 1,
         tracks: [{ id: '', title: 'bad' }, { title: 'no-id' }],
         updatedAt: 0,
       }),
     )
-    expect(loadPersistedPlayback('user-1', storage)).toBeNull()
+    expect(loadPersistedPlayback(SERVER, 'user-1', storage)).toBeNull()
   })
 
   test('shrinks window progressively on QuotaExceededError and returns null if even 1 track fails', () => {
@@ -326,7 +358,7 @@ describe('persisted queue and cursor storage', () => {
 
     // Allow roughly 15 tracks, forcing 500 -> 200 -> 50 -> 10.
     const storage = createMemoryStorage(singleSize * 15)
-    const saved = savePersistedQueue('user-1', queue, 300, storage)
+    const saved = savePersistedQueue(SERVER, 'user-1', queue, 300, storage)
     expect(saved).not.toBeNull()
     expect(saved?.length).toBe(10)
     expect(saved && queue[300].id).toBe(
@@ -334,31 +366,31 @@ describe('persisted queue and cursor storage', () => {
     )
 
     const tinyStorage = createMemoryStorage(10)
-    expect(savePersistedQueue('user-1', queue, 300, tinyStorage)).toBeNull()
+    expect(savePersistedQueue(SERVER, 'user-1', queue, 300, tinyStorage)).toBeNull()
   })
 
   test('clearPersistedPlayback removes only target user queue and cursor keys', () => {
     const storage = createMemoryStorage()
     writeStoredMuted(true, storage)
-    savePersistedQueue('user-a', [makeTrack('a1')], 0, storage)
-    savePersistedCursor(
+    savePersistedQueue(SERVER, 'user-a', [makeTrack('a1')], 0, storage)
+    savePersistedCursor(SERVER,
       'user-a',
       { currentIndex: 0, currentTrackId: 'a1', currentTime: 10, scrobbled: false },
       storage,
     )
-    savePersistedQueue('user-b', [makeTrack('b1')], 0, storage)
-    savePersistedCursor(
+    savePersistedQueue(SERVER, 'user-b', [makeTrack('b1')], 0, storage)
+    savePersistedCursor(SERVER,
       'user-b',
       { currentIndex: 0, currentTrackId: 'b1', currentTime: 20, scrobbled: false },
       storage,
     )
 
-    clearPersistedPlayback('user-a', storage)
+    clearPersistedPlayback(SERVER, 'user-a', storage)
 
-    expect(storage.getItem(getQueueStorageKey('user-a'))).toBeNull()
-    expect(storage.getItem(getCursorStorageKey('user-a'))).toBeNull()
-    expect(storage.getItem(getQueueStorageKey('user-b'))).not.toBeNull()
-    expect(storage.getItem(getCursorStorageKey('user-b'))).not.toBeNull()
+    expect(storage.getItem(getQueueStorageKey(SERVER, 'user-a'))).toBeNull()
+    expect(storage.getItem(getCursorStorageKey(SERVER, 'user-a'))).toBeNull()
+    expect(storage.getItem(getQueueStorageKey(SERVER, 'user-b'))).not.toBeNull()
+    expect(storage.getItem(getCursorStorageKey(SERVER, 'user-b'))).not.toBeNull()
     expect(readStoredMuted(storage)).toBe(true)
   })
 })
@@ -374,38 +406,38 @@ describe('playback writer ownership', () => {
 
   test('passive restoration and stale pagehide cannot overwrite the active tab', () => {
     const storage = createMemoryStorage()
-    const first = createPlaybackWriter('user', storage)
-    const second = createPlaybackWriter('user', storage)
+    const first = createPlaybackWriter(SERVER, 'user', storage)
+    const second = createPlaybackWriter(SERVER, 'user', storage)
     first.claim()
     first.save(queue, cursor)
     second.save(queue, { ...cursor, currentTime: 0 })
-    expect(loadPersistedPlayback('user', storage)?.currentTime).toBe(28)
+    expect(loadPersistedPlayback(SERVER, 'user', storage)?.currentTime).toBe(28)
 
     const other = [makeTrack('c')]
     second.claim()
     second.save(other, { ...cursor, currentIndex: 0, currentTrackId: 'c' })
     first.save(queue, cursor)
-    expect(loadPersistedPlayback('user', storage)?.queue).toEqual(other)
+    expect(loadPersistedPlayback(SERVER, 'user', storage)?.queue).toEqual(other)
 
     first.claim()
     first.save(queue, cursor)
-    expect(loadPersistedPlayback('user', storage)).toEqual({
+    expect(loadPersistedPlayback(SERVER, 'user', storage)).toEqual({
       queue, currentIndex: 1, currentTime: 28, scrobbled: false,
     })
   })
 
   test('explicitly clearing a restored queue prevents stale saves from reviving it', () => {
     const storage = createMemoryStorage()
-    const first = createPlaybackWriter('user', storage)
+    const first = createPlaybackWriter(SERVER, 'user', storage)
     first.claim()
     first.save(queue, cursor)
-    createPlaybackWriter('user', storage).clear()
+    createPlaybackWriter(SERVER, 'user', storage).clear()
     first.save(queue, cursor)
-    expect(loadPersistedPlayback('user', storage)).toBeNull()
+    expect(loadPersistedPlayback(SERVER, 'user', storage)).toBeNull()
   })
 
   test('disabled storage does not interrupt player controls', () => {
-    const writer = createPlaybackWriter('user', createThrowingStorage())
+    const writer = createPlaybackWriter(SERVER, 'user', createThrowingStorage())
     writer.claim()
     writer.save(queue, cursor)
     writer.clear()

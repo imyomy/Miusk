@@ -8,11 +8,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useServerFn } from '@tanstack/react-start'
 import type { ReactNode } from 'react'
 import type { TrackResponse } from '@miusk/shared'
 import { toastManager } from '@/components/ui/toast'
-import { scrobbleTrackFn } from '@/server/collection.functions'
+import { useMediaSession } from './use-media-session'
+import { usePlaybackSource } from './use-playback-source'
+import { useApiClient } from '@/api/use-connection'
 import {
   DEFAULT_PLAY_MODE,
   getNextPlayMode,
@@ -34,10 +35,6 @@ import { usePlaybackTabs } from './use-playback-tabs'
 import { createPlaybackWriter } from './playback-writer'
 
 const VOLUME_STORAGE_KEY = 'miusk.player.volume'
-
-function getTrackStreamUrl(trackId: string): string {
-  return `/api/tracks/${encodeURIComponent(trackId)}/stream`
-}
 
 export interface PlayerContextValue {
   queue: TrackResponse[]
@@ -97,14 +94,16 @@ function readStoredPlayMode(): PlayMode {
 }
 
 export function PlayerProvider({
+  serverUrl,
   userId,
   children,
 }: {
+  serverUrl: string
   userId: string
   children: ReactNode
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
-  const doScrobble = useServerFn(scrobbleTrackFn)
+  const client = useApiClient()
   const scrobbledTrackIdRef = useRef<string | null>(null)
   const playStartRef = useRef<{ playedAtMs: number; timeZone: string } | null>(null)
   const shouldAutoplayRef = useRef(false)
@@ -112,20 +111,20 @@ export function PlayerProvider({
   const hydratedRef = useRef(false)
   const queueRef = useRef<TrackResponse[]>([])
   const currentIndexRef = useRef(-1)
-  const writer = useMemo(() => createPlaybackWriter(userId), [userId])
+  const writer = useMemo(
+    () => createPlaybackWriter(serverUrl, userId),
+    [serverUrl, userId],
+  )
   const pendingRestoreRef = useRef<{
     trackId: string
     time: number
     scrobbled: boolean
   } | null>(null)
   const pendingSeekRef = useRef<{ trackId: string; time: number } | null>(null)
-  const isPassiveRestoreLoadRef = useRef(false)
   const lastCursorPersistAtRef = useRef(0)
-
+  const currentTimeRef = useRef(0)
   const [queue, setQueue] = useState<TrackResponse[]>([])
   const [currentIndex, setCurrentIndex] = useState<number>(-1)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolumeState] = useState(0.85)
@@ -138,10 +137,16 @@ export function PlayerProvider({
       ? queue[currentIndex]
       : null
 
+  const {
+    isPlaying, isLoading, hasCurrentSource, requestSource, resetSource, detachAudio,
+    needsSource, retrySource, cancelAutoplay, startPlayback, mediaEvents,
+  } = usePlaybackSource({ client, audioRef, currentTrackIdRef })
+
   hydratedRef.current = hydrated
   queueRef.current = queue
   currentIndexRef.current = currentIndex
   currentTrackIdRef.current = currentTrack?.id ?? null
+  currentTimeRef.current = currentTime
 
   const persistCursorNow = useCallback(
     (overrideTime?: number) => {
@@ -151,15 +156,12 @@ export function PlayerProvider({
       const activeTrackId = currentTrackIdRef.current
       if (activeQueue.length === 0 || activeIndex < 0 || !activeTrackId) return
 
-      let time = 0
+      let time = currentTimeRef.current
       if (overrideTime !== undefined && Number.isFinite(overrideTime)) {
         time = Math.max(0, overrideTime)
       } else if (pendingSeekRef.current?.trackId === activeTrackId) {
         time = pendingSeekRef.current.time
-      } else if (
-        audioRef.current &&
-        audioRef.current.getAttribute('src') === getTrackStreamUrl(activeTrackId)
-      ) {
+      } else if (audioRef.current && hasCurrentSource(audioRef.current)) {
         time = audioRef.current.currentTime
       }
 
@@ -171,7 +173,7 @@ export function PlayerProvider({
       })
       lastCursorPersistAtRef.current = Date.now()
     },
-    [writer],
+    [writer, hasCurrentSource],
   )
 
   const applyPendingSeek = useCallback(
@@ -197,7 +199,7 @@ export function PlayerProvider({
     [],
   )
 
-  // Keep SSR and hydration markup identical, then restore before the client paints.
+  // Restore the queue before the first paint.
   // A resumed Suspense tree can reconnect layout effects with a live audio element.
   useLayoutEffect(() => {
     if (hydratedRef.current) return
@@ -205,7 +207,7 @@ export function PlayerProvider({
     setMuted(readStoredMuted())
     setPlayModeState(readStoredPlayMode())
 
-    const restored = loadPersistedPlayback(userId)
+    const restored = loadPersistedPlayback(serverUrl, userId)
     if (restored) {
       const track = restored.queue[restored.currentIndex]
       shouldAutoplayRef.current = false
@@ -221,7 +223,7 @@ export function PlayerProvider({
     }
 
     setHydrated(true)
-  }, [userId])
+  }, [serverUrl, userId])
 
   // Persist play mode changes on client.
   useEffect(() => {
@@ -249,73 +251,49 @@ export function PlayerProvider({
     }
   }, [volume, muted, hydrated])
 
-  // Load & optionally play when active track changes.
+  // Prepare track state on track change; only issue a playback ticket when actively starting.
+  // Passive restores keep metadata and cursor ready and acquire a fresh ticket on play/seek.
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !hydrated) return
+    resetSource()
+    detachAudio(audio)
 
     if (!currentTrack) {
       pendingSeekRef.current = null
-      isPassiveRestoreLoadRef.current = false
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-      setIsPlaying(false)
-      setIsLoading(false)
       setCurrentTime(0)
       setDuration(0)
       scrobbledTrackIdRef.current = null
       return
     }
 
-    const nextSrc = getTrackStreamUrl(currentTrack.id)
-    const isSameSrc = audio.getAttribute('src') === nextSrc
-    if (!isSameSrc) {
-      playStartRef.current = null
-      const pendingRestore = pendingRestoreRef.current
-      if (pendingRestore && pendingRestore.trackId === currentTrack.id) {
-        pendingRestoreRef.current = null
-        scrobbledTrackIdRef.current = pendingRestore.scrobbled
-          ? currentTrack.id
+    playStartRef.current = null
+    const pendingRestore = pendingRestoreRef.current
+    const passive = pendingRestore?.trackId === currentTrack.id
+    pendingRestoreRef.current = null
+    if (passive) {
+      scrobbledTrackIdRef.current = pendingRestore.scrobbled
+        ? currentTrack.id
+        : null
+      pendingSeekRef.current =
+        pendingRestore.time > 0
+          ? { trackId: currentTrack.id, time: pendingRestore.time }
           : null
-        pendingSeekRef.current =
-          pendingRestore.time > 0
-            ? { trackId: currentTrack.id, time: pendingRestore.time }
-            : null
-        isPassiveRestoreLoadRef.current = true
-        setCurrentTime(pendingRestore.time)
-        setDuration(
-          currentTrack.durationMs > 0 ? currentTrack.durationMs / 1000 : 0,
-        )
-        // Do not lock the Play button while passive metadata loads on deferred mobile browsers.
-        setIsLoading(false)
-        audio.preload = writer.currentOwner() ? 'none' : 'metadata'
-        audio.src = nextSrc
-      } else {
-        pendingRestoreRef.current = null
-        if (pendingSeekRef.current?.trackId !== currentTrack.id) pendingSeekRef.current = null
-        isPassiveRestoreLoadRef.current = false
-        scrobbledTrackIdRef.current = null
-        setCurrentTime(pendingSeekRef.current?.time ?? 0)
-        setDuration(
-          currentTrack.durationMs > 0 ? currentTrack.durationMs / 1000 : 0,
-        )
-        setIsLoading(true)
-        audio.preload = 'metadata'
-        audio.src = nextSrc
-        audio.load()
-      }
+      setCurrentTime(pendingRestore.time)
+    } else {
+      if (pendingSeekRef.current?.trackId !== currentTrack.id) pendingSeekRef.current = null
+      scrobbledTrackIdRef.current = null
+      setCurrentTime(pendingSeekRef.current?.time ?? 0)
     }
 
-    if (shouldAutoplayRef.current) {
-      shouldAutoplayRef.current = false
-      void audio.play().catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setIsPlaying(false)
-        setIsLoading(false)
-      })
+    setDuration(Math.max(0, currentTrack.durationMs / 1000))
+    const autoplay = shouldAutoplayRef.current
+    shouldAutoplayRef.current = false
+    if (autoplay) {
+      void requestSource(currentTrack.id, { play: true })
     }
-  }, [currentTrack?.id, hydrated, writer])
+    return resetSource
+  }, [currentTrack?.id, hydrated, requestSource, resetSource, detachAudio])
 
   useEffect(() => {
     if (hydrated && currentIndex >= 0) persistCursorNow()
@@ -343,32 +321,48 @@ export function PlayerProvider({
     }
   }, [hydrated, persistCursorNow])
 
-  const replayCurrentTrack = useCallback((autoplay = true, startSeconds = 0) => {
+  const play = useCallback((trackId: string, startSeconds?: number, autoplay = true) => {
     const audio = audioRef.current
     if (!audio) return
-    pendingSeekRef.current = null
-    isPassiveRestoreLoadRef.current = false
+    const renew = needsSource(trackId)
+    if (startSeconds !== undefined || renew) {
+      const time = startSeconds ?? (pendingSeekRef.current?.trackId === trackId
+        ? pendingSeekRef.current.time
+        : audio.readyState >= 1 ? audio.currentTime : currentTimeRef.current)
+      pendingSeekRef.current = renew || audio.readyState < 1 ? { trackId, time } : null
+      if (!pendingSeekRef.current) audio.currentTime = time
+      setCurrentTime(time)
+      persistCursorNow(time)
+    } else {
+      persistCursorNow()
+    }
+    if (renew) {
+      void requestSource(trackId, { play: autoplay })
+    } else if (autoplay) {
+      startPlayback(audio)
+    }
+  }, [needsSource, persistCursorNow, requestSource, startPlayback])
+
+  const replayCurrentTrack = useCallback((autoplay = true, startSeconds = 0) => {
+    const trackId = currentTrackIdRef.current
+    if (!trackId) return
     scrobbledTrackIdRef.current = null
     playStartRef.current = null
-    if (audio.readyState < 1 && currentTrackIdRef.current) {
-      pendingSeekRef.current = { trackId: currentTrackIdRef.current, time: startSeconds }
-    } else {
-      audio.currentTime = startSeconds
-    }
-    setCurrentTime(startSeconds)
-    persistCursorNow(startSeconds)
-    if (!autoplay) return
-    void audio.play().catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      setIsPlaying(false)
-      setIsLoading(false)
-    })
-  }, [persistCursorNow])
+    play(trackId, startSeconds, autoplay)
+  }, [play])
 
   // "Play next" inserts a contiguous run after the current position.
   const queuedNext = useRef(0)
   const catalogRequest = useRef<CatalogQueue | null>(null)
   useEffect(() => () => { catalogRequest.current = null }, [])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    return () => {
+      resetSource()
+      detachAudio(audio)
+    }
+  }, [detachAudio, resetSource])
 
   const playQueue = useCallback(
     (tracks: TrackResponse[], startIndex = 0, startSeconds?: number) => {
@@ -382,24 +376,12 @@ export function PlayerProvider({
       const audio = audioRef.current
 
       pendingRestoreRef.current = null
-      isPassiveRestoreLoadRef.current = false
 
       if (target.id === currentTrackIdRef.current && audio) {
         setQueue(tracks)
         setCurrentIndex(safeIndex)
-        if (audio.error) {
-          audio.load()
-        }
         if (startSeconds == null && audio.paused && safeIndex === currentIndexRef.current) {
-          persistCursorNow()
-          if (audio.readyState < 3) {
-            setIsLoading(true)
-          }
-          void audio.play().catch((err: unknown) => {
-            if (err instanceof DOMException && err.name === 'AbortError') return
-            setIsLoading(false)
-            setIsPlaying(false)
-          })
+          play(target.id)
         } else {
           replayCurrentTrack(true, startSeconds)
         }
@@ -411,7 +393,7 @@ export function PlayerProvider({
       setQueue(tracks)
       setCurrentIndex(safeIndex)
     },
-    [persistCursorNow, replayCurrentTrack, writer],
+    [play, replayCurrentTrack, writer],
   )
 
   const playCatalog = useCallback(async (request: CatalogQueue) => {
@@ -500,31 +482,13 @@ export function PlayerProvider({
   const togglePlay = useCallback(() => {
     const audio = audioRef.current
     if (!audio || !currentTrack) return
-    if (audio.paused) {
-      writer.claim()
-      persistCursorNow()
-      isPassiveRestoreLoadRef.current = false
-      if (audio.error) {
-        audio.load()
-      }
-      if (audio.readyState < 3) {
-        setIsLoading(true)
-      }
-      void audio.play().catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setIsLoading(false)
-        if (!audio.error) {
-          toastManager.add({
-            title: '无法播放音频',
-            description: '请确认浏览器的自动播放权限或文件状态。',
-            type: 'error',
-          })
-        }
-      })
-    } else {
+    if (cancelAutoplay() || !audio.paused) {
       audio.pause()
+      return
     }
-  }, [currentTrack, writer, persistCursorNow])
+    writer.claim()
+    play(currentTrack.id)
+  }, [currentTrack, writer, play, cancelAutoplay])
 
   // A queue position can change without changing the audio URL. Only an
   // actual selection should restart it, never a reindex after removing a row.
@@ -604,27 +568,28 @@ export function PlayerProvider({
   const seek = useCallback(
     (seconds: number) => {
       const audio = audioRef.current
-      if (!audio || !currentTrackIdRef.current || !Number.isFinite(seconds)) return
+      const trackId = currentTrackIdRef.current
+      if (!audio || !trackId || !Number.isFinite(seconds)) return
       writer.claim()
       const max =
         Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration
           : duration
       const clamped = max > 0 ? Math.min(Math.max(seconds, 0), max) : 0
-      isPassiveRestoreLoadRef.current = false
+      if (needsSource(trackId)) {
+        play(trackId, clamped, !audio.paused || isPlaying)
+        return
+      }
       if (audio.readyState >= 1) {
         pendingSeekRef.current = null
         audio.currentTime = clamped
-      } else if (currentTrackIdRef.current) {
-        pendingSeekRef.current = {
-          trackId: currentTrackIdRef.current,
-          time: clamped,
-        }
+      } else {
+        pendingSeekRef.current = { trackId, time: clamped }
       }
       setCurrentTime(clamped)
       persistCursorNow(clamped)
     },
-    [duration, persistCursorNow, writer],
+    [duration, needsSource, persistCursorNow, play, writer, isPlaying],
   )
 
   const setVolume = useCallback((nextVolume: number) => {
@@ -674,7 +639,6 @@ export function PlayerProvider({
     shouldAutoplayRef.current = false
     pendingRestoreRef.current = null
     pendingSeekRef.current = null
-    isPassiveRestoreLoadRef.current = false
     setQueue([])
     setCurrentIndex(-1)
   }, [writer])
@@ -706,124 +670,9 @@ export function PlayerProvider({
     setQueue(updated)
   }, [queue, currentIndex, isPlaying, writer, clearQueue, replayCurrentTrack])
 
-  const syncPositionState = useCallback(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
-    const audio = audioRef.current
-    if (!audio) return
-    const total = Number.isFinite(audio.duration) && audio.duration > 0
-      ? audio.duration
-      : 0
-    if (total <= 0 || !navigator.mediaSession.setPositionState) return
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: total,
-        playbackRate: audio.playbackRate > 0 ? audio.playbackRate : 1,
-        position: Math.min(Math.max(audio.currentTime || 0, 0), total),
-      })
-    } catch {
-      // Ignore invalid position state errors.
-    }
-  }, [])
-
-  // 切歌、清空队列或登出后，系统播放器不能继续展示上一首的进度和封面。
-  useEffect(() => {
-    if (!navigator.mediaSession) return
-    const session = navigator.mediaSession
-    return () => {
-      session.metadata = null
-      session.playbackState = 'none'
-      session.setPositionState?.()
-    }
-  }, [currentTrack?.id])
-
-  // Media Session API integration.
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
-    const ms = navigator.mediaSession
-    if (!currentTrack) return
-    const artwork = currentTrack.artworkId
-      ? [
-          {
-            src: `${window.location.origin}/api/artworks/${encodeURIComponent(currentTrack.artworkId)}`,
-          },
-        ]
-      : []
-    try {
-      ms.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.displayArtist,
-        artwork,
-      })
-    } catch {
-      // Ignore MediaMetadata errors.
-    }
-    const SEEK_STEP_SECONDS = 10
-    const safeSetAction = (
-      action: MediaSessionAction,
-      handler: MediaSessionActionHandler | null,
-    ) => {
-      try {
-        ms.setActionHandler(action, handler)
-      } catch {
-        // Ignore unsupported action handlers.
-      }
-    }
-    safeSetAction('play', () => {
-      if (audioRef.current?.paused) togglePlay()
-    })
-    safeSetAction('pause', () => audioRef.current?.pause())
-    safeSetAction('previoustrack', () => prev())
-    safeSetAction('nexttrack', () => next())
-    safeSetAction('seekbackward', (details) => {
-      const audio = audioRef.current
-      if (!audio) return
-      seek(audio.currentTime - (details.seekOffset ?? SEEK_STEP_SECONDS))
-      syncPositionState()
-    })
-    safeSetAction('seekforward', (details) => {
-      const audio = audioRef.current
-      if (!audio) return
-      seek(audio.currentTime + (details.seekOffset ?? SEEK_STEP_SECONDS))
-      syncPositionState()
-    })
-    safeSetAction('seekto', (details) => {
-      if (typeof details.seekTime !== 'number' || !Number.isFinite(details.seekTime)) {
-        return
-      }
-      seek(details.seekTime)
-      syncPositionState()
-    })
-    return () => {
-      safeSetAction('play', null)
-      safeSetAction('pause', null)
-      safeSetAction('previoustrack', null)
-      safeSetAction('nexttrack', null)
-      safeSetAction('seekbackward', null)
-      safeSetAction('seekforward', null)
-      safeSetAction('seekto', null)
-    }
-  }, [currentTrack, togglePlay, prev, next, seek, syncPositionState])
-
-  // Sync playback state & periodic position calibration (1s while playing).
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
-    const ms = navigator.mediaSession
-    if (!currentTrack) {
-      ms.playbackState = 'none'
-      return
-    }
-    ms.playbackState = isPlaying ? 'playing' : 'paused'
-    syncPositionState()
-    if (!isPlaying) return
-    const timer = window.setInterval(syncPositionState, 1000)
-    return () => window.clearInterval(timer)
-  }, [currentTrack, isPlaying, syncPositionState])
+  const syncPositionState = useMediaSession({
+    currentTrack, isPlaying, audioRef, togglePlay, prev, next, seek, cancelAutoplay,
+  })
 
   // Space toggles playback outside editable, interactive and open overlay surfaces.
   useEffect(() => {
@@ -879,6 +728,7 @@ export function PlayerProvider({
       }
       return
     }
+    mediaEvents.progress(audio)
     const now = audio.currentTime
     setCurrentTime(now)
 
@@ -895,16 +745,21 @@ export function PlayerProvider({
       if (now >= threshold) {
         scrobbledTrackIdRef.current = track.id
         persistCursorNow(now)
-        void doScrobble({
-          data: {
-            ...playStartRef.current,
+        void client?.collection
+          ?.submitPlayBatch({
+            source: 'WEB',
             expectedUserId: userId,
-            eventId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
-            trackId: track.id,
-          },
-        }).catch(() => {
-          // Scrobble is best-effort.
-        })
+            events: [
+              {
+                ...playStartRef.current,
+                eventId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
+                trackId: track.id,
+              },
+            ],
+          })
+          .catch(() => {
+            // Scrobble is best-effort.
+          })
       }
     }
 
@@ -913,21 +768,24 @@ export function PlayerProvider({
     }
   }
 
-  const handleAudioError = () => {
-    if (!currentTrack) return
-    if (isPassiveRestoreLoadRef.current) {
-      isPassiveRestoreLoadRef.current = false
-      setIsLoading(false)
-      setIsPlaying(false)
-      return
+  const handleAudioError = (audioElement?: HTMLAudioElement | null) => {
+    const audio = audioElement ?? audioRef.current
+    const track = currentTrack
+    if (!track || !hasCurrentSource(audio)) return
+    const time =
+      pendingSeekRef.current?.trackId === track.id
+        ? pendingSeekRef.current.time
+        : audio && Number.isFinite(audio.currentTime)
+          ? audio.currentTime
+          : currentTimeRef.current
+    pendingSeekRef.current = { trackId: track.id, time }
+    if (!retrySource(track.id)) {
+      toastManager.add({
+        title: '音频播放失败',
+        description: `无法解码或读取「${track.title}」。`,
+        type: 'error',
+      })
     }
-    setIsLoading(false)
-    setIsPlaying(false)
-    toastManager.add({
-      title: '音频播放失败',
-      description: `无法解码或读取「${currentTrack.title}」。`,
-      type: 'error',
-    })
   }
 
   const value = useMemo<PlayerContextValue>(
@@ -1000,16 +858,14 @@ export function PlayerProvider({
     pendingRestoreRef.current = state && track ? {
       trackId: track.id,
       time: state.currentTime,
-      scrobbled: loadPersistedPlayback(userId)?.scrobbled ?? false,
+      scrobbled: loadPersistedPlayback(serverUrl, userId)?.scrobbled ?? false,
     } : null
     setQueue(state?.queue ?? [])
     setCurrentIndex(state?.currentIndex ?? -1)
-    setIsPlaying(false)
-    setIsLoading(false)
     setVolumeState(state?.volume ?? readStoredVolume())
     setMuted(state?.muted ?? readStoredMuted())
     setPlayModeState(state?.playMode ?? readStoredPlayMode())
-  }, [userId])
+  }, [serverUrl, userId])
   const sharedPlayer = usePlaybackTabs(writer, value, followTab)
 
   return (
@@ -1019,49 +875,65 @@ export function PlayerProvider({
         aria-hidden="true"
         className="hidden"
         onCanPlay={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
           applyPendingSeek(event.currentTarget, true)
-          setIsLoading(false)
+          mediaEvents.ready()
         }}
         onDurationChange={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
           const nextDuration = event.currentTarget.duration
           if (Number.isFinite(nextDuration) && nextDuration > 0) {
             setDuration(nextDuration)
             syncPositionState()
           }
         }}
-        onEnded={handleTrackEnded}
-        onError={handleAudioError}
+        onEnded={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          handleTrackEnded()
+        }}
+        onError={(event) => handleAudioError(event.currentTarget)}
         onLoadedMetadata={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
           const nextDuration = event.currentTarget.duration
           if (Number.isFinite(nextDuration) && nextDuration > 0) {
             setDuration(nextDuration)
           }
-          isPassiveRestoreLoadRef.current = false
           applyPendingSeek(event.currentTarget)
-          setIsLoading(false)
+          mediaEvents.ready()
           syncPositionState()
         }}
-        onPause={() => {
-          setIsPlaying(false)
-          syncPositionState()
-          persistCursorNow()
-        }}
-        onPlay={() => {
-          setIsPlaying(true)
-          syncPositionState()
-        }}
-        onPlaying={() => {
-          setIsPlaying(true)
-          setIsLoading(false)
-          syncPositionState()
-        }}
-        onRateChange={syncPositionState}
-        onSeeked={() => {
+        onPause={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          mediaEvents.pause()
           syncPositionState()
           persistCursorNow()
         }}
-        onTimeUpdate={handleTimeUpdate}
-        onWaiting={() => setIsLoading(true)}
+        onPlay={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          mediaEvents.play()
+          syncPositionState()
+        }}
+        onPlaying={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          mediaEvents.play()
+          mediaEvents.ready()
+          syncPositionState()
+        }}
+        onRateChange={(event) => {
+          if (hasCurrentSource(event.currentTarget)) syncPositionState()
+        }}
+        onSeeked={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          syncPositionState()
+          persistCursorNow()
+        }}
+        onTimeUpdate={(event) => {
+          if (!hasCurrentSource(event.currentTarget)) return
+          handleTimeUpdate()
+        }}
+        onWaiting={(event) => {
+          if (hasCurrentSource(event.currentTarget)) mediaEvents.wait()
+        }}
         preload="metadata"
         ref={audioRef}
       />

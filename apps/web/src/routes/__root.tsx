@@ -1,108 +1,64 @@
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import {
   HeadContent,
-  Scripts,
+  Outlet,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
-
 import { FullPageError, NotFoundPage } from '@/components/layout/route-fallbacks'
 import { PwaRegistration } from '@/components/layout/pwa-registration'
+import { SessionSync } from '@/components/layout/session-sync'
 import { ToastProvider } from '@/components/ui/toast'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { THEME_INIT_SCRIPT, ThemeProvider } from '@/lib/theme'
+import { ThemeProvider } from '@/lib/theme'
 import { MotionProvider } from '../integrations/motion/provider'
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
-
-import appCss from '../styles.css?url'
-
-import type { QueryClient } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
 
 interface MyRouterContext {
   queryClient: QueryClient
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  head: ({ matches }) => ({
-    meta: [
-      {
-        charSet: 'utf-8',
-      },
-      {
-        name: 'viewport',
-        content: 'width=device-width, initial-scale=1, viewport-fit=cover',
-      },
-      {
-        title: matches.some(
-          (match) => match._notFound || match.status === 'notFound',
-        )
-          ? '页面不存在 · Miusk'
-          : 'Miusk',
-      },
-    ],
-    links: [
-      {
-        rel: 'icon',
-        href: '/favicon.ico',
-        sizes: '32x32',
-      },
-      {
-        rel: 'apple-touch-icon',
-        href: '/apple-touch-icon.png',
-      },
-      {
-        rel: 'manifest',
-        href: '/manifest.webmanifest',
-      },
-      {
-        rel: 'stylesheet',
-        href: appCss,
-      },
-    ],
+  head: () => ({
+    meta: [{ title: 'Miusk' }],
   }),
-  shellComponent: RootDocument,
+  component: RootComponent,
   notFoundComponent: NotFoundPage,
   errorComponent: FullPageError,
 })
 
-function RootDocument({ children }: { children: ReactNode }) {
+function RootComponent() {
+  const { queryClient } = Route.useRouteContext()
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
-      <head>
-        <HeadContent />
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
-      <body className="relative min-h-dvh bg-background text-foreground antialiased">
-        <div className="isolate min-h-dvh">
-          <ThemeProvider>
-            <MotionProvider>
-              <TooltipProvider>
-                <ToastProvider position="bottom-right">
-                  <PwaRegistration />
-                  {children}
-                </ToastProvider>
-              </TooltipProvider>
-            </MotionProvider>
-          </ThemeProvider>
-        </div>
-        {import.meta.env.DEV && (
-          <TanStackDevtools
-            config={{
-              position: 'bottom-right',
-              hideUntilHover: true,
-            }}
-            plugins={[
-              {
-                name: 'Tanstack Router',
-                render: <TanStackRouterDevtoolsPanel />,
-              },
-              TanStackQueryDevtools,
-            ]}
-          />
-        )}
-        <Scripts />
-      </body>
-    </html>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <MotionProvider>
+          <TooltipProvider>
+            <ToastProvider position="bottom-right">
+              <PwaRegistration />
+              <SessionSync />
+              <HeadContent />
+              <Outlet />
+            </ToastProvider>
+          </TooltipProvider>
+        </MotionProvider>
+      </ThemeProvider>
+      {import.meta.env.DEV && (
+        <TanStackDevtools
+          config={{
+            position: 'bottom-right',
+            hideUntilHover: true,
+          }}
+          plugins={[
+            {
+              name: 'Tanstack Router',
+              render: <TanStackRouterDevtoolsPanel />,
+            },
+            TanStackQueryDevtools,
+          ]}
+        />
+      )}
+    </QueryClientProvider>
   )
 }

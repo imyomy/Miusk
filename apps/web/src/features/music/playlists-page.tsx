@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type {
   PlaylistResponse,
   TrackResponse,
@@ -47,11 +45,8 @@ import {
 } from '@/components/ui/menu'
 import { toastManager } from '@/components/ui/toast'
 import { usePlayer } from '@/features/player/player-context'
-import { formatClientError, formatTotalDuration } from '@/lib/format'
-import {
-  deletePlaylistFn,
-  getPlaylistDetailFn,
-} from '@/server/collection.functions'
+import { formatTotalDuration } from '@/lib/format'
+import { formatApiError, getApiClient } from '@/api/client'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { AlbumCard, ArtistGrid } from './catalog-cards'
@@ -80,8 +75,6 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
   const favoritesQuery = useFavorites()
   const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
 
-  const fetchPlaylistDetail = useServerFn(getPlaylistDetailFn)
-  const doDeletePlaylist = useServerFn(deletePlaylistFn)
 
   const [formOpen, setFormOpen] = useState(false)
   const [editingPlaylist, setEditingPlaylist] =
@@ -131,24 +124,17 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
     if (loadingPlayId) return
     setLoadingPlayId(playlist.id)
     try {
-      const result = await fetchPlaylistDetail({ data: { id: playlist.id } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '播放失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
-      if (result.data.tracks.length === 0) {
+      const client = await getApiClient()
+      const detail = await client.collection.getPlaylistDetail(playlist.id)
+      if (detail.tracks.length === 0) {
         toastManager.add({ title: '该歌单暂无曲目', type: 'info' })
         return
       }
-      playQueue(result.data.tracks, 0)
+      playQueue(detail.tracks, 0)
     } catch (error) {
       toastManager.add({
         title: '播放失败',
-        description: formatClientError(error, '无法读取歌单曲目'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {
@@ -160,15 +146,8 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
     if (!deleteTarget) return
     setDeleting(true)
     try {
-      const result = await doDeletePlaylist({ data: { id: deleteTarget.id } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '删除歌单失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.collection.deletePlaylist(deleteTarget.id)
       setDeleteOpen(false)
       toastManager.add({
         title: `已删除歌单「${deleteTarget.name}」`,
@@ -178,7 +157,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
     } catch (error) {
       toastManager.add({
         title: '删除歌单失败',
-        description: formatClientError(error, '网络异常，请稍后重试'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {

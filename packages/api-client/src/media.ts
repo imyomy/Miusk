@@ -167,3 +167,5 @@ export function createMediaApi(
     },
   }
 }
+
+export type MediaApi = ReturnType<typeof createMediaApi>

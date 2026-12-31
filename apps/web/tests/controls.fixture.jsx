@@ -30,6 +30,10 @@ const b = track('b', 'Beta', 100000)
 const c = track('c', 'Gamma', 100000)
 
 let plays = 0
+Object.defineProperty(HTMLMediaElement.prototype, 'error', {
+  configurable: true,
+  get() { return null },
+})
 Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
   configurable: true,
   get() { return this.__paused ?? true },
@@ -85,7 +89,7 @@ let root = createRoot(document.body.appendChild(document.createElement('main')))
 
 async function runSpace() {
   root.render(
-    <PlayerProvider userId="space">
+    <PlayerProvider serverUrl="https://music.example" userId="space">
       <Probe />
       <PlaybackProgress />
       <input id="space-input" defaultValue="x" />
@@ -153,7 +157,7 @@ async function runSpace() {
 
 async function runSlider() {
   root.render(
-    <PlayerProvider userId="slider">
+    <PlayerProvider serverUrl="https://music.example" userId="slider">
       <Probe />
       <div style={{ width: '400px' }}>
         <PlaybackProgress />
@@ -237,7 +241,7 @@ async function runSlider() {
 
 async function runCatalog() {
   root.render(
-    <PlayerProvider userId="catalog">
+    <PlayerProvider serverUrl="https://music.example" userId="catalog">
       <Probe />
     </PlayerProvider>,
   )
@@ -271,7 +275,7 @@ async function runQueue() {
   root.render(
     <div>
       <div style={{ height: '2000px' }} />
-      <PlayerProvider userId="queue">
+      <PlayerProvider serverUrl="https://music.example" userId="queue">
         <Probe />
         <QueueToggle />
       </PlayerProvider>
@@ -352,7 +356,7 @@ async function runQueueOpenFar() {
   root.render(
     <div>
       <div style={{ height: '2000px' }} />
-      <PlayerProvider userId="queue-open-far">
+      <PlayerProvider serverUrl="https://music.example" userId="queue-open-far">
         <Probe />
         <QueueAutoOpen />
       </PlayerProvider>
@@ -381,7 +385,7 @@ async function runQueueCrossPage() {
   root.render(
     <div>
       <div style={{ height: '2000px' }} />
-      <PlayerProvider userId="queue-cross-page">
+      <PlayerProvider serverUrl="https://music.example" userId="queue-cross-page">
         <Probe />
         <QueueCrossToggle />
       </PlayerProvider>
@@ -512,7 +516,7 @@ async function runLyricsSlow() {
       updatedAt: 0,
     }],
   })
-  window.getLyricsHandler = async ({ data }) => {
+  window.getLyricsHandler = async (data) => {
     window.lyricsRequests.push(data.id)
     if (data.id === 'b') await gate
     return { ok: true, data: makeLyrics(data.id, data.id === 'a' ? 'alpha' : 'beta') }
@@ -520,7 +524,7 @@ async function runLyricsSlow() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   root.render(
     <QueryClientProvider client={client}>
-      <PlayerProvider userId="lyrics-slow">
+      <PlayerProvider serverUrl="https://music.example" userId="lyrics-slow">
         <Probe />
         <LyricsDrawer open fullscreen={false} onOpenChange={() => {}} />
       </PlayerProvider>

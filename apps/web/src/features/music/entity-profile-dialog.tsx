@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { useTaskLayer } from '@/hooks/task-history'
 import { useEditorGuard } from '@/hooks/use-editor-guard'
-import { formatLibraryError, type EntityProfile, type ProfileEdit } from '@miusk/shared'
+import type { EntityProfile, ProfileEdit } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle,
@@ -12,7 +11,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { toastManager } from '@/components/ui/toast'
-import { loadProfileFn, saveProfileFn } from '@/server/catalog.functions'
+import { callApi, formatApiError, getApiClient, toApiError } from '@/api/client'
 
 type Target = { kind: 'albums' | 'artists'; id: string; mbid?: string | null }
 
@@ -34,17 +33,12 @@ export function EditProfileButton(target: Target) {
 }
 
 function ProfileDialog({ kind, id, mbid, close }: Target & { close: () => void }) {
-  const load = useServerFn(loadProfileFn)
   const [pending, setPending] = useState(false)
   const [dirty, setDirty] = useState(false)
   const guard = useEditorGuard(close, pending, dirty)
   const query = useQuery({
     queryKey: ['entity-profile', kind, id],
-    queryFn: async () => {
-      const result = await load({ data: { kind, id } })
-      if (!result.ok) throw new Error(formatLibraryError(result.error))
-      return result.data
-    },
+    queryFn: () => callApi((api) => api.metadata.loadProfile(kind, id)),
     gcTime: 0, staleTime: Infinity, retry: false,
   })
   return (
@@ -74,7 +68,6 @@ function ProfileForm({ profile, target, pending, setPending, close, onDirtyChang
   profile: EntityProfile; target: Target; pending: boolean; setPending: (value: boolean) => void
   close: () => void; onDirtyChange: (dirty: boolean) => void; reload: () => void
 }) {
-  const save = useServerFn(saveProfileFn)
   const client = useQueryClient()
   const router = useRouter()
   const [draft, setDraft] = useState(profile.values)
@@ -94,17 +87,15 @@ function ProfileForm({ profile, target, pending, setPending, close, onDirtyChang
     setPending(true)
     setError('')
     try {
-      const result = await save({ data: { kind: target.kind, id: target.id, ...edit } })
-      if (!result.ok) {
-        setConflict(result.error.code === 'METADATA_VERSION_CONFLICT')
-        return setError(formatLibraryError(result.error))
-      }
+      const api = await getApiClient()
+      await api.metadata.saveProfile(target.kind, target.id, edit)
       close()
       toastManager.add({ type: 'success', title: '资料已保存到曲库' })
       void client.invalidateQueries()
       void router.invalidate()
-    } catch {
-      setError('保存失败，请重试')
+    } catch (cause) {
+      setConflict(toApiError(cause).code === 'METADATA_VERSION_CONFLICT')
+      setError(formatApiError(cause))
     } finally {
       setPending(false)
     }

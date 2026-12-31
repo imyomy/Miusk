@@ -19,11 +19,10 @@ test.skipIf(!chrome)('selection ranges, keyboard navigation and scoped context a
         name: 'offline-interaction',
         setup(build) {
           build.onResolve({
-            filter: /(~icons\/.*|@tanstack\/react-(start|router)$|@\/features\/player\/player-context$|@\/components\/ui\/toast$|@\/components\/icons$|@\/server\/catalog\.functions$|@\/server\/scrape\.functions$|\/artwork$|\/favorite-button$|\/track-tag-dialog$|\/match-dialog$|\/batch-match-dialog$)/,
+            filter: /(~icons\/.*|@tanstack\/react-router$|@\/features\/player\/player-context$|@\/components\/ui\/toast$|@\/components\/icons$|@\/api\/client$|\/artwork$|\/favorite-button$|\/track-tag-dialog$|\/match-dialog$|\/batch-match-dialog$)/,
           }, ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `export default () => null; export const TrackIcon = () => null; export const BatchMatchDialog = () => null
-              export const useServerFn = fn => fn
               export const useRouter = () => ({ invalidate() {} })
               export const useRouteContext = () => ({ user: { id: 'u1', role: 'ADMIN', permissions: window.permissions || ['LIBRARY_READ', 'METADATA_EDIT'] } })
               const emptyPlayer = () => ({
@@ -36,8 +35,14 @@ test.skipIf(!chrome)('selection ranges, keyboard navigation and scoped context a
               export const FavoriteButton = () => null
               export const MatchDialog = () => null
               export function TrackTagDialog(props) { return window.TrackTagDialog(props) }
-              export const createTrackSelectionFn = async () => ({ ok: true, data: { selectionId: 's', total: 2 } })
-              export const loadTrackSelectionPageFn = async () => ({ ok: true, data: { items: [], total: 0, offset: 0, nextOffset: null } })`,
+              const mockClient = {
+                metadata: {
+                  createTrackSelection: async () => ({ selectionId: 's', total: 2 }),
+                  loadTrackSelectionPage: async () => ({ items: [], total: 0, offset: 0, nextOffset: null }),
+                },
+              }
+              export const getApiClient = async () => mockClient
+              export const formatApiError = (error) => error instanceof Error ? error.message : 'error'`,
             loader: 'js',
           }))
         },

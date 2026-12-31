@@ -19,16 +19,20 @@ test.skipIf(!chrome)('selection editing and paged batch matching recover safely 
         name: 'offline-selection',
         setup(build) {
           build.onResolve({
-            filter: /(~icons\/.*|@tanstack\/react-(start|router)$|@\/features\/player\/player-context$|@\/components\/ui\/toast$|@\/components\/icons$|@\/server\/catalog\.functions$|@\/server\/scrape\.functions$|\/artwork$|\/favorite-button$|\/track-tag-dialog$|\/match-dialog$)/,
+            filter: /(~icons\/.*|@tanstack\/react-router$|@\/features\/player\/player-context$|@\/components\/ui\/toast$|@\/components\/icons$|@\/api\/client$|@\/api\/use-connection$|@\/api\/media$|\/artwork$|\/favorite-button$|\/track-tag-dialog$|\/match-dialog$)/,
           }, ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
+              import { formatLibraryError } from '@miusk/shared'
+              import { MiuskApiError } from '@miusk/api-client'
               export default () => null
               export const TrackIcon = () => null
               export const AlbumIcon = () => null
               export const ArtistIcon = () => null
               export const PlaylistIcon = () => null
-              export const useServerFn = fn => fn
+              export const useApiClient = () => null
+              export const getImageUrlStore = () => ({ artwork: () => ({ url: Promise.resolve(''), release() {} }), avatar: async () => ({ url: '', release() {} }), matchCover: async () => ({ url: '', release() {} }), releaseAll() {} })
+              export const clearImageUrlStore = () => {}
               export const useRouter = () => ({ invalidate() {} })
               export const useRouteContext = () => ({ user: { permissions: ['LIBRARY_READ', 'METADATA_EDIT'] } })
               export const usePlayer = () => ({
@@ -42,35 +46,60 @@ test.skipIf(!chrome)('selection editing and paged batch matching recover safely 
               export function TrackTagDialog(props) {
                 return window.TrackTagDialog(props)
               }
-              export const listProvidersFn = async () => ({ ok: true, data: {
-                sources: [{ id: 'p', name: 'Provider', version: '1', capabilities: ['track', 'lyrics', 'cover'] }],
-                settings: { enabledIds: ['p'], defaultId: 'p' },
-              } })
-              export const createTrackSelectionFn = async ({ data }) => {
-                window.created.push(data)
-                if (window.createGate) await window.createGate
-                return window.createHandler
-                  ? await window.createHandler(data)
-                  : { ok: true, data: { selectionId: 's' + window.created.length, total: 100 } }
+              const unwrapFixture = (res) => {
+                if (res && typeof res === 'object' && 'ok' in res) {
+                  if (!res.ok) throw new MiuskApiError({ status: 400, code: res.error.code, message: res.error.message })
+                  return res.data
+                }
+                return res
               }
-              export const loadTrackSelectionPageFn = async ({ data }) => {
-                window.pages.push(data)
-                if (window.pageGate) await window.pageGate
-                return window.pageHandler
-                  ? await window.pageHandler(data)
-                  : { ok: true, data: { items: [], total: 0, offset: data.offset, nextOffset: null } }
+              const mockClient = {
+                scrape: {
+                  listProviders: async () => ({
+                    sources: [{ id: 'p', name: 'Provider', version: '1', capabilities: ['track', 'lyrics', 'cover'] }],
+                    settings: { enabledIds: ['p'], defaultId: 'p' },
+                  }),
+                  batchPreview: async (id, body) => {
+                    const data = { id, ...body }
+                    window.previews.push(id)
+                    if (window.previewHandler) return unwrapFixture(await window.previewHandler(data))
+                    return {
+                      status: 'SKIPPED', revision: 1, previewId: null, candidate: null,
+                      before: {}, changes: {}, lyrics: null,
+                    }
+                  },
+                  applyMatch: async (id, body) => {
+                    const data = { id, ...body }
+                    window.applies.push(data)
+                    return window.applyHandler ? unwrapFixture(await window.applyHandler(data)) : {}
+                  },
+                },
+                metadata: {
+                  createTrackSelection: async (data) => {
+                    window.created.push(data)
+                    if (window.createGate) await window.createGate
+                    return window.createHandler
+                      ? unwrapFixture(await window.createHandler(data))
+                      : { selectionId: 's' + window.created.length, total: 100 }
+                  },
+                  loadTrackSelectionPage: async (data) => {
+                    window.pages.push(data)
+                    if (window.pageGate) await window.pageGate
+                    return window.pageHandler
+                      ? unwrapFixture(await window.pageHandler(data))
+                      : { items: [], total: 0, offset: data.offset, nextOffset: null }
+                  },
+                },
               }
-              export const batchPreviewFn = async ({ data }) => {
-                window.previews.push(data.id)
-                if (window.previewHandler) return await window.previewHandler(data)
-                return { ok: true, data: {
-                  status: 'SKIPPED', revision: 1, previewId: null, candidate: null,
-                  before: {}, changes: {}, lyrics: null,
-                } }
+              export const normalizeApiError = (error) => {
+                if (error instanceof MiuskApiError) return { status: error.status, error: { code: error.code, message: error.message, requestId: error.requestId } }
+                return { status: 500, error: { code: 'INTERNAL_SERVER_ERROR', message: error instanceof Error ? error.message : 'error', requestId: null } }
               }
-              export const applyMatchFn = async ({ data }) => {
-                window.applies.push(data)
-                return window.applyHandler ? await window.applyHandler(data) : { ok: true, data: {} }
+              export const toApiError = (error) => normalizeApiError(error).error
+              export const formatApiError = (error) => formatLibraryError(toApiError(error))
+              export const getApiClient = async () => mockClient
+              export const callApi = async (fn) => {
+                try { return await fn(mockClient) } catch (e) { throw new Error(formatApiError(e)) }
               }
             `,
             loader: 'js',

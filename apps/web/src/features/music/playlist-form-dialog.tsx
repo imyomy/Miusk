@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type { PlaylistDetailResponse, PlaylistResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import type { FormEvent } from 'react'
@@ -20,11 +18,7 @@ import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { formatClientError } from '@/lib/format'
-import {
-  createPlaylistFn,
-  updatePlaylistFn,
-} from '@/server/collection.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 interface PlaylistFormDialogProps {
   open: boolean
@@ -40,8 +34,6 @@ export function PlaylistFormDialog({
   playlist,
   onSaved,
 }: PlaylistFormDialogProps) {
-  const doCreate = useServerFn(createPlaylistFn)
-  const doUpdate = useServerFn(updatePlaylistFn)
   const isEditing = Boolean(playlist)
 
   const [name, setName] = useState('')
@@ -68,36 +60,23 @@ export function PlaylistFormDialog({
     setError(null)
     setPending(true)
     try {
-      const result = isEditing && playlist
-        ? await doUpdate({
-            data: {
-              id: playlist.id,
-              name: trimmedName,
-              comment: comment.trim(),
-              isPublic,
-            },
+      const client = await getApiClient()
+      const saved = isEditing && playlist
+        ? await client.collection.updatePlaylist(playlist.id, {
+            name: trimmedName,
+            comment: comment.trim(),
+            isPublic,
           })
-        : await doCreate({
-            data: {
-              name: trimmedName,
-              comment: comment.trim() || undefined,
-              isPublic,
-            },
+        : await client.collection.createPlaylist({
+            name: trimmedName,
+            comment: comment.trim() || null,
+            isPublic,
+            trackIds: [],
           })
-
-      if (!result.ok) {
-        setError(formatLibraryError(result.error))
-        return
-      }
       onOpenChange(false)
-      onSaved(result.data)
+      onSaved(saved)
     } catch (err) {
-      setError(
-        formatClientError(
-          err,
-          isEditing ? '更新歌单失败，请稍后重试' : '创建歌单失败，请稍后重试',
-        ),
-      )
+      setError(formatApiError(err))
     } finally {
       setPending(false)
     }

@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type { UserProfileResponse } from '@miusk/shared'
 import AddIcon from '~icons/material-symbols/add-rounded'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
@@ -29,12 +27,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import {
-  createPlaylistFn,
-  listPlaylistsFn,
-  updatePlaylistFn,
-} from '@/server/collection.functions'
+import { callApi, formatApiError, getApiClient } from '@/api/client'
 import { ArtworkImage } from './artwork'
 
 interface AddToPlaylistDialogProps {
@@ -53,9 +46,6 @@ export function AddToPlaylistDialog({
   title,
 }: AddToPlaylistDialogProps) {
   const queryClient = useQueryClient()
-  const fetchPlaylists = useServerFn(listPlaylistsFn)
-  const doUpdatePlaylist = useServerFn(updatePlaylistFn)
-  const doCreatePlaylist = useServerFn(createPlaylistFn)
 
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
@@ -65,13 +55,7 @@ export function AddToPlaylistDialog({
 
   const query = useQuery({
     queryKey: ['playlists'],
-    queryFn: async () => {
-      const result = await fetchPlaylists()
-      if (!result.ok) {
-        throw new Error(formatLibraryError(result.error))
-      }
-      return result.data
-    },
+    queryFn: () => callApi((client) => client.collection.listPlaylists()),
     enabled: open,
   })
 
@@ -99,13 +83,8 @@ export function AddToPlaylistDialog({
     setError(null)
     setPendingId(playlistId)
     try {
-      const result = await doUpdatePlaylist({
-        data: { id: playlistId, addTrackIds: trackIds },
-      })
-      if (!result.ok) {
-        setError(formatLibraryError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.collection.updatePlaylist(playlistId, { addTrackIds: trackIds })
       void queryClient.invalidateQueries({ queryKey: ['playlists'] })
       toastManager.add({
         title: `已添加到「${name}」`,
@@ -115,7 +94,7 @@ export function AddToPlaylistDialog({
       })
       handleOpenChange(false)
     } catch (err) {
-      setError(formatClientError(err, '添加到歌单失败，请稍后重试'))
+      setError(formatApiError(err))
     } finally {
       setPendingId(null)
     }
@@ -131,27 +110,23 @@ export function AddToPlaylistDialog({
     setError(null)
     setPendingId('__new__')
     try {
-      const result = await doCreatePlaylist({
-        data: {
-          name: trimmed,
-          isPublic: newPublic,
-          trackIds,
-        },
+      const client = await getApiClient()
+      const created = await client.collection.createPlaylist({
+        name: trimmed,
+        comment: null,
+        isPublic: newPublic,
+        trackIds,
       })
-      if (!result.ok) {
-        setError(formatLibraryError(result.error))
-        return
-      }
       void queryClient.invalidateQueries({ queryKey: ['playlists'] })
       toastManager.add({
-        title: `已创建「${result.data.playlist.name}」`,
+        title: `已创建「${created.playlist.name}」`,
         description:
           trackIds.length > 0 ? `已加入 ${trackIds.length} 首曲目` : undefined,
         type: 'success',
       })
       handleOpenChange(false)
     } catch (err) {
-      setError(formatClientError(err, '创建歌单失败，请稍后重试'))
+      setError(formatApiError(err))
     } finally {
       setPendingId(null)
     }

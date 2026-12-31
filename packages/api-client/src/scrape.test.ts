@@ -1,10 +1,9 @@
+import { createScrapeApi } from './scrape'
+import { type MiuskTransport, type ApiRequest } from './transport'
 import { describe, expect, test } from 'bun:test'
 import type { AuthResponse, UserProfileResponse } from '@miusk/shared'
 import {
   connectMiuskServer,
-  createScrapeApi,
-  type ApiRequest,
-  type MiuskTransport,
   type ProbeFetch,
 } from './index'
 

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, type MetadataProvider, type PluginCatalogPreview } from '@miusk/shared'
+import { type MetadataProvider, type PluginCatalogPreview } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -18,7 +17,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { SegmentedList, SegmentedListSwitchItem } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
-import { installPluginsFn, readPluginCatalogFn } from '@/server/scrape.functions'
+import { formatApiError, getApiClient, toApiError } from '@/api/client'
 
 export function PluginCatalogDialog({
   sources,
@@ -27,8 +26,6 @@ export function PluginCatalogDialog({
   sources: MetadataProvider[]
   close: () => void
 }) {
-  const read = useServerFn(readPluginCatalogFn)
-  const install = useServerFn(installPluginsFn)
   const client = useQueryClient()
   const [url, setUrl] = useState('')
   const [catalog, setCatalog] = useState<PluginCatalogPreview>()
@@ -40,26 +37,23 @@ export function PluginCatalogDialog({
     setPending(true)
     setError('')
     try {
+      const api = await getApiClient()
       if (!catalog) {
-        const result = await read({ data: { url } })
-        if (!result.ok) throw Error(formatLibraryError(result.error))
-        setCatalog(result.data)
+        setCatalog(await api.scrape.readPluginCatalog({ url: url.trim() }))
         return
       }
-      const result = await install({ data: { catalogId: catalog.catalogId, ids } })
-      if (!result.ok) {
-        if (result.error.code === 'SCRAPE_EXPIRED') {
-          setCatalog(undefined)
-          setIds([])
-          throw Error('目录已过期，请重新读取')
-        }
-        throw Error(formatLibraryError(result.error))
-      }
-      client.setQueryData(['metadata-sources'], result.data)
+      const data = await api.scrape.installPlugins({ catalogId: catalog.catalogId, ids })
+      client.setQueryData(['metadata-sources'], data)
       toastManager.add({ type: 'success', title: `已安装 ${ids.length} 个插件` })
       close()
     } catch (e) {
-      setError((e as Error).message)
+      if (catalog && toApiError(e).code === 'SCRAPE_EXPIRED') {
+        setCatalog(undefined)
+        setIds([])
+        setError('目录已过期，请重新读取')
+      } else {
+        setError(formatApiError(e))
+      }
     } finally {
       setPending(false)
     }

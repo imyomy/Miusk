@@ -81,26 +81,31 @@ test.skipIf(!chrome)('command palette field completion and lyric playback', asyn
       plugins: [{
         name: 'offline-palette',
         setup(build) {
-          build.onResolve({ filter: /^(~icons\/|@tanstack\/react-(start|router)$|@\/features\/(player\/player-context|music\/artwork)$|@\/lib\/theme$|@\/components\/icons$|@\/server\/catalog.functions$)/ },
+          build.onResolve({ filter: /^(~icons\/|@tanstack\/react-router$|@\/features\/(player\/player-context|music\/artwork)$|@\/lib\/theme$|@\/components\/icons$|@\/api\/client$)/ },
             ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
               export default () => null
               export const useRouter = () => ({ invalidate() {} })
-              export const useServerFn = fn => fn
               export const useTheme = () => ({})
               export const usePlayer = () => ({ playTrack: (...args) => window.starts.push(args[3]) })
-              export const searchCatalogFn = async ({ data }) => {
-                window.queries.push(data.q)
-                if (data.q === '周') await new Promise(resolve => { window.releaseOldSearch = resolve })
-                return { ok: true, data: {
-                  query: data.q, albums: [], artists: [],
-                  tracks: [{ id: 't', title: 'Song', codec: 'FLAC', displayArtist: 'Artist', durationMs: 99000 }],
-                  trackMetadata: { t: { albumTitle: 'Album', lyricsMatch: {
-                    snippet: data.q === '周' ? '旧结果' : 'Hello world', startTimeMs: 9200, highlights: [{ start: 0, end: 5 }],
-                  } } },
-                } }
+              const mockClient = {
+                catalog: {
+                  searchCatalog: async (data) => {
+                    window.queries.push(data.q)
+                    if (data.q === '周') await new Promise(resolve => { window.releaseOldSearch = resolve })
+                    return {
+                      query: data.q, albums: [], artists: [],
+                      tracks: [{ id: 't', title: 'Song', codec: 'FLAC', displayArtist: 'Artist', durationMs: 99000 }],
+                      trackMetadata: { t: { albumTitle: 'Album', lyricsMatch: {
+                        snippet: data.q === '周' ? '旧结果' : 'Hello world', startTimeMs: 9200, highlights: [{ start: 0, end: 5 }],
+                      } } },
+                    }
+                  },
+                },
               }
+              export const getApiClient = async () => mockClient
+              export const formatApiError = (error) => error instanceof Error ? error.message : 'error'
               const icon = () => null
               export { icon as ArtworkImage, icon as AlbumIcon, icon as ArtistIcon, icon as AuditLogIcon,
                 icon as DashboardIcon, icon as MusicLibraryIcon, icon as PaletteIcon, icon as PlaylistIcon,

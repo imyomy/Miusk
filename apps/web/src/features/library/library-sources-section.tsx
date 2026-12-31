@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError, formatScanPhase } from '@miusk/shared'
+import { formatScanPhase } from '@miusk/shared'
 import type {
   LibraryResponse,
   ScanProgressEvent,
@@ -82,14 +81,15 @@ import {
   TableRowControls,
 } from '@/components/ui/table'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError, formatDateTime, formatShortDateTime } from '@/lib/format'
+import { formatDateTime, formatShortDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import {
-  createLibraryFn,
-  deleteLibraryFn,
-  triggerScanFn,
-  updateLibraryFn,
-} from '@/server/library.functions'
+import { formatApiError, getApiClient } from '@/api/client'
+
+function isValidRelativeSubPath(value: string): boolean {
+  if (value.startsWith('/') || value.startsWith('\\')) return false
+  if (/^[a-zA-Z]:/.test(value)) return false
+  return !value.split(/[\\/]+/).some((segment) => segment === '..')
+}
 
 type StatusFilter = 'ALL' | 'ENABLED' | 'DISABLED'
 
@@ -111,10 +111,6 @@ export function LibrarySourcesSection({
   onStopScan,
 }: LibrarySourcesSectionProps) {
   const router = useRouter()
-  const doCreateLibrary = useServerFn(createLibraryFn)
-  const doUpdateLibrary = useServerFn(updateLibraryFn)
-  const doDeleteLibrary = useServerFn(deleteLibraryFn)
-  const doTriggerScan = useServerFn(triggerScanFn)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
@@ -212,44 +208,42 @@ export function LibrarySourcesSection({
     event.preventDefault()
     if (editingLibrary && !isEditDirty) return
     setFormError(null)
+    const trimmedName = formName.trim()
+    const trimmedRootUri = formRootUri.trim()
+    if (!trimmedName) {
+      setFormError('请输入曲库名称')
+      return
+    }
+    if (!trimmedRootUri) {
+      setFormError('请输入本地目录路径')
+      return
+    }
     setFormPending(true)
     try {
-      const result = editingLibrary
-        ? await doUpdateLibrary({
-            data: {
-              id: editingLibrary.id,
-              name: formName.trim(),
-              rootUri: formRootUri.trim(),
-              isReadonly: formReadonly,
-              isEnabled: formEnabled,
-            },
+      const client = await getApiClient()
+      const saved = editingLibrary
+        ? await client.library.updateLibrary(editingLibrary.id, {
+            name: trimmedName,
+            rootUri: trimmedRootUri,
+            isReadonly: formReadonly,
+            isEnabled: formEnabled,
           })
-        : await doCreateLibrary({
-            data: {
-              name: formName.trim(),
-              rootUri: formRootUri.trim(),
-              isReadonly: formReadonly,
-              isEnabled: formEnabled,
-            },
+        : await client.library.createLibrary({
+            name: trimmedName,
+            sourceType: 'LOCAL_FS',
+            rootUri: trimmedRootUri,
+            isReadonly: formReadonly,
+            isEnabled: formEnabled,
           })
-      if (!result.ok) {
-        setFormError(formatLibraryError(result.error))
-        return
-      }
       setFormOpen(false)
       toastManager.add({
         title: editingLibrary ? '曲库已更新' : '曲库已添加',
-        description: `已保存「${result.data.name}」。`,
+        description: `已保存「${saved.name}」。`,
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
-      setFormError(
-        formatClientError(
-          error,
-          editingLibrary ? '更新曲库失败' : '添加曲库失败',
-        ),
-      )
+      setFormError(formatApiError(error))
     } finally {
       setFormPending(false)
     }
@@ -261,17 +255,8 @@ export function LibrarySourcesSection({
   ) => {
     setStartingIds((prev) => new Set(prev).add(library.id))
     try {
-      const result = await doTriggerScan({
-        data: { libraryId: library.id, scanType },
-      })
-      if (!result.ok) {
-        toastManager.add({
-          title: '启动扫描失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.library.triggerScan(library.id, { scanType, targetSubPath: null })
       toastManager.add({
         title: scanType === 'FULL' ? '已启动全量扫描' : '已启动增量扫描',
         description: `正在扫描「${library.name}」。`,
@@ -281,7 +266,7 @@ export function LibrarySourcesSection({
     } catch (error) {
       toastManager.add({
         title: '启动扫描失败',
-        description: formatClientError(error, '启动扫描失败，请稍后重试'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {
@@ -297,30 +282,31 @@ export function LibrarySourcesSection({
     event.preventDefault()
     if (!targetScanLibrary) return
     setTargetScanError(null)
+    const subPath = targetSubPath.trim()
+    if (!subPath) {
+      setTargetScanError('请输入曲库内的相对子目录路径')
+      return
+    }
+    if (!isValidRelativeSubPath(subPath)) {
+      setTargetScanError('子目录必须是曲库根目录内的相对路径，不能包含 .. 或盘符')
+      return
+    }
     setTargetScanPending(true)
     try {
-      const result = await doTriggerScan({
-        data: {
-          libraryId: targetScanLibrary.id,
-          scanType: 'TARGET_PATH',
-          targetSubPath: targetSubPath.trim(),
-        },
+      const client = await getApiClient()
+      await client.library.triggerScan(targetScanLibrary.id, {
+        scanType: 'TARGET_PATH',
+        targetSubPath: subPath,
       })
-      if (!result.ok) {
-        setTargetScanError(formatLibraryError(result.error))
-        return
-      }
       setTargetScanOpen(false)
       toastManager.add({
         title: '已启动指定路径扫描',
-        description: `正在扫描「${targetScanLibrary.name}」下的 ${targetSubPath.trim()}。`,
+        description: `正在扫描「${targetScanLibrary.name}」下的 ${subPath}。`,
         type: 'info',
       })
       await router.invalidate()
     } catch (error) {
-      setTargetScanError(
-        formatClientError(error, '启动扫描失败，请检查路径格式'),
-      )
+      setTargetScanError(formatApiError(error))
     } finally {
       setTargetScanPending(false)
     }
@@ -330,17 +316,8 @@ export function LibrarySourcesSection({
     setTogglingIds((prev) => new Set(prev).add(library.id))
     try {
       const nextEnabled = !library.isEnabled
-      const result = await doUpdateLibrary({
-        data: { id: library.id, isEnabled: nextEnabled },
-      })
-      if (!result.ok) {
-        toastManager.add({
-          title: '操作失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.library.updateLibrary(library.id, { isEnabled: nextEnabled })
       toastManager.add({
         title: nextEnabled ? '已启用曲库' : '已停用曲库',
         description: `「${library.name}」状态已更新。`,
@@ -350,7 +327,7 @@ export function LibrarySourcesSection({
     } catch (error) {
       toastManager.add({
         title: '操作失败',
-        description: formatClientError(error, '更新曲库状态失败'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {
@@ -367,11 +344,8 @@ export function LibrarySourcesSection({
     setDeleteError(null)
     setDeletePending(true)
     try {
-      const result = await doDeleteLibrary({ data: { id: deleteTarget.id } })
-      if (!result.ok) {
-        setDeleteError(formatLibraryError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.library.deleteLibrary(deleteTarget.id)
       const deletedName = deleteTarget.name
       setDeleteOpen(false)
       toastManager.add({
@@ -381,7 +355,7 @@ export function LibrarySourcesSection({
       })
       await router.invalidate()
     } catch (error) {
-      setDeleteError(formatClientError(error, '删除曲库失败'))
+      setDeleteError(formatApiError(error))
     } finally {
       setDeletePending(false)
     }

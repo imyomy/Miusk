@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type {
   PlaylistDetailResponse,
   TrackResponse,
@@ -36,11 +34,8 @@ import { toastManager } from '@/components/ui/toast'
 import { useUndoableAction } from '@/hooks/use-undoable-action'
 import { useTaskLayer } from '@/hooks/task-history'
 import { useFocusReturn } from '@/hooks/use-focus-return'
-import { formatClientError, formatTotalDuration } from '@/lib/format'
-import {
-  deletePlaylistFn,
-  updatePlaylistFn,
-} from '@/server/collection.functions'
+import { formatTotalDuration } from '@/lib/format'
+import { formatApiError, getApiClient } from '@/api/client'
 import { AddToPlaylistDialog } from './add-to-playlist-dialog'
 import { ArtworkImage } from './artwork'
 import { PlaylistFormDialog } from './playlist-form-dialog'
@@ -59,8 +54,6 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   const navigate = useNavigate()
   const router = useRouter()
   const selection = useTrackSelection(playlist.id)
-  const doUpdate = useServerFn(updatePlaylistFn)
-  const doDelete = useServerFn(deletePlaylistFn)
   const { hiddenIds, schedule, cancelAll } = useUndoableAction()
 
   const canManage = playlist.ownerUserId === user.id || user.role === 'ADMIN'
@@ -133,21 +126,10 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
                   (removedPos) => removedPos < position,
                 ).length
                 const targetPosition = position - shift
-                const result = await doUpdate({
-                  data: {
-                    id: playlist.id,
-                    removePositions: [targetPosition],
-                  },
+                const client = await getApiClient()
+                await client.collection.updatePlaylist(playlist.id, {
+                  removePositions: [targetPosition],
                 })
-                if (!result.ok) {
-                  toastManager.add({
-                    title: '移出失败',
-                    description: formatLibraryError(result.error),
-                    type: 'error',
-                  })
-                  resolve(false)
-                  return
-                }
                 committedPositionsRef.current.push(position)
                 resolve(true)
               } catch (err) {
@@ -162,7 +144,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
         if (err) {
           toastManager.add({
             title: '移出失败',
-            description: formatClientError(err, '网络异常，已恢复曲目'),
+            description: formatApiError(err),
             type: 'error',
           })
         }
@@ -173,15 +155,8 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
   const handleConfirmDelete = async () => {
     setDeleting(true)
     try {
-      const result = await doDelete({ data: { id: playlist.id } })
-      if (!result.ok) {
-        toastManager.add({
-          title: '删除歌单失败',
-          description: formatLibraryError(result.error),
-          type: 'error',
-        })
-        return
-      }
+      const client = await getApiClient()
+      await client.collection.deletePlaylist(playlist.id)
       setDeleteOpen(false)
       toastManager.add({
         title: `已删除歌单「${playlist.name}」`,
@@ -191,7 +166,7 @@ export function PlaylistDetailPage({ detail, user }: PlaylistDetailPageProps) {
     } catch (error) {
       toastManager.add({
         title: '删除歌单失败',
-        description: formatClientError(error, '网络异常，请稍后重试'),
+        description: formatApiError(error),
         type: 'error',
       })
     } finally {

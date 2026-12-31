@@ -9,8 +9,7 @@ import type {
   ArtistsSearchParams,
 } from '@/features/music/artists-page'
 import type { BrowseScope, SortOrder } from '@/features/music/albums-page'
-import { unwrapResult } from '@/lib/loader-result'
-import { queryArtistsFn, searchCatalogFn } from '@/server/catalog.functions'
+import { loadApi } from '@/api/loader'
 
 function sanitizeSort(raw: unknown): ArtistSort | undefined {
   if (
@@ -51,29 +50,25 @@ export const Route = createFileRoute('/_authenticated/artists/')({
   },
   loader: async ({ deps }) => {
     const queryText = deps.q?.trim()
-    if (queryText) {
-      const res = await searchCatalogFn({
-        data: { q: queryText, type: 'ARTIST', limit: 60 },
-      })
-      const data = unwrapResult(res, '/artists')
-      return { artists: data.artists, total: data.artists.length }
-    }
+    return loadApi('/artists', async (client) => {
+      if (queryText) {
+        const data = await client.catalog.searchCatalog({ q: queryText, type: 'ARTIST', limit: 60 })
+        return { artists: data.artists, total: data.artists.length }
+      }
 
-    const sort = deps.sort ?? 'name'
-    const order = deps.order ?? (sort === 'name' ? 'asc' : 'desc')
-    const page = deps.page ?? 1
-    const offset = (page - 1) * ARTISTS_PAGE_SIZE
+      const sort = deps.sort ?? 'name'
+      const order = deps.order ?? (sort === 'name' ? 'asc' : 'desc')
+      const page = deps.page ?? 1
+      const offset = (page - 1) * ARTISTS_PAGE_SIZE
 
-    const res = await queryArtistsFn({
-      data: {
+      const data = await client.catalog.queryArtists({
         sort,
         order,
         limit: ARTISTS_PAGE_SIZE,
         offset,
-      },
+      })
+      return { artists: data.items, total: data.total }
     })
-    const data = unwrapResult(res, '/artists')
-    return { artists: data.items, total: data.total }
   },
   component: ArtistsRouteComponent,
 })

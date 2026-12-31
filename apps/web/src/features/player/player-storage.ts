@@ -1,4 +1,5 @@
 import type { TrackResponse } from '@miusk/shared'
+import { getScopedStorageKey } from '@/api/storage'
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
@@ -45,12 +46,12 @@ export interface RestoredPlaybackState {
   scrobbled: boolean
 }
 
-export function getQueueStorageKey(userId: string): string {
-  return `miusk.player.queue.v1:${userId}`
+export function getQueueStorageKey(serverUrl: string, userId: string): string {
+  return getScopedStorageKey(serverUrl, userId, 'player.queue.v1')
 }
 
-export function getCursorStorageKey(userId: string): string {
-  return `miusk.player.cursor.v1:${userId}`
+export function getCursorStorageKey(serverUrl: string, userId: string): string {
+  return getScopedStorageKey(serverUrl, userId, 'player.cursor.v1')
 }
 
 function resolveStorage(storage?: StorageLike | null): StorageLike | null {
@@ -136,6 +137,7 @@ export function sliceQueueWindow(
 }
 
 export function clearPersistedPlayback(
+  serverUrl: string,
   userId: string,
   storage?: StorageLike | null,
 ): void {
@@ -143,18 +145,19 @@ export function clearPersistedPlayback(
   const target = resolveStorage(storage)
   if (!target) return
   try {
-    target.removeItem(getQueueStorageKey(userId))
+    target.removeItem(getQueueStorageKey(serverUrl, userId))
   } catch {
     // Ignore storage errors.
   }
   try {
-    target.removeItem(getCursorStorageKey(userId))
+    target.removeItem(getCursorStorageKey(serverUrl, userId))
   } catch {
     // Ignore storage errors.
   }
 }
 
 export function savePersistedQueue(
+  serverUrl: string,
   userId: string,
   queue: readonly TrackResponse[],
   currentIndex: number,
@@ -164,11 +167,11 @@ export function savePersistedQueue(
   const target = resolveStorage(storage)
   if (!target) return null
   if (queue.length === 0 || currentIndex < 0) {
-    clearPersistedPlayback(userId, target)
+    clearPersistedPlayback(serverUrl, userId, target)
     return { start: 0, length: 0 }
   }
 
-  const queueKey = getQueueStorageKey(userId)
+  const queueKey = getQueueStorageKey(serverUrl, userId)
   const candidateLimits: number[] = []
   for (const limit of QUEUE_FALLBACK_LIMITS) {
     const capped = Math.min(limit, queue.length)
@@ -200,6 +203,7 @@ export function savePersistedQueue(
 }
 
 export function savePersistedCursor(
+  serverUrl: string,
   userId: string,
   cursor: PersistedCursorInput,
   storage?: StorageLike | null,
@@ -222,7 +226,7 @@ export function savePersistedCursor(
     updatedAt: Date.now(),
   }
   try {
-    target.setItem(getCursorStorageKey(userId), JSON.stringify(snapshot))
+    target.setItem(getCursorStorageKey(serverUrl, userId), JSON.stringify(snapshot))
     return true
   } catch {
     return false
@@ -230,6 +234,7 @@ export function savePersistedCursor(
 }
 
 export function loadPersistedPlayback(
+  serverUrl: string,
   userId: string,
   storage?: StorageLike | null,
 ): RestoredPlaybackState | null {
@@ -238,7 +243,7 @@ export function loadPersistedPlayback(
   if (!target) return null
 
   try {
-    const rawQueue = target.getItem(getQueueStorageKey(userId))
+    const rawQueue = target.getItem(getQueueStorageKey(serverUrl, userId))
     if (!rawQueue) return null
     const parsedQueue: unknown = JSON.parse(rawQueue)
     if (typeof parsedQueue !== 'object' || parsedQueue === null) return null
@@ -252,7 +257,7 @@ export function loadPersistedPlayback(
     const tracks = queueRecord.tracks.filter(isStoredTrack)
     if (tracks.length === 0) return null
 
-    const rawCursor = target.getItem(getCursorStorageKey(userId))
+    const rawCursor = target.getItem(getCursorStorageKey(serverUrl, userId))
     if (rawCursor) {
       const parsedCursor: unknown = JSON.parse(rawCursor)
       if (typeof parsedCursor === 'object' && parsedCursor !== null) {

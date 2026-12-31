@@ -1,20 +1,13 @@
-import { createIsomorphicFn } from '@tanstack/react-start'
-import { getCookie, getRequestHeader } from '@tanstack/react-start/server'
-
-// 服务端与浏览器读取同一份 Cookie 与 User-Agent，首屏渲染结果一致，不会闪动。
-
-const readSidebarCookie = createIsomorphicFn()
-  .server(() => getCookie('sidebar_state'))
-  .client(() => /(?:^|;\s*)sidebar_state=([^;]*)/.exec(document.cookie)?.[1])
-
-const readUserAgent = createIsomorphicFn()
-  .server(() => getRequestHeader('user-agent') ?? '')
-  .client(() => navigator.userAgent)
+function readCookie(name: string): string | undefined {
+  if (typeof document === 'undefined') return undefined
+  return new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(document.cookie)?.[1]
+}
 
 export function isSidebarInitiallyOpen(): boolean {
-  return readSidebarCookie() !== 'false'
+  return readCookie('sidebar_state') !== 'false'
 }
 
 export function getCommandPaletteShortcut(): string {
-  return /Mac|iPhone|iPad/.test(readUserAgent()) ? '⌘K' : 'Ctrl K'
+  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent
+  return /Mac|iPhone|iPad/.test(userAgent) ? '⌘K' : 'Ctrl K'
 }

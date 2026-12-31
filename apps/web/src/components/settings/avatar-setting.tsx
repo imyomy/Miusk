@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import type { UserProfileResponse } from '@miusk/shared'
 import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
 import { UserAvatar } from '@/components/layout/user-avatar'
@@ -21,10 +19,9 @@ import {
 } from '@/components/ui/dialog'
 import { SegmentedListActionItem } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
 import { useTaskLayer } from '@/hooks/task-history'
 import { useEditorGuard } from '@/hooks/use-editor-guard'
-import { updateProfileFn } from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 import { catImage, randomCat } from './cat-avatar'
 import type { CatAvatar } from './cat-avatar'
 import { CatAvatarPicker } from './cat-avatar-picker'
@@ -62,7 +59,6 @@ async function prepareAvatar(file: File | string) {
 
 export function AvatarSetting({ user }: { user: UserProfileResponse }) {
   const router = useRouter()
-  const update = useServerFn(updateProfileFn)
   const input = useRef<HTMLInputElement>(null)
   const [openLayer, setOpenLayer] = useTaskLayer<string>('profile-avatar')
   const open = openLayer !== null
@@ -113,20 +109,15 @@ export function AvatarSetting({ user }: { user: UserProfileResponse }) {
     setSaving(true)
     try {
       const picture = isCat ? await prepareAvatar(catImage(cat)) : preview
-      const result = await update({
-        data: {
-          avatarBase64: picture?.replace('data:image/jpeg;base64,', ''),
-        },
+      const client = await getApiClient()
+      await client.updateProfile({
+        avatarBase64: picture?.replace('data:image/jpeg;base64,', ''),
       })
-      if (!result.ok) {
-        showError(formatAuthError(result.error))
-        return
-      }
       await router.invalidate()
       guard.finish()
       toastManager.add({ title: '头像已更新', type: 'success' })
     } catch (cause) {
-      showError(formatClientError(cause, '保存失败，请稍后重试'))
+      showError(formatApiError(cause, 'auth'))
     } finally {
       setSaving(false)
     }

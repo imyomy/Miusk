@@ -1,19 +1,10 @@
 import type {
-  AlbumDetailResponse,
-  AlbumPageResponse,
-  ArtistDetailResponse,
-  ArtistPageResponse,
   AuthResponse,
   ChangePasswordRequest,
-  GenreResponse,
   LoginRequest,
-  LyricsListResponse,
   RefreshTokenRequest,
   RegisterRequest,
-  SearchResponse,
   UpdateProfileRequest,
-  TrackDetailResponse,
-  TrackPageResponse,
   UserProfileResponse,
 } from '@miusk/shared'
 import {
@@ -23,21 +14,7 @@ import {
   type AccountAuthApi,
   type AuthApi,
 } from './auth'
-import {
-  getAlbumDetail,
-  getArtistDetail,
-  getTrackDetail,
-  getTrackLyrics,
-  listGenres,
-  queryAlbums,
-  queryArtists,
-  queryTracks,
-  searchCatalog,
-  type QueryAlbumsParams,
-  type QueryArtistsParams,
-  type QueryTracksParams,
-  type SearchCatalogParams,
-} from './catalog'
+import { createCatalogApi, type CatalogApi } from './catalog'
 import { createCollectionApi, type CollectionApi } from './collection'
 import {
   MiuskApiError,
@@ -62,7 +39,7 @@ import { createScrapeApi, type ScrapeApi } from './scrape'
 import type { ApiMethod, ApiRequest, MiuskTransport, RequestOptions } from './transport'
 
 import { Session, notAuthenticatedError } from './session'
-import { createMediaApi } from './media'
+import { createMediaApi, type MediaApi } from './media'
 import {
   DEFAULT_TIMEOUT_MS,
   abortedError,
@@ -94,7 +71,7 @@ export interface MiuskClientOptions {
   /** Injectable clock in milliseconds, mainly for deterministic expiry tests. */
   now?: () => number
   /** Optional host storage hook. Never receives an access token. */
-  onRefreshSessionChange?: (session: RefreshSession | null) => void
+  onRefreshSessionChange?: (session: RefreshSession | null, reason?: SessionLossReason) => void
 }
 
 export type ConnectMiuskServerOptions = ProbeServerOptions & MiuskClientOptions
@@ -123,8 +100,6 @@ interface AuthenticatedRequestOptions {
   body?: unknown
 }
 
-type MediaApi = ReturnType<typeof createMediaApi>
-
 export class MiuskClient {
   readonly #baseUrl: string
   readonly #apiMajorVersion: number
@@ -138,6 +113,7 @@ export class MiuskClient {
   readonly #metadata: MetadataApi
   readonly #scrape: ScrapeApi
   readonly #media: MediaApi
+  readonly #catalog: CatalogApi
 
   private constructor(baseUrl: string, apiMajorVersion: number, options: MiuskClientOptions) {
     this.#baseUrl = baseUrl
@@ -166,6 +142,7 @@ export class MiuskClient {
     this.#library = createLibraryApi(this.#transport)
     this.#metadata = createMetadataApi(this.#transport)
     this.#scrape = createScrapeApi(this.#transport)
+    this.#catalog = createCatalogApi(this.#transport)
     this.#media = createMediaApi(
       baseUrl,
       (method, path, options) =>
@@ -238,6 +215,16 @@ export class MiuskClient {
    */
   onSessionLost(listener: (reason: SessionLossReason) => void): () => void {
     return this.#session.onSessionLost(listener)
+  }
+
+  /** Direct audio, artwork, avatar, match cover, scan SSE and playback ticket operations. */
+  get media(): MediaApi {
+    return this.#media
+  }
+
+  /** Album, artist, track, lyrics, genre and catalog search operations. */
+  get catalog(): CatalogApi {
+    return this.#catalog
   }
 
   /** Collection, playback and playlist operations bound to this session. */
@@ -334,66 +321,6 @@ export class MiuskClient {
     this.#session.invalidate()
     this.#session.apply(auth)
     return cloneUserProfile(this.#session.requireState().user)
-  }
-
-  queryAlbums(params?: QueryAlbumsParams, options?: RequestOptions): Promise<AlbumPageResponse> {
-    return queryAlbums(this.#transport, params, options)
-  }
-
-  getAlbumDetail(id: string, options?: RequestOptions): Promise<AlbumDetailResponse> {
-    return getAlbumDetail(this.#transport, id, options)
-  }
-
-  queryArtists(params?: QueryArtistsParams, options?: RequestOptions): Promise<ArtistPageResponse> {
-    return queryArtists(this.#transport, params, options)
-  }
-
-  getArtistDetail(id: string, options?: RequestOptions): Promise<ArtistDetailResponse> {
-    return getArtistDetail(this.#transport, id, options)
-  }
-
-  queryTracks(params?: QueryTracksParams, options?: RequestOptions): Promise<TrackPageResponse> {
-    return queryTracks(this.#transport, params, options)
-  }
-
-  getTrackDetail(id: string, options?: RequestOptions): Promise<TrackDetailResponse> {
-    return getTrackDetail(this.#transport, id, options)
-  }
-
-  getTrackLyrics(id: string, options?: RequestOptions): Promise<LyricsListResponse> {
-    return getTrackLyrics(this.#transport, id, options)
-  }
-
-  listGenres(options?: RequestOptions): Promise<GenreResponse[]> {
-    return listGenres(this.#transport, options)
-  }
-
-  searchCatalog(params: SearchCatalogParams, options?: RequestOptions): Promise<SearchResponse> {
-    return searchCatalog(this.#transport, params, options)
-  }
-
-  requestTrackAudio(...args: Parameters<MediaApi['requestTrackAudio']>) {
-    return this.#media.requestTrackAudio(...args)
-  }
-
-  requestArtwork(...args: Parameters<MediaApi['requestArtwork']>) {
-    return this.#media.requestArtwork(...args)
-  }
-
-  requestAvatar(...args: Parameters<MediaApi['requestAvatar']>) {
-    return this.#media.requestAvatar(...args)
-  }
-
-  requestMatchCover(...args: Parameters<MediaApi['requestMatchCover']>) {
-    return this.#media.requestMatchCover(...args)
-  }
-
-  openScanEvents(...args: Parameters<MediaApi['openScanEvents']>) {
-    return this.#media.openScanEvents(...args)
-  }
-
-  createPlaybackTicket(...args: Parameters<MediaApi['createPlaybackTicket']>) {
-    return this.#media.createPlaybackTicket(...args)
   }
 
   /**

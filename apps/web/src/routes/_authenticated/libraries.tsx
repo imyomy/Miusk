@@ -2,12 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { hasPermission } from '@miusk/shared'
 import { LibrariesPage } from '@/features/library/libraries-page'
 import type { LibrariesTab } from '@/features/library/libraries-page'
-import { unwrapResult } from '@/lib/loader-result'
-import {
-  getArtistSplitConfigFn,
-  listLibrariesFn,
-  listScanJobsFn,
-} from '@/server/library.functions'
+import { loadApi } from '@/api/loader'
 
 function sanitizeTab(raw: unknown): LibrariesTab {
   if (raw === 'scans') return 'scans'
@@ -37,27 +32,23 @@ export const Route = createFileRoute('/_authenticated/libraries')({
     const canScan = hasPermission(context.user, 'LIBRARY_SCAN')
     const canAdmin = hasPermission(context.user, 'SYSTEM_ADMIN')
 
-    const [librariesRes, scanJobsRes, splitConfigRes] = await Promise.all([
-      listLibrariesFn(),
-      canScan ? listScanJobsFn({ data: { limit: 50 } }) : Promise.resolve(null),
-      canScan ? getArtistSplitConfigFn() : Promise.resolve(null),
-    ])
+    return loadApi('/libraries', async (client) => {
+      const [libraries, scanData, artistSplitConfig] = await Promise.all([
+        client.library.listLibraries(),
+        canScan ? client.library.listScanJobs({ limit: 50 }) : Promise.resolve(null),
+        canScan ? client.library.getArtistSplitConfig() : Promise.resolve(null),
+      ])
 
-    const libraries = unwrapResult(librariesRes, '/libraries')
-    const scanData = scanJobsRes ? unwrapResult(scanJobsRes, '/libraries') : null
-    const artistSplitConfig = splitConfigRes
-      ? unwrapResult(splitConfigRes, '/libraries')
-      : null
-
-    return {
-      libraries,
-      scanJobs: scanData?.jobs ?? [],
-      initialActiveScans: scanData?.activeScans ?? [],
-      artistSplitConfig,
-      canScan,
-      canAdmin,
-      canManageProviders: hasPermission(context.user, 'PLUGINS_MANAGE'),
-    }
+      return {
+        libraries,
+        scanJobs: scanData?.jobs ?? [],
+        initialActiveScans: scanData?.activeScans ?? [],
+        artistSplitConfig,
+        canScan,
+        canAdmin,
+        canManageProviders: hasPermission(context.user, 'PLUGINS_MANAGE'),
+      }
+    })
   },
   component: LibrariesRouteComponent,
 })

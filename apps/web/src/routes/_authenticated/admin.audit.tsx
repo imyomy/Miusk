@@ -46,9 +46,8 @@ import {
   TableRowAction,
 } from '@/components/ui/table'
 import { formatDateTime, formatShortDateTime } from '@/lib/format'
-import { unwrapResult } from '@/lib/loader-result'
 import { cn } from '@/lib/utils'
-import { listAuditLogsFn } from '@/server/auth.functions'
+import { loadApi } from '@/api/loader'
 
 type ResultFilter = 'ALL' | 'SUCCESS' | 'FAILED'
 
@@ -64,9 +63,9 @@ export const Route = createFileRoute('/_authenticated/admin/audit')({
       throw redirect({ to: '/forbidden' })
     }
   },
-  loader: async () => {
-    return { logs: unwrapResult(await listAuditLogsFn(), '/admin/audit') }
-  },
+  loader: async () => ({
+    logs: await loadApi('/admin/audit', (client) => client.auth.listAuditLogs()),
+  }),
   component: AdminAuditPage,
 })
 

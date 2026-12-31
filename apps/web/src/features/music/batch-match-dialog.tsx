@@ -1,8 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
 import type { TrackResponse } from '@miusk/shared'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,14 +15,12 @@ import {
 } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { SegmentedList, SegmentedListItem } from '@/components/ui/segmented-list'
-import { batchPreviewFn, applyMatchFn } from '@/server/scrape.functions'
-import { createTrackSelectionFn, loadTrackSelectionPageFn } from '@/server/catalog.functions'
+import { callApi, formatApiError, getApiClient, toApiError } from '@/api/client'
 import {
   MatchChanges,
   MatchCover,
   MatchError,
   NoSources,
-  unwrap,
   useMatchSources,
 } from './match-common'
 import { display, label, type MatchField } from './match-selection'
@@ -174,10 +170,6 @@ export function BatchMatchDialog({
     sources.data?.filter(
       (s) => kind === 'tags' || s.capabilities.includes(kind === 'lyrics' ? 'lyrics' : 'cover'),
     ) ?? []
-  const preview = useServerFn(batchPreviewFn)
-  const apply = useServerFn(applyMatchFn)
-  const createSelection = useServerFn(createTrackSelectionFn)
-  const loadSelectionPage = useServerFn(loadTrackSelectionPageFn)
   const client = useQueryClient()
   const router = useRouter()
   const [options, setOptions] = useState(() => initialOptions(kind))
@@ -246,41 +238,43 @@ export function BatchMatchDialog({
         const track = item.track
         const id = track.id
         const row = baseRows[id]
-        const lookup = async (providerId: string) =>
-          unwrap(
-            await preview({
-              data: {
-                id,
-                providerId,
-                filename: options.filename,
-                fields: options.fields,
-                ...(item.revision !== undefined ? { revision: item.revision } : {}),
-              },
+        const lookup = (providerId: string) =>
+          callApi((api) =>
+            api.scrape.batchPreview(id, {
+              providerId,
+              filename: options.filename,
+              fields: options.fields,
+              ...(item.revision !== undefined ? { revision: item.revision } : {}),
             }),
           )
         try {
           if (saving) {
+            const api = await getApiClient()
             const plan = row.result!
             const commit = (revision: number, previewId: string) =>
-              apply({ data: { id, revision, previewId } })
-            let response = await commit(plan.revision, plan.previewId!)
-            if (!current.signal.aborted && !response.ok && response.error.code === 'SCRAPE_EXPIRED' && row.providerId) {
-              const fresh = await lookup(row.providerId)
-              if (current.signal.aborted) {
-                next[id] = row
-                return
+              api.scrape.applyMatch(id, { revision, previewId })
+            try {
+              await commit(plan.revision, plan.previewId!)
+            } catch (err) {
+              if (!current.signal.aborted && toApiError(err).code === 'SCRAPE_EXPIRED' && row.providerId) {
+                const fresh = await lookup(row.providerId)
+                if (current.signal.aborted) {
+                  next[id] = row
+                  return
+                }
+                if (!samePreview(plan, fresh)) throw Error('匹配内容已变化，请重新核对')
+                await commit(fresh.revision, fresh.previewId!)
+              } else {
+                throw err
               }
-              if (!samePreview(plan, fresh)) throw Error('匹配内容已变化，请重新核对')
-              response = await commit(fresh.revision, fresh.previewId!)
             }
-            unwrap(response)
             next[id] = { ...row, selected: false, saved: true }
           } else {
             next[id] = await matchTrack(track, providers, lookup, current.signal)
           }
         } catch (e) {
           if (saving && current.signal.aborted && row) next[id] = row
-          else next[id] = { track, error: (e as Error).message }
+          else next[id] = { track, error: formatApiError(e) }
         }
         done++
         if (mounted.current && performance.now() - lastPaint > 150) {
@@ -308,24 +302,9 @@ export function BatchMatchDialog({
     setStarting(true)
     setLoadError(undefined)
     try {
-      const result = await loadSelectionPage({
-        data: { selectionId, offset, limit: selectionBatchSize },
-      })
+      const api = await getApiClient()
+      const next = await api.metadata.loadTrackSelectionPage({ selectionId, offset, limit: selectionBatchSize })
       if (!mounted.current || loadRequest.current !== request) return
-      if (!result.ok) {
-        if (result.error.code === 'TRACK_SELECTION_EXPIRED') {
-          setLoadError({ kind: 'expired', message: formatLibraryError(result.error) })
-        } else {
-          setLoadError({
-            kind: 'page',
-            message: formatLibraryError(result.error),
-            selectionId,
-            offset,
-          })
-        }
-        return
-      }
-      const next = result.data
       const batchItems = next.items.map(({ track, revision }) => ({ track, revision }))
       setItems(batchItems)
       setBatchOffset(next.offset)
@@ -339,12 +318,16 @@ export function BatchMatchDialog({
       await run(batchItems, false, {})
     } catch (error) {
       if (!mounted.current || loadRequest.current !== request) return
-      setLoadError({
-        kind: 'page',
-        message: (error as Error).message,
-        selectionId,
-        offset,
-      })
+      if (toApiError(error).code === 'TRACK_SELECTION_EXPIRED') {
+        setLoadError({ kind: 'expired', message: formatApiError(error) })
+      } else {
+        setLoadError({
+          kind: 'page',
+          message: formatApiError(error),
+          selectionId,
+          offset,
+        })
+      }
     } finally {
       if (mounted.current && loadRequest.current === request) setStarting(false)
     }
@@ -369,31 +352,26 @@ export function BatchMatchDialog({
     }
     setStarting(true)
     try {
-      const created = await createSelection({
-        data: { ...source.filters, excludeIds: source.excludeIds },
-      })
+      const api = await getApiClient()
+      const created = await api.metadata.createTrackSelection({ ...source.filters, excludeIds: source.excludeIds })
       if (!mounted.current || loadRequest.current !== request) return
-      if (!created.ok) {
-        if (created.error.code === 'TRACK_SELECTION_EXPIRED') {
-          setLoadError({ kind: 'expired', message: formatLibraryError(created.error) })
-        } else {
-          setLoadError({ kind: 'start', message: formatLibraryError(created.error) })
-        }
-        return
-      }
-      if (created.data.total !== source.total) {
+      if (created.total !== source.total) {
         setLoadError({
           kind: 'changed',
-          message: `筛选结果数量已变化（原 ${source.total} 首，现 ${created.data.total} 首），请刷新列表后重新全选`,
+          message: `筛选结果数量已变化（原 ${source.total} 首，现 ${created.total} 首），请刷新列表后重新全选`,
         })
         return
       }
-      setSelectionId(created.data.selectionId)
-      setTotal(created.data.total)
-      await loadBatchPage(created.data.selectionId, 0, request)
+      setSelectionId(created.selectionId)
+      setTotal(created.total)
+      await loadBatchPage(created.selectionId, 0, request)
     } catch (error) {
       if (!mounted.current || loadRequest.current !== request) return
-      setLoadError({ kind: 'start', message: (error as Error).message })
+      if (toApiError(error).code === 'TRACK_SELECTION_EXPIRED') {
+        setLoadError({ kind: 'expired', message: formatApiError(error) })
+      } else {
+        setLoadError({ kind: 'start', message: formatApiError(error) })
+      }
     } finally {
       if (mounted.current && loadRequest.current === request) setStarting(false)
     }

@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import {
-  formatLibraryError,
   formatScanStatus,
   formatScanType,
 } from '@miusk/shared'
@@ -59,13 +57,12 @@ import {
   TableRowAction,
 } from '@/components/ui/table'
 import {
-  formatClientError,
   formatDateTime,
   formatElapsedDuration,
   formatShortDateTime,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { getScanJobDetailFn } from '@/server/library.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 type StatusFilter = 'ALL' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
 
@@ -113,7 +110,6 @@ export function ScanJobsSection({
   onClearJobId,
 }: ScanJobsSectionProps) {
   const router = useRouter()
-  const fetchJobDetail = useServerFn(getScanJobDetailFn)
 
   const [libraryFilter, setLibraryFilter] = useState<string>('ALL')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
@@ -154,18 +150,13 @@ export function ScanJobsSection({
     setDetailError(null)
     setDetailLoading(true)
 
-    void fetchJobDetail({ data: { jobId: selectedJob.id } })
-      .then((result) => {
-        if (cancelled) return
-        if (!result.ok) {
-          setDetailError(formatLibraryError(result.error))
-          return
-        }
-        setDetail(result.data)
+    void getApiClient()
+      .then((client) => client.library.getScanJobDetail(selectedJob.id))
+      .then((data) => {
+        if (!cancelled) setDetail(data)
       })
       .catch((error: unknown) => {
-        if (cancelled) return
-        setDetailError(formatClientError(error, '加载扫描详情失败'))
+        if (!cancelled) setDetailError(formatApiError(error))
       })
       .finally(() => {
         if (!cancelled) setDetailLoading(false)
@@ -174,7 +165,7 @@ export function ScanJobsSection({
     return () => {
       cancelled = true
     }
-  }, [drawerOpen, selectedJob, fetchJobDetail])
+  }, [drawerOpen, selectedJob])
 
   const openDrawer = (job: ScanJobResponse) => {
     setSelectedJob(job)

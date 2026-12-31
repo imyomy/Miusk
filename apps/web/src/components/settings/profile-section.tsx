@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import type { UserProfileResponse } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import AtSignIcon from '~icons/material-symbols/alternate-email-rounded'
@@ -31,10 +29,9 @@ import {
   SegmentedListItem,
 } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
 import { useTaskLayer } from '@/hooks/task-history'
 import { useEditorGuard } from '@/hooks/use-editor-guard'
-import { updateProfileFn } from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 interface ProfileSectionProps {
   user: UserProfileResponse
@@ -42,7 +39,6 @@ interface ProfileSectionProps {
 
 export function ProfileSection({ user }: ProfileSectionProps) {
   const router = useRouter()
-  const doUpdateProfile = useServerFn(updateProfileFn)
 
   const [nameLayer, setNameLayer] = useTaskLayer<string>('profile-name')
   const [nameDraft, setNameDraft] = useState(user.displayName)
@@ -94,18 +90,13 @@ export function ProfileSection({ user }: ProfileSectionProps) {
     setNameError(null)
     setNamePending(true)
     try {
-      const result = await doUpdateProfile({
-        data: { displayName: nameDraft.trim() },
-      })
-      if (!result.ok) {
-        setNameError(formatAuthError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.updateProfile({ displayName: nameDraft.trim() })
       nameGuard.finish()
       toastManager.add({ title: '显示名称已更新', type: 'success' })
       await router.invalidate()
     } catch (error) {
-      setNameError(formatClientError(error, '更新显示名称失败，请稍后重试'))
+      setNameError(formatApiError(error, 'auth'))
     } finally {
       setNamePending(false)
     }
@@ -117,18 +108,13 @@ export function ProfileSection({ user }: ProfileSectionProps) {
     setEmailError(null)
     setEmailPending(true)
     try {
-      const result = await doUpdateProfile({
-        data: { email: emailDraft.trim() },
-      })
-      if (!result.ok) {
-        setEmailError(formatAuthError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.updateProfile({ email: emailDraft.trim() })
       emailGuard.finish()
       toastManager.add({ title: '邮箱已更新', type: 'success' })
       await router.invalidate()
     } catch (error) {
-      setEmailError(formatClientError(error, '更新邮箱失败，请稍后重试'))
+      setEmailError(formatApiError(error, 'auth'))
     } finally {
       setEmailPending(false)
     }

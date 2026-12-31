@@ -6,9 +6,7 @@ import type {
   TrackResponse,
   UserProfileResponse,
 } from '@miusk/shared'
-import { useServerFn } from '@tanstack/react-start'
-import { formatLibraryError } from '@miusk/shared'
-import { queryTracksFn } from '@/server/catalog.functions'
+import { callApi } from '@/api/client'
 import { shuffleTracks } from './track-row-utils'
 import SelectAllIcon from '~icons/material-symbols/select-all-rounded'
 import DeselectIcon from '~icons/material-symbols/deselect-rounded'
@@ -101,7 +99,6 @@ export function TracksPage({
     scope: effectiveSearch.scope ?? 'all',
   })
   const { playQueue, playCatalog } = usePlayer()
-  const queryTracks = useServerFn(queryTracksFn)
   const [loading, setLoading] = useState<'shuffle' | 'ordered' | null>(null)
   const favoritesQuery = useFavorites()
   const { favorites, isLoading: favoritesLoading, isError } = favoritesQuery
@@ -256,18 +253,21 @@ export function TracksPage({
     favoritesUnavailable,
   ])
 
-  async function loadPage(offset: number, limit: number, signal?: AbortSignal) {
-    const result = await queryTracks({
-      data: {
-        q: search.q,
-        libraryId: search.libraryId,
-        genreId: search.genreId,
-        sort, order, limit, offset,
-      },
-      signal,
-    })
-    if (!result.ok) throw Error(formatLibraryError(result.error))
-    return result.data
+  function loadPage(offset: number, limit: number, signal?: AbortSignal) {
+    return callApi((client) =>
+      client.catalog.queryTracks(
+        {
+          q: search.q,
+          libraryId: search.libraryId,
+          genreId: search.genreId,
+          sort,
+          order,
+          limit,
+          offset,
+        },
+        { signal },
+      ),
+    )
   }
 
   const selectionFilters = {

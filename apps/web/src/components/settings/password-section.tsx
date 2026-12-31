@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { formatAuthError } from '@miusk/shared'
 import AlertCircleIcon from '~icons/material-symbols/error-outline-rounded'
 import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
 import LockIcon from '~icons/material-symbols/lock-outline-rounded'
@@ -27,12 +25,10 @@ import {
   SegmentedListActionItem,
 } from '@/components/ui/segmented-list'
 import { toastManager } from '@/components/ui/toast'
-import { formatClientError } from '@/lib/format'
-import { changePasswordFn } from '@/server/auth.functions'
+import { formatApiError, getApiClient } from '@/api/client'
 
 export function PasswordSection() {
   const router = useRouter()
-  const doChangePassword = useServerFn(changePasswordFn)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
@@ -61,13 +57,8 @@ export function PasswordSection() {
     }
     setPending(true)
     try {
-      const result = await doChangePassword({
-        data: { currentPassword, newPassword },
-      })
-      if (!result.ok) {
-        setErrorMessage(formatAuthError(result.error))
-        return
-      }
+      const client = await getApiClient()
+      await client.changePassword({ currentPassword, newPassword })
       setDialogOpen(false)
       setCurrentPassword('')
       setNewPassword('')
@@ -79,7 +70,7 @@ export function PasswordSection() {
       })
       await router.invalidate()
     } catch (error) {
-      setErrorMessage(formatClientError(error, '修改密码失败，请稍后重试'))
+      setErrorMessage(formatApiError(error, 'auth'))
     } finally {
       setPending(false)
     }
