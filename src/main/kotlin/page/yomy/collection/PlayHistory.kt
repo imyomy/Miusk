@@ -36,6 +36,8 @@ data class PlayHistoryItem(
     val listenedMs: Long?,
     val source: PlaySource?,
     val deviceId: String?,
+    val albumId: String? = null,
+    val artistIds: List<String> = emptyList(),
 )
 
 @Serializable

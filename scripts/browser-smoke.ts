@@ -249,6 +249,13 @@ async function main(): Promise<void> {
   }
   console.log('[browser-smoke] writeback verified')
 
+  const historyRecorded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().split('?')[0]!.endsWith('/api/v1/plays/history') &&
+      response.status() === 200,
+    { timeout: 20000 },
+  )
   await drawer.getByRole('button', { name: '播放', exact: true }).click()
   await page.waitForFunction(
     () => {
@@ -267,6 +274,25 @@ async function main(): Promise<void> {
     { timeout: 20000 },
   )
   console.log('[browser-smoke] audio played')
+
+  await historyRecorded
+  await page.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'hidden', timeout: 10000 })
+
+  await page.locator('a[href="/reports"]').first().click()
+  await page.waitForURL('**/reports*')
+  await page.getByText('播放最多的曲目', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText(editedTitle).first().waitFor({ state: 'visible' })
+  await page.getByText('未记录', { exact: true }).first().waitFor({ state: 'visible' })
+  await page.getByText('Web 播放器', { exact: true }).first().waitFor({ state: 'visible' })
+  await page.getByRole('radio', { name: '周', exact: true }).click()
+  await page.waitForURL('**/reports*granularity=WEEK*')
+  await page.getByText(editedTitle).first().waitFor({ state: 'visible' })
+  await page.getByRole('radio', { name: '年', exact: true }).click()
+  await page.waitForURL('**/reports*granularity=YEAR*')
+  await page.getByText('按月分布', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText(editedTitle).first().waitFor({ state: 'visible' })
+  console.log('[browser-smoke] listening reports verified')
 }
 
 let failed: unknown = null

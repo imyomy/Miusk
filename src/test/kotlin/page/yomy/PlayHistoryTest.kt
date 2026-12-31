@@ -37,6 +37,8 @@ class PlayHistoryTest {
                             assertNull(row.getObject(field))
                         }
                         row.close()
+                        val index = it.executeQuery("PRAGMA index_info(idx_play_history_user_local_date)")
+                        assertEquals(listOf("user_id", "local_date"), buildList { while (index.next()) add(index.getString("name")) })
                         val cursors = it.executeQuery("SELECT sequence FROM play_history WHERE user_id='user' ORDER BY sequence")
                         val actual = buildList { while (cursors.next()) add(cursors.getLong(1)) }
                         assertEquals(if (pass == 0) listOf(1L, 2L) else listOf(1L, 5L, 6L), actual)

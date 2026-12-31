@@ -82,6 +82,19 @@ fun Route.configureCollectionRoutes(collectionService: CollectionService) {
             }
 
             /**
+             * Listening statistics for the signed-in account.
+             * Query: granularity WEEK, MONTH or YEAR
+             * Query: period ISO week (YYYY-Www), month (YYYY-MM) or year (YYYY)
+             * Query: limit Entries per ranking, default 10 and maximum 50
+             */
+            get("/plays/reports") {
+                val params = call.request.queryParameters
+                call.respond(collectionService.listeningReport(
+                    call.currentUser().userId, params["granularity"], params["period"], params.pageLimit(10),
+                ))
+            }
+
+            /**
              * Returns deduplicated recently played tracks for the current user, ordered by last played time descending.
              */
             get("/plays/recent/tracks") {

@@ -13,6 +13,7 @@ import {
   ArtistIcon,
   AuditLogIcon,
   DashboardIcon,
+  ReportsIcon,
   MusicLibraryIcon,
   PaletteIcon,
   PlaylistIcon,
@@ -279,6 +280,17 @@ export function CommandPalette({
           icon: PlaylistIcon,
           onSelect: () => {
             void router.navigate({ to: '/playlists', replace: open })
+          },
+        },
+        {
+          kind: 'command',
+          id: 'nav-reports',
+          navigates: true,
+          label: '聆听报告',
+          keywords: 'reports listening stats week month year 聆听报告 周报 月报 年报 统计',
+          icon: ReportsIcon,
+          onSelect: () => {
+            void router.navigate({ to: '/reports', replace: open })
           },
         },
       )

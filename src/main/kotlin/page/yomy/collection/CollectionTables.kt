@@ -46,6 +46,7 @@ object PlayHistoryTable : Table("play_history") {
 
     init {
         index("idx_play_history_user_time", false, userId, playedAt)
+        index("idx_play_history_user_local_date", false, userId, localDate)
         index("idx_play_history_user_event", true, userId, eventId)
         index("idx_play_history_user_sequence", true, userId, sequence)
     }

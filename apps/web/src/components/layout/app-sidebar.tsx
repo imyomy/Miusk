@@ -8,6 +8,7 @@ import {
   ArtistIcon,
   AuditLogIcon,
   DashboardIcon,
+  ReportsIcon,
   MusicLibraryIcon,
   PlaylistIcon,
   SettingsIcon,
@@ -56,6 +57,7 @@ export function AppSidebar({ user, onLogout, isLoggingOut }: AppSidebarProps) {
   const isAlbumsActive = pathname.startsWith('/albums')
   const isArtistsActive = pathname.startsWith('/artists')
   const isTracksActive = pathname.startsWith('/tracks')
+  const isReportsActive = pathname === '/reports'
   const isPlaylistsActive = pathname.startsWith('/playlists')
   const isLibrariesActive = pathname.startsWith('/libraries')
   const isSettingsActive = pathname.startsWith('/settings')
@@ -147,6 +149,16 @@ export function AppSidebar({ user, onLogout, isLoggingOut }: AppSidebarProps) {
                   >
                     <PlaylistIcon active={isPlaylistsActive} />
                     <span>歌单</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={isReportsActive}
+                    render={<Link onClick={closeMobile} to="/reports" />}
+                    tooltip="聆听报告"
+                  >
+                    <ReportsIcon active={isReportsActive} />
+                    <span>聆听报告</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>

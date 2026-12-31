@@ -21,6 +21,7 @@ export {
 export {
   AuditLogIcon,
   DashboardIcon,
+  ReportsIcon,
   SettingsIcon,
   UsersIcon,
 } from './navigation'

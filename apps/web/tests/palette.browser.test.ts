@@ -42,7 +42,7 @@ test('command palette field completion and lyric playback', async () => {
               export const formatApiError = (error) => error instanceof Error ? error.message : 'error'
               const icon = () => null
               export { icon as ArtworkImage, icon as AlbumIcon, icon as ArtistIcon, icon as AuditLogIcon,
-                icon as DashboardIcon, icon as MusicLibraryIcon, icon as PaletteIcon, icon as PlaylistIcon,
+                icon as DashboardIcon, icon as ReportsIcon, icon as MusicLibraryIcon, icon as PaletteIcon, icon as PlaylistIcon,
                 icon as ThemeToggleIcon, icon as TrackIcon, icon as UsersIcon }
             `,
             loader: 'js',

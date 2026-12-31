@@ -29,7 +29,7 @@
   },
   "metadataGeneration": {
     "commitMessage": {
-      "instructions": "1. 使用英文进行提交\n2. 保持简练的同时详细说明主要完成的工作\n3. 使用好像是 feat: 这样的标签"
+      "instructions": "1. 提交文本使用英文\n2. 保持简练的同时详细说明主要完成的工作\n3. 使用好像是 feat: 这样的标签"
     }
   }
 }

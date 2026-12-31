@@ -61,6 +61,7 @@ interface CollectionRepository {
     ): List<String>
 
     suspend fun recordPlays(userId: String, events: List<PlayHistoryItem>): List<PlayHistoryItem>
+    suspend fun listeningReport(userId: String, granularity: ListeningReportGranularity, period: String, limit: Int): ListeningReportResponse
     suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage
 
     suspend fun getTrackPlayStats(userId: String, trackIds: List<String>): Map<String, TrackPlayStat>
@@ -260,11 +261,15 @@ class ExposedCollectionRepository(
         )
     }
 
+    override suspend fun listeningReport(
+        userId: String, granularity: ListeningReportGranularity, period: String, limit: Int,
+    ) = db.dbRead { buildListeningReport(userId, granularity, period, limit) }
+
     override suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage = db.dbRead {
         val rows = PlayHistoryTable.selectAll().where {
             (PlayHistoryTable.userId eq userId) and (PlayHistoryTable.sequence greater after)
         }.orderBy(PlayHistoryTable.sequence to SortOrder.ASC).limit(limit + 1).map { it.historyItem() }
-        val page = rows.take(limit)
+        val page = rows.take(limit).withCatalogIds()
         PlayHistoryPage(page, page.lastOrNull()?.sequence ?: after, rows.size > limit)
     }
 
@@ -308,7 +313,7 @@ class ExposedCollectionRepository(
             }
             incrementPlayCount(userId, trackId, playedAtMs)
             saved
-        }
+        }.withCatalogIds()
     }
 
     private fun incrementPlayCount(userId: String, trackId: String, playedAtMs: Long) {

@@ -300,6 +300,34 @@ describe('library management request builders', () => {
 })
 
 describe('collection request builders', () => {
+  test('reads history and reports with exact query parameters and propagates validation errors', async () => {
+    const history = { items: [{ sequence: 4, localDate: null, listenedMs: 0 }], nextAfter: 4, hasMore: true }
+    const report = { period: '2026-W53', buckets: [], unattributedPlayCount: 1, availablePeriods: ['2026-W53'] }
+    const { client, calls } = await connectFake(({ path }) => {
+      if (path.endsWith('/auth/login')) return jsonResponse(authResponse())
+      if (path.includes('limit=0') || path.includes('2025-W53')) {
+        return jsonResponse({ code: 'VALIDATION_ERROR', message: 'invalid', requestId: 'req-report' }, 400)
+      }
+      return jsonResponse(path.includes('/history') ? history : report)
+    })
+    await client.login({ username: 'alice', password: 'secret' })
+    calls.length = 0
+    const api = client.collection
+    await expect(api.listPlayHistory()).resolves.toEqual(history)
+    await expect(api.listPlayHistory({ after: 0, limit: 1 })).resolves.toEqual(history)
+    await expect(api.getListeningReport({ granularity: 'WEEK', period: '2026-W53', limit: 5 })).resolves.toEqual(report)
+    const error = { status: 400, code: 'VALIDATION_ERROR', requestId: 'req-report' }
+    await expect(api.getListeningReport({ granularity: 'WEEK', period: '2025-W53' })).rejects.toMatchObject(error)
+    await expect(api.listPlayHistory({ after: 4, limit: 0 })).rejects.toMatchObject(error)
+    expect(calls.map(({ method, path }) => method + ' ' + path)).toEqual([
+      'GET /miusk/api/v1/plays/history',
+      'GET /miusk/api/v1/plays/history?after=0&limit=1',
+      'GET /miusk/api/v1/plays/reports?granularity=WEEK&period=2026-W53&limit=5',
+      'GET /miusk/api/v1/plays/reports?granularity=WEEK&period=2025-W53',
+      'GET /miusk/api/v1/plays/history?after=4&limit=0',
+    ])
+  })
+
   test('build fixed collection paths, bodies and preserve optional values', async () => {
     const calls: ApiRequest[] = []
     const playlists = [{ id: 'playlist-1' }]

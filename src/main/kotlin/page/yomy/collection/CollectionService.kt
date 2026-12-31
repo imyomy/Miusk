@@ -47,6 +47,14 @@ class CollectionService(
         return PlayBatchResponse(collectionRepository.recordPlays(principal.userId, events))
     }
 
+    suspend fun listeningReport(userId: String, granularity: String?, period: String?, limit: Int): ListeningReportResponse {
+        val unit = ListeningReportGranularity.entries.firstOrNull { it.name.equals(granularity, ignoreCase = true) }
+            ?: throw ValidationException("granularity must be WEEK, MONTH or YEAR")
+        return collectionRepository.listeningReport(
+            userId, unit, period ?: throw ValidationException("period is required"), limit.coerceAtMost(50),
+        )
+    }
+
     suspend fun history(userId: String, after: Long, limit: Int): PlayHistoryPage {
         if (after < 0 || limit <= 0) throw ValidationException("Invalid history cursor or limit")
         return collectionRepository.history(userId, after, limit.coerceAtMost(200))

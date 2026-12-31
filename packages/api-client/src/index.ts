@@ -52,5 +52,7 @@ export type { ScrapeApi } from './scrape'
 export type {
   CollectionApi,
   FavoriteTarget,
+  ListeningReportQueryParams,
+  PlayHistoryQueryParams,
   PlayStatsQueryParams,
 } from './collection'

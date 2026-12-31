@@ -5,7 +5,7 @@ import type {
   PlayedTrackResponse,
   TrackResponse,
 } from '@miusk/shared'
-import PauseIcon from '~icons/material-symbols/pause-rounded'
+import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import { AlbumIcon, TrackIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -31,7 +31,7 @@ import {
   formatShortDateTime,
   formatTrackDuration,
 } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { PlayedTrackTitle } from '@/features/music/played-track-title'
 import { formatApiError, getApiClient } from '@/api/client'
 
 type ListeningKind = 'tracks' | 'albums'
@@ -42,6 +42,7 @@ interface ListeningOverviewProps {
   recentAlbums: PlayedAlbumResponse[]
   frequentTracks: PlayedTrackResponse[]
   frequentAlbums: PlayedAlbumResponse[]
+  canReadLibrary: boolean
   hasLibraryTracks: boolean
   onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }
@@ -51,6 +52,7 @@ export function ListeningOverview({
   recentAlbums,
   frequentTracks,
   frequentAlbums,
+  canReadLibrary,
   hasLibraryTracks,
   onSelectTrack,
 }: ListeningOverviewProps) {
@@ -63,10 +65,20 @@ export function ListeningOverview({
     frequentTracks.length > 0 ||
     frequentAlbums.length > 0
 
+  const reportsLink = canReadLibrary && (
+    <Link className="inline-flex items-center gap-1 rounded-md text-muted-foreground text-xs hover:text-primary focus-visible:ring-2 focus-visible:ring-ring" to="/reports">
+      聆听报告
+      <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+    </Link>
+  )
+
   if (!hasAnyHistory) {
     return (
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-base text-primary">听歌记录</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="font-medium text-base text-primary">听歌记录</h2>
+          {reportsLink}
+        </div>
         <div className="rounded-[20px] bg-card">
           <Empty className="py-10 md:py-12">
             <EmptyHeader>
@@ -100,6 +112,7 @@ export function ListeningOverview({
         mode="recent"
         onKindChange={setRecentKind}
         onSelectTrack={onSelectTrack}
+        reportsLink={reportsLink}
         title="最近播放"
         tracks={recentTracks}
       />
@@ -117,6 +130,7 @@ export function ListeningOverview({
 }
 
 interface ListeningColumnProps {
+  reportsLink?: React.ReactNode
   title: string
   mode: ListeningMode
   kind: ListeningKind
@@ -127,6 +141,7 @@ interface ListeningColumnProps {
 }
 
 function ListeningColumn({
+  reportsLink,
   title,
   mode,
   kind,
@@ -138,7 +153,10 @@ function ListeningColumn({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
-        <h2 className="font-medium text-base text-primary">{title}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-medium text-base text-primary">{title}</h2>
+          {reportsLink}
+        </div>
         <ConnectedButtonGroup<ListeningKind>
           aria-label={`${title}维度`}
           onValueChange={(value) => onKindChange(value)}
@@ -176,8 +194,6 @@ function PlayedTrackList({
   mode: ListeningMode
   onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }) {
-  const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer()
-
   if (items.length === 0) {
     return (
       <div className="rounded-[20px] bg-card">
@@ -199,75 +215,17 @@ function PlayedTrackList({
     <SegmentedList>
       {items.map((item) => {
         const { track } = item
-        const isCurrent = currentTrack?.id === track.id
-        const isCurrentPlaying = isCurrent && isPlaying
-        const subtitle = item.albumTitle
-          ? `${track.displayArtist} · ${item.albumTitle}`
-          : track.displayArtist
-
         return (
           <SegmentedListItem
             className="group"
             key={track.id}
             title={
-              <div className="flex min-w-0 items-center gap-3">
-                <button
-                  aria-label={
-                    isCurrentPlaying
-                      ? `暂停「${track.title}」`
-                      : `播放「${track.title}」`
-                  }
-                  className="relative block size-10 shrink-0 cursor-pointer overflow-hidden rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    if (isCurrent) togglePlay()
-                    else playTrack(track, queue)
-                  }}
-                  type="button"
-                >
-                  <ArtworkImage
-                    artworkId={track.artworkId}
-                    className="size-10 rounded-[10px]"
-                    kind="track"
-                    thumbnail
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'absolute inset-0 flex items-center justify-center bg-black/45 text-white transition-opacity',
-                      isCurrent
-                        ? 'opacity-100'
-                        : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
-                    )}
-                  >
-                    {isCurrentPlaying ? (
-                      <PauseIcon className="size-5" />
-                    ) : (
-                      <PlayIcon className="size-5" />
-                    )}
-                  </span>
-                </button>
-                <button
-                  className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onSelectTrack(track.id, queue)}
-                  type="button"
-                >
-                  <span
-                    className={cn(
-                      'truncate font-medium text-sm hover:underline',
-                      isCurrent && 'text-primary',
-                    )}
-                    title={track.title}
-                  >
-                    {track.title}
-                  </span>
-                  <span
-                    className="truncate font-normal text-muted-foreground text-xs"
-                    title={subtitle}
-                  >
-                    {subtitle}
-                  </span>
-                </button>
-              </div>
+              <PlayedTrackTitle
+                albumTitle={item.albumTitle}
+                onSelectTrack={onSelectTrack}
+                queue={queue}
+                track={track}
+              />
             }
             trailing={
               <span className="flex items-center gap-2.5 whitespace-nowrap text-xs tabular-nums">

@@ -235,3 +235,29 @@ export function SettingsIcon({
     </svg>
   )
 }
+
+export function ReportsIcon({
+  active = false,
+  className,
+  ...props
+}: StatefulIconProps): ReactElement {
+  return (
+    <svg aria-hidden="true" className={cn('shrink-0', className)} viewBox="0 0 24 24" {...props}>
+      <rect fill="currentColor" fillOpacity="0.28" height="20" rx="6" width="20" x="2" y="2" />
+      {[8, 13, 10].map((height, index) => (
+        <m.rect
+          {...ICON_MOTION}
+          animate={{ scaleY: active ? [1.5, 0.65, 1.3][index] : 1 }}
+          fill="currentColor"
+          height={height}
+          key={index}
+          rx="1.5"
+          style={{ originY: 1 }}
+          width="3"
+          x={6 + index * 4.5}
+          y={18 - height}
+        />
+      ))}
+    </svg>
+  )
+}

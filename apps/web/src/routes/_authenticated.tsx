@@ -49,6 +49,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/artists': '艺术家',
   '/tracks': '曲目',
   '/playlists': '歌单',
+  '/reports': '聆听报告',
   '/libraries': '曲库',
   '/settings': '设置',
   '/admin/users': '用户管理',

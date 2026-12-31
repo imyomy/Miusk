@@ -2,6 +2,9 @@ import type {
   CreatePlaylistRequest,
   FavoriteEntityType,
   FavoritesResponse,
+  ListeningReportGranularity,
+  ListeningReportResponse,
+  PlayHistoryPage,
   MessageResponse,
   PlayBatchRequest,
   PlayBatchResponse,
@@ -18,6 +21,17 @@ import { getJson, sendJson, type MiuskTransport, type RequestOptions } from './t
 export interface FavoriteTarget {
   entityType: FavoriteEntityType
   entityId: string
+}
+
+export interface PlayHistoryQueryParams {
+  after?: number
+  limit?: number
+}
+
+export interface ListeningReportQueryParams {
+  granularity: ListeningReportGranularity
+  period: string
+  limit?: number
 }
 
 export interface PlayStatsQueryParams {
@@ -77,6 +91,24 @@ export function submitPlayBatch(
   options?: RequestOptions,
 ): Promise<PlayBatchResponse> {
   return sendJson<PlayBatchResponse>(transport, 'POST', '/api/v1/plays/history', request, options)
+}
+
+export function listPlayHistory(
+  transport: MiuskTransport,
+  params: PlayHistoryQueryParams = {},
+  options?: RequestOptions,
+): Promise<PlayHistoryPage> {
+  const query = buildQuery({ after: params.after, limit: params.limit })
+  return getJson<PlayHistoryPage>(transport, `/api/v1/plays/history${query}`, options)
+}
+
+export function getListeningReport(
+  transport: MiuskTransport,
+  params: ListeningReportQueryParams,
+  options?: RequestOptions,
+): Promise<ListeningReportResponse> {
+  const query = buildQuery({ granularity: params.granularity, period: params.period, limit: params.limit })
+  return getJson<ListeningReportResponse>(transport, `/api/v1/plays/reports${query}`, options)
 }
 
 export function listRecentPlayedTracks(
@@ -161,6 +193,10 @@ export function createCollectionApi(transport: MiuskTransport) {
       unstarEntity(transport, target, options),
     submitPlayBatch: (request: PlayBatchRequest, options?: RequestOptions) =>
       submitPlayBatch(transport, request, options),
+    listPlayHistory: (params?: PlayHistoryQueryParams, options?: RequestOptions) =>
+      listPlayHistory(transport, params, options),
+    getListeningReport: (params: ListeningReportQueryParams, options?: RequestOptions) =>
+      getListeningReport(transport, params, options),
     listRecentPlayedTracks: (params?: PlayStatsQueryParams, options?: RequestOptions) =>
       listRecentPlayedTracks(transport, params, options),
     listRecentPlayedAlbums: (params?: PlayStatsQueryParams, options?: RequestOptions) =>

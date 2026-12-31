@@ -216,8 +216,22 @@ Web 管理后台是纯静态 Vite SPA，全部业务请求由浏览器经 `@mius
 - 在播放时保存事件 ID（1–96 位英文字母、数字、`-`、`_`）、发生时间（Unix 毫秒）与当时的时区。重试沿用 ID；同账号首次成功写入的时区、日期和时长保持不变。复用 ID 但更改曲目或发生时间返回 409 `PLAY_EVENT_CONFLICT`。未知曲目返回 404 `TRACK_NOT_FOUND`，整批回滚。
 - 客户端可在批次中传入播放时的账号 ID `expectedUserId`。Web 始终传入，避免其他标签页切换账号后误写。与当前登录账号不符时整批返回 403，写入账号始终由认证会话决定。
 - `source` 可为 `WEB`、`NATIVE` 或空；设备来自登录会话。`listenedMs` 是实际聆听毫秒数，可为 0，未知留空。按事件计次，时长只累加已知值。按 `localDate` 归入日历月、年和周一开始的 ISO 周；示例归入 2023-12-31。未报告时区时日期为空，不能分配到日历周期。
-- `GET /api/v1/plays/history?after=0&limit=100` 返回 `PlayHistoryPage`（上限 200）。按账号内写入序号升序返回；处理完每页后保存 `nextAfter`，`hasMore` 为真时继续拉取。迟到事件排在新游标之后，日期仍按播放时间计算。曲目清理后保留事件。
+- `GET /api/v1/plays/history?after=0&limit=100` 返回 `PlayHistoryPage`（上限 200）。按账号内写入序号升序返回；处理完每页后保存 `nextAfter`，`hasMore` 为真时继续拉取。迟到事件排在新游标之后，日期仍按播放时间计算。曲目清理后保留事件。历史明细和批量上报的响应按查询时的曲库返回 `albumId` 和去重后的 `artistIds`（仅 `ARTIST` 署名）。曲目移除后两者分别为 `null` 和空数组。曲库归属变更不会产生新游标，复算时需重新读取明细。
 - 兼容入口 `/api/v1/scrobble` 与 `/rest/scrobble` 共用历史写入。提供时间时按账号、曲目、毫秒时间去重；缺少时间时保留未知，无法可靠区分重试和新播放。`submission=false` 不计次。没有已知播放时间的曲目和专辑不进入最近播放，但计入常听，常听列表的 `lastPlayedAt` 此时为空。旧历史保留原时间，无法确认的设备、来源、日期和时长为空。
+
+### 周、月、年聆听报告
+
+`GET /api/v1/plays/reports?granularity=WEEK&period=2026-W53&limit=10` 需要 `LIBRARY_READ`，仅统计当前账号。必填的 `granularity` 不区分大小写，`period` 须严格匹配下表。榜单各自默认取 10 项，`limit` 为正整数，超过 50 按 50 处理。参数错误返回 400 `VALIDATION_ERROR`。
+
+| granularity | period 示例 | 日期范围（含首尾） | buckets |
+| --- | --- | --- | --- |
+| WEEK | 2026-W53 | 2026-12-28 至 2027-01-03 | 周一至周日逐日 |
+| MONTH | 2024-02 | 2024-02-01 至 2024-02-29 | 逐日 |
+| YEAR | 2024 | 2024-01-01 至 2024-12-31 | 逐月 |
+
+`ListeningReportResponse` 返回周期键和起止日期、`summary`、补齐空日期的 `buckets`、`topTracks`、`topAlbums`、`topArtists`、`sources`、`devices`，以及按新到旧排列的非空周期 `availablePeriods`。仅使用已保存的 `localDate`。所有年度的播放次数之和加一次账号级 `unattributedPlayCount` 即为历史总数。
+
+每组的 `playCount` 包含未知时长的播放，`knownDurationPlayCount` 包含零时长，`totalListenedMs` 只累加已知值。榜单按次数、已知总时长降序，再按实体 ID 升序。合作曲目每位艺术家各计一次，艺术家次数之和可能高于总次数。已移除曲目仍计入曲目榜，`track` 为空。
 
 ## 配置项
 

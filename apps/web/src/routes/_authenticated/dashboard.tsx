@@ -220,6 +220,7 @@ function DashboardPage() {
 
       {/* 最近播放与常听统计 */}
       <ListeningOverview
+        canReadLibrary={hasPermission(user, 'LIBRARY_READ')}
         frequentAlbums={frequentPlayedAlbums}
         frequentTracks={frequentPlayedTracks}
         hasLibraryTracks={stats.trackCount > 0}
