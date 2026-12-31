@@ -4,10 +4,7 @@ import { mediaSample, errors } from './media.samples'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
+import { runFixturePage } from './browser'
 
 test('shared writeback responses keep conflicts and recovery instructions distinct', () => {
   expect(formatLibraryError(errors.conflict)).toContain('重新加载')
@@ -19,7 +16,7 @@ test('shared writeback responses keep conflicts and recovery instructions distin
   expect(formatLibraryError(errors.commentProtected)).toContain('已保护')
 })
 
-test.skipIf(!chrome)('entity profiles, album covers, lyric restore, offset preview and media writeback', async () => {
+test('entity profiles, album covers, lyric restore, offset preview and media writeback', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-media-'))
   try {
     await Bun.build({
@@ -85,12 +82,7 @@ test.skipIf(!chrome)('entity profiles, album covers, lyric restore, offset previ
     })
     const html = join(dir, 'index.html')
     await Bun.write(html, '<body><script src="media.fixture.js"></script></body>')
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=10000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 10000 })
-    expect(result.stdout.toString().match(/data-result="([^"]+)"/)?.[1]).toBe('passed')
+    expect(await runFixturePage(html, { timeoutMs: 10000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

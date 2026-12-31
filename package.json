@@ -13,5 +13,8 @@
     "test:api-client": "bun --filter @miusk/api-client test",
     "typecheck:web": "bun --filter @miusk/lyrics typecheck && bun --filter @miusk/api-client typecheck && bun --filter @miusk/web typecheck",
     "test:web": "bun --filter @miusk/web test && bun --filter @miusk/lyrics test && bun --filter @miusk/api-client test"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

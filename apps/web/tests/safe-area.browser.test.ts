@@ -7,9 +7,8 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
+import { launchChromium } from './browser'
+import type { Browser } from 'playwright'
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -24,20 +23,11 @@ async function freePort(): Promise<number> {
   })
 }
 
-interface CdpResponse {
-  id?: number
-  method?: string
-  result?: Record<string, unknown>
-  error?: unknown
-}
-
-test.skipIf(!chrome)('safe-area insets pad edge controls without shrinking backgrounds or duplicating spacing', async () => {
+test('safe-area insets pad edge controls without shrinking backgrounds or duplicating spacing', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-safe-area-'))
-  const profile = join(dir, 'profile')
   const webRoot = join(import.meta.dir, '..')
   let vite: Awaited<ReturnType<typeof createServer>> | null = null
-  let browser: ReturnType<typeof Bun.spawn> | null = null
-  let ws: WebSocket | null = null
+  let browser: Browser | null = null
   try {
     const port = await freePort()
     vite = await createServer({
@@ -65,125 +55,47 @@ test.skipIf(!chrome)('safe-area insets pad edge controls without shrinking backg
     })
     await vite.listen()
 
-    browser = Bun.spawn([
-      chrome!,
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-background-networking',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      'about:blank',
-    ], { stdout: 'ignore', stderr: 'ignore' })
+    browser = await launchChromium({ extraArgs: ['--no-sandbox'] })
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      deviceScaleFactor: 1,
+    })
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
 
-    const browserPortFile = join(profile, 'DevToolsActivePort')
-    let browserPort: number | null = null
-    for (let i = 0; i < 100; i++) {
-      try {
-        const text = await Bun.file(browserPortFile).text()
-        browserPort = Number(text.split('\n')[0])
-        if (browserPort > 0) break
-      } catch {
-        // Browser is still starting.
-      }
-      await sleep(100)
-    }
-    expect(browserPort).not.toBeNull()
+    const zero = { top: 0, bottom: 0, left: 0, right: 0 }
+    const inset = { top: 32, bottom: 28, left: 12, right: 16 }
 
-    const protocol = await (await fetch(`http://127.0.0.1:${browserPort}/json/protocol`)).json() as {
-      domains: Array<{ domain: string; commands: Array<{ name: string }> }>
-    }
-    const emulation = protocol.domains.find(domain => domain.domain === 'Emulation')
-    if (!emulation?.commands.some(command => command.name === 'setSafeAreaInsetsOverride')) {
+    try {
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: zero })
+    } catch {
       return
     }
 
-    let target: { webSocketDebuggerUrl: string } | undefined
-    for (let i = 0; i < 50; i++) {
-      const targets = await (await fetch(`http://127.0.0.1:${browserPort}/json/list`)).json() as Array<{
-        type: string
-        webSocketDebuggerUrl: string
-      }>
-      target = targets.find(item => item.type === 'page')
-      if (target) break
-      await sleep(100)
-    }
-    expect(target).toBeDefined()
+    await page.goto(`http://127.0.0.1:${port}/tests/safe-area.fixture.html`)
+    await page.waitForFunction(
+      () => Boolean((window as { __ready?: unknown; show?: unknown }).__ready) &&
+        Boolean((window as { __ready?: unknown; show?: unknown }).show),
+      undefined,
+      { timeout: 20000 },
+    )
 
-    ws = new WebSocket(target!.webSocketDebuggerUrl)
-    await new Promise<void>((resolve, reject) => {
-      ws!.addEventListener('open', () => resolve(), { once: true })
-      ws!.addEventListener('error', () => reject(new Error('CDP websocket failed')), { once: true })
-    })
-
-    let nextId = 0
-    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
-    ws.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as CdpResponse
-      if (message.id === undefined) return
-      const entry = pending.get(message.id)
-      if (!entry) return
-      pending.delete(message.id)
-      if (message.error) entry.reject(new Error(JSON.stringify(message.error)))
-      else entry.resolve(message.result)
-    })
-
-    const send = (method: string, params: Record<string, unknown> = {}) =>
-      new Promise<Record<string, unknown>>((resolve, reject) => {
-        const id = ++nextId
-        pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
-        ws!.send(JSON.stringify({ id, method, params }))
-      })
-
-    const evaluate = async <T>(expression: string): Promise<T> => {
-      const result = await send('Runtime.evaluate', {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      }) as { result?: { value: T }; exceptionDetails?: { text: string } }
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text)
-      return result.result?.value as T
-    }
-
-    await send('Page.enable')
-    await send('Runtime.enable')
-    await send('Emulation.setDeviceMetricsOverride', {
-      width: 390,
-      height: 844,
-      deviceScaleFactor: 1,
-      mobile: true,
-    })
-    await send('Emulation.setSafeAreaInsetsOverride', {
-      insets: { top: 0, bottom: 0, left: 0, right: 0 },
-    })
-    await send('Page.navigate', {
-      url: `http://127.0.0.1:${port}/tests/safe-area.fixture.html`,
-    })
-
-    let ready = false
-    for (let i = 0; i < 200; i++) {
-      try {
-        ready = await evaluate<boolean>('Boolean(window.__ready) && Boolean(window.show)')
-      } catch {
-        // Navigation may still be replacing the execution context.
-      }
-      if (ready) break
-      await sleep(100)
-    }
-    expect(ready).toBe(true)
+    const evaluate = async <T>(expression: string): Promise<T> =>
+      await page.evaluate((code) => (0, eval)(code) as T, expression)
 
     const show = async (name: string) => {
-      await evaluate(`window.show(${JSON.stringify(name)})`)
+      await page.evaluate((key) => {
+        ;(window as unknown as { show: (value: string) => void }).show(key)
+      }, name)
       await sleep(180)
     }
     const setInsets = async (insets: { top: number; bottom: number; left: number; right: number }) => {
-      await send('Emulation.setSafeAreaInsetsOverride', { insets })
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
       await sleep(80)
     }
     const measure = async <T>(body: string): Promise<T> =>
       evaluate<T>(`(() => { ${body} })()`)
-
-    const zero = { top: 0, bottom: 0, left: 0, right: 0 }
-    const inset = { top: 32, bottom: 28, left: 12, right: 16 }
 
     await setInsets(inset)
     const envTop = await evaluate<number>(`(() => {
@@ -404,8 +316,7 @@ test.skipIf(!chrome)('safe-area insets pad edge controls without shrinking backg
     expect(topBarInset.headerBottom - topBarZero.headerBottom).toBeCloseTo(32, 1)
     expect(topBarInset.contentTop - topBarZero.contentTop).toBeCloseTo(32, 1)
   } finally {
-    try { ws?.close() } catch {}
-    browser?.kill()
+    await browser?.close()
     await vite?.close()
     await rm(dir, { recursive: true, force: true })
   }

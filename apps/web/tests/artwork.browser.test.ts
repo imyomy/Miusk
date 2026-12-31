@@ -2,12 +2,9 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { runFixturePage } from './browser'
 
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
-
-test.skipIf(!chrome)('artwork images use lazy viewport loading while priority stays eager', async () => {
+test('artwork images use lazy viewport loading while priority stays eager', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-artwork-'))
   try {
     await Bun.build({
@@ -44,13 +41,7 @@ test.skipIf(!chrome)('artwork images use lazy viewport loading while priority st
     })
     const html = join(dir, 'index.html')
     await Bun.write(html, '<!doctype html><meta charset="utf-8"><body><script src="artwork.fixture.js"></script></body>')
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=10000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 15000 })
-    const dom = result.stdout.toString()
-    expect(dom.match(/data-result="([^"]+)"/)?.[1]).toBe('passed')
+    expect(await runFixturePage(html, { timeoutMs: 10000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

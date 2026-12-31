@@ -2,12 +2,9 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { runFixturePage } from './browser'
 
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
-
-test.skipIf(!chrome)('playback shortcuts, slider, queue follow and lyrics browsing stay scoped in Chromium', async () => {
+test('playback shortcuts, slider, queue follow and lyrics browsing stay scoped in Chromium', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-controls-'))
   try {
     await Bun.build({
@@ -61,14 +58,7 @@ test.skipIf(!chrome)('playback shortcuts, slider, queue follow and lyrics browsi
 [data-slot="segmented-list-item"]>div>div:last-child{white-space:nowrap}
 [data-slot="segmented-list-item"] button{display:block;min-width:80px}
 </style><body><script src="controls.fixture.js"></script></body>`)
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking', '--force-prefers-reduced-motion',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=25000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 20000 })
-    const dom = result.stdout.toString()
-    const outcome = dom.match(/data-result="([^"]+)"/)?.[1]
-    expect(outcome).toBe('passed')
+    expect(await runFixturePage(html, { reducedMotion: 'reduce', timeoutMs: 25000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -82,7 +82,7 @@ bash scripts/browser-smoke.sh --web-url http://127.0.0.1:8787 --skip-build
 
 脚本覆盖静态资源/深链、首次连接选择服务器、刷新恢复会话、登出后刷新仍保持登出、扫描进度流、元数据编辑、WAV 写回和票据音频播放；`--web-url` 仅接受本机回环 HTTP(S) 根源，固定后端端口被占用会在启动前拒绝。
 
-浏览器测试会查找 `chromium-browser`、`chromium` 或 `google-chrome`，也可用 `CHROME_BIN` 指定可执行文件。未找到浏览器时相关用例会跳过。单独验证选择状态、编辑弹窗、重试和停止行为，可在仓库根目录执行以下命令。浏览器用例使用模拟接口，不会向音乐平台发送查询。
+浏览器测试与验收脚本通过 Playwright 启动 Chromium；未安装 Playwright 浏览器时需先执行 `bunx playwright install chromium`，或设置 `CHROME_BIN` 指定系统 Chrome/Chromium 可执行文件。无可用浏览器时用例会直接失败，不再跳过。单独验证选择状态、编辑弹窗、重试和停止行为，可在仓库根目录执行以下命令。浏览器用例使用模拟接口，不会向音乐平台发送查询。
 
 ```bash
 bun test apps/web/src/features/music/track-selection.test.ts apps/web/tests/selection.browser.test.ts

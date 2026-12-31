@@ -249,7 +249,7 @@ bash scripts/browser-smoke.sh --cross-origin       # 独立静态源 + Ktor 跨�
 bash scripts/browser-smoke.sh --web-url http://127.0.0.1:8787 --skip-build
 ```
 
-脚本验证静态资源/深链、首次连接与服务器选择、刷新恢复会话、登出后刷新仍保持登出、扫描进度流、元数据编辑、WAV 写回及票据音频播放；`--web-url` 只接受本机回环 HTTP(S) 根源（可对接 Wrangler 本地 dev）。固定 `MIUSK_BROWSER_SMOKE_BACKEND_PORT` 若已被占用会在启动前拒绝。CI 的 `verify.yml` 与 release `verify` 任务复用同源 smoke，不重复构建。
+脚本通过 Playwright 启动 Chromium，运行前需执行 `bunx playwright install chromium`，或通过 `CHROME_BIN` 指定系统 Chrome/Chromium 可执行文件。验证内容涵盖静态资源/深链、首次连接与服务器选择、刷新恢复会话、登出后刷新仍保持登出、扫描进度流、元数据编辑、WAV 写回及票据音频播放；`--web-url` 只接受本机回环 HTTP(S) 根源（可对接 Wrangler 本地 dev）。固定 `MIUSK_BROWSER_SMOKE_BACKEND_PORT` 若已被占用会在启动前拒绝。CI 的 `verify.yml` 与 release `verify` 任务复用同源 smoke，不重复构建。
 
 ## 原生与 OpenSubsonic 音频播放
 

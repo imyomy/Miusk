@@ -168,6 +168,7 @@ async function runSlider() {
   flushSync(() => player.playQueue([a]))
   await wait(50)
   const media = document.querySelector('audio')
+  media.dispatchEvent(new Event('loadedmetadata'))
   media.currentTime = 10
   flushSync(() => media.dispatchEvent(new Event('timeupdate')))
   await wait()
@@ -207,6 +208,7 @@ async function runSlider() {
   const dragThroughSwitch = async (queue, switchFn, label) => {
     flushSync(() => player.playQueue(queue, 0))
     await wait(60)
+    media.dispatchEvent(new Event('loadedmetadata'))
     media.currentTime = 10
     flushSync(() => media.dispatchEvent(new Event('timeupdate')))
     await wait()

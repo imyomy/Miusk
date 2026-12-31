@@ -2,12 +2,9 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { runFixturePage } from './browser'
 
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
-
-test.skipIf(!chrome)('session loss clears caches and redirects once without invalidation loops', async () => {
+test('session loss clears caches and redirects once without invalidation loops', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-session-sync-'))
   try {
     await Bun.build({
@@ -33,13 +30,7 @@ test.skipIf(!chrome)('session loss clears caches and redirects once without inva
     })
     const html = join(dir, 'index.html')
     await Bun.write(html, '<!doctype html><meta charset="utf-8"><body><script src="session-sync.fixture.js"></script></body>')
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=5000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 15000 })
-    const dom = result.stdout.toString()
-    expect(dom.match(/data-result="([^"]+)"/)?.[1]).toBe('passed')
+    expect(await runFixturePage(html, { timeoutMs: 15000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

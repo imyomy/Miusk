@@ -2,12 +2,9 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { runFixturePage } from './browser'
 
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
-
-test.skipIf(!chrome)('selection ranges, keyboard navigation and scoped context actions work in Chromium', async () => {
+test('selection ranges, keyboard navigation and scoped context actions work in Chromium', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-interaction-'))
   try {
     await Bun.build({
@@ -50,14 +47,7 @@ test.skipIf(!chrome)('selection ranges, keyboard navigation and scoped context a
     })
     const html = join(dir, 'index.html')
     await Bun.write(html, '<!doctype html><meta charset="utf-8"><body><script src="interaction.fixture.js"></script></body>')
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=25000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 20000 })
-    const dom = result.stdout.toString()
-    const outcome = dom.match(/data-result="([^"]+)"/)?.[1]
-    expect(outcome).toBe('passed')
+    expect(await runFixturePage(html, { timeoutMs: 25000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -2,12 +2,9 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { runFixturePage } from './browser'
 
-const chrome = process.env.CHROME_BIN ??
-  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
-
-test.skipIf(!chrome)('player transitions and delayed lyrics binding in Chromium', async () => {
+test('player transitions and delayed lyrics binding in Chromium', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-player-'))
   try {
     await Bun.build({
@@ -40,12 +37,7 @@ test.skipIf(!chrome)('player transitions and delayed lyrics binding in Chromium'
     const html = join(dir, 'index.html')
     const css = await Bun.file(join(import.meta.dir, '../../../packages/lyrics/src/style.css')).text()
     await Bun.write(html, `<!doctype html><meta charset="utf-8"><style>${css} .miusk-lc { height: 160px; }</style><body><script src="player.fixture.js"></script></body>`)
-    const result = Bun.spawnSync([
-      chrome!, '--headless', '--disable-background-networking',
-      `--user-data-dir=${dir}/profile`, '--virtual-time-budget=3000',
-      '--dump-dom', pathToFileURL(html).href,
-    ], { timeout: 10000 })
-    expect(result.stdout.toString()).toContain('data-result="passed"')
+    expect(await runFixturePage(html, { timeoutMs: 10000 })).toBe('passed')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
