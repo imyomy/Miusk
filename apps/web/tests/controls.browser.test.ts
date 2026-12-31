@@ -57,6 +57,11 @@ test('playback shortcuts, slider, queue follow and lyrics browsing stay scoped i
 [data-slot="segmented-list-item"]>div{display:flex;align-items:center;min-height:44px;gap:8px}
 [data-slot="segmented-list-item"]>div>div:last-child{white-space:nowrap}
 [data-slot="segmented-list-item"] button{display:block;min-width:80px}
+[data-slot="popover-popup"]{display:flex;flex-direction:column;width:56px}
+[data-slot="popover-viewport"]>div{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 6px}
+[data-slot="slider"][data-orientation="vertical"]{display:flex;flex-direction:column;align-items:center;height:112px}
+[data-slot="slider-control"][data-orientation="vertical"]{display:flex;flex-direction:column;align-items:center;height:100%;width:24px}
+[data-slot="slider-track"][data-orientation="vertical"]{position:relative;flex:1;height:100%;width:6px}
 </style><body><script src="controls.fixture.js"></script></body>`)
     expect(await runFixturePage(html, { reducedMotion: 'reduce', timeoutMs: 25000 })).toBe('passed')
   } finally {

@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatTrackDuration } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { usePlayer } from './player-context'
 
-export function PlaybackProgress() {
+export function PlaybackProgress({ className }: { className?: string } = {}) {
   const { currentIndex, currentTrack, duration, currentTime, seek } = usePlayer()
   const [preview, setPreview] = useState<number | null>(null)
   const identity = `${currentTrack?.id ?? ''}:${currentIndex}`
@@ -27,7 +28,12 @@ export function PlaybackProgress() {
   const safeMax = effectiveDuration > 0 ? effectiveDuration : 1
   const clampedTime = Math.min(preview ?? currentTime, safeMax)
   return (
-    <div className="flex h-8 items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
+    <div
+      className={cn(
+        'flex h-8 items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums',
+        className,
+      )}
+    >
       <span className="shrink-0">
         {formatTrackDuration(clampedTime * 1000)}
       </span>
@@ -89,10 +95,15 @@ export function PlaybackProgress() {
   )
 }
 
-export function PlaybackControls() {
+export function PlaybackControls({ className }: { className?: string } = {}) {
   const { isPlaying, isLoading, prev, next, togglePlay } = usePlayer()
   return (
-    <div className="flex items-center justify-center gap-1 max-[360px]:gap-0">
+    <div
+      className={cn(
+        'flex items-center justify-center gap-1 max-[360px]:gap-0',
+        className,
+      )}
+    >
       <Tooltip>
         <TooltipTrigger
           render={

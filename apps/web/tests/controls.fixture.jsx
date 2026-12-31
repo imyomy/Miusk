@@ -7,6 +7,7 @@ import { PlayerProvider, usePlayer } from '../src/features/player/player-context
 import { PlaybackProgress } from '../src/features/player/playback-controls'
 import { QueueDrawer } from '../src/features/player/queue-drawer'
 import { LyricsDrawer } from '../src/features/player/lyrics-drawer'
+import { VolumeControl } from '../src/features/player/volume-control'
 
 const wait = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 const shownSeconds = () => {
@@ -571,10 +572,107 @@ async function runLyricsSlow() {
   return 'ok'
 }
 
+async function runVolume() {
+  window.localStorage.removeItem('miusk.player.volume')
+  window.localStorage.removeItem('miusk.player.muted')
+  root.render(
+    <PlayerProvider serverUrl="https://music.example" userId="volume">
+      <Probe />
+      <div style={{ position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)' }}>
+        <VolumeControl />
+      </div>
+    </PlayerProvider>,
+  )
+  await wait(50)
+  flushSync(() => player.playQueue([a, b]))
+  await wait(50)
+  const media = document.querySelector('audio')
+  check(media && !media.paused, 'volume initial playback missing')
+
+  const trigger = document.querySelector('button[aria-label^="音量（"]')
+  check(trigger, 'volume trigger missing')
+  trigger.click()
+  await waitUntil(() => document.querySelector('[data-slot="popover-popup"][data-open]'), 'volume popover did not open')
+  await wait(50)
+  const popup = document.querySelector('[data-slot="popover-popup"][data-open]')
+  const triggerRect = trigger.getBoundingClientRect()
+  const popupRect = popup.getBoundingClientRect()
+  check(popupRect.bottom <= triggerRect.top + 1, 'volume popover not above trigger: popupBottom=' + popupRect.bottom + ' triggerTop=' + triggerRect.top)
+
+  const percentText = () => [...popup.querySelectorAll('span')].map(el => el.textContent?.trim()).find(v => /^\d+%$/.test(v || ''))
+  check(percentText() === '85%', 'volume initial percent mismatch: ' + percentText())
+
+  const beforeSpacePlays = plays
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
+  await wait()
+  check(!media.paused && plays === beforeSpacePlays, 'space toggled playback while volume popover open')
+
+  const control = popup.querySelector('[data-slot="slider-control"]')
+  check(control, 'volume slider control missing')
+  const rect = control.getBoundingClientRect()
+  check(rect.height > 0, 'volume slider has no height')
+  const dragTo = async (ratioFromTop) => {
+    const send = (type, buttons) => control.dispatchEvent(new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 3,
+      pointerType: 'mouse',
+      button: 0,
+      buttons,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height * ratioFromTop,
+    }))
+    send('pointerdown', 1)
+    await wait()
+    send('pointermove', 1)
+    await wait()
+    send('pointerup', 0)
+    await wait(50)
+  }
+
+  await dragTo(0.6)
+  const draggedVol = player.volume
+  check(draggedVol > 0.2 && draggedVol < 0.6, 'volume drag value out of range: ' + draggedVol)
+  check(Math.abs(media.volume - draggedVol) < 0.001, 'audio.volume not synced: ' + media.volume + ' vs ' + draggedVol)
+  check(percentText() === Math.round(draggedVol * 100) + '%', 'volume percent not synced: ' + percentText() + ' vs ' + draggedVol)
+  check(window.localStorage.getItem('miusk.player.volume') === String(draggedVol), 'volume not persisted to localStorage')
+
+  const muteBtn = popup.querySelector('button[aria-label="静音"]')
+  check(muteBtn, 'mute button missing')
+  muteBtn.click()
+  await wait(50)
+  check(player.muted && media.muted, 'mute did not activate')
+  check(percentText() === '0%', 'muted percent not 0%: ' + percentText())
+  check(window.localStorage.getItem('miusk.player.muted') === '1', 'muted state not persisted')
+  const unmuteBtn = popup.querySelector('button[aria-label="取消静音"]')
+  check(unmuteBtn && unmuteBtn.getAttribute('aria-pressed') === 'true', 'unmute button state missing')
+
+  unmuteBtn.click()
+  await wait(50)
+  check(!player.muted && !media.muted, 'unmute did not restore')
+  check(Math.abs(player.volume - draggedVol) < 0.001, 'unmute did not restore previous volume: ' + player.volume + ' vs ' + draggedVol)
+  check(percentText() === Math.round(draggedVol * 100) + '%', 'unmuted percent not restored: ' + percentText())
+  check(window.localStorage.getItem('miusk.player.muted') === '0', 'unmuted state not persisted')
+
+  popup.querySelector('button[aria-label="静音"]').click()
+  await wait(50)
+  check(player.muted && media.muted, 're-mute failed')
+  await dragTo(0.25)
+  check(!player.muted && !media.muted, 'dragging slider above 0 while muted did not unmute')
+  check(player.volume > 0.5, 'volume after unmute drag too low: ' + player.volume)
+  check(Math.abs(media.volume - player.volume) < 0.001, 'audio.volume not synced after unmute drag')
+  check(percentText() === Math.round(player.volume * 100) + '%', 'percent not synced after unmute drag: ' + percentText())
+  check(window.localStorage.getItem('miusk.player.muted') === '0', 'unmuted state after drag not persisted')
+  check(window.localStorage.getItem('miusk.player.volume') === String(player.volume), 'volume after unmute drag not persisted')
+
+  return 'ok'
+}
+
 async function run() {
   for (const [name, fn] of [
     ['space', runSpace],
     ['slider', runSlider],
+    ['volume', runVolume],
     ['catalog', runCatalog],
     ['queue', runQueue],
     ['queue-open-far', runQueueOpenFar],

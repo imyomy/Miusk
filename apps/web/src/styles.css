@@ -312,7 +312,24 @@ body {
 .lyrics-expanded {
   --gutter: max(6vw, env(safe-area-inset-left), env(safe-area-inset-right));
   padding-top: env(safe-area-inset-top);
-  background: var(--background);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(
+      ellipse 78% 68% at 12% 14%,
+      color-mix(in srgb, var(--primary) 13%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse 70% 62% at 88% 86%,
+      color-mix(in srgb, var(--secondary) 92%, transparent) 0%,
+      transparent 64%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--secondary) 48%, var(--background)) 0%,
+      var(--background) 54%,
+      color-mix(in srgb, var(--primary) 5%, var(--background)) 100%
+    );
 }
 
 .lyrics-expanded > div {
@@ -343,7 +360,23 @@ body {
 
 @media (min-width: 64rem) {
   .lyrics-expanded {
-    background-image: linear-gradient(115deg, var(--secondary), transparent 62%);
+    background-image:
+      radial-gradient(
+        ellipse 62% 72% at 14% 18%,
+        color-mix(in srgb, var(--primary) 15%, transparent) 0%,
+        transparent 62%
+      ),
+      radial-gradient(
+        ellipse 58% 66% at 86% 84%,
+        color-mix(in srgb, var(--secondary) 100%, transparent) 0%,
+        transparent 66%
+      ),
+      linear-gradient(
+        125deg,
+        color-mix(in srgb, var(--secondary) 52%, var(--background)) 0%,
+        var(--background) 52%,
+        color-mix(in srgb, var(--primary) 6%, var(--background)) 100%
+      );
   }
 
   .lyrics-expanded :is(.lyrics-plain, .miusk-lc) {

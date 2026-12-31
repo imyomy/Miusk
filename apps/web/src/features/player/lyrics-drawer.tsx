@@ -1,8 +1,6 @@
-import {Dialog} from '@base-ui/react/dialog'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {keepPreviousData, useQuery} from '@tanstack/react-query'
 import FullscreenIcon from '~icons/material-symbols/fullscreen-rounded'
-import ExitFullscreenIcon from '~icons/material-symbols/fullscreen-exit-rounded'
 import MyLocationIcon from '~icons/material-symbols/my-location-rounded'
 import TranslateIcon from '~icons/material-symbols/translate-rounded'
 import {
@@ -42,7 +40,7 @@ import {buildLyricsVariantLabels, formatLyricsMeta} from '@/lib/format'
 import {cn} from '@/lib/utils'
 import {callApi} from '@/api/client'
 import {ArtworkImage} from '@/features/music/artwork'
-import {PlaybackControls, PlaybackProgress} from './playback-controls'
+import {LyricsExpanded} from './lyrics-expanded'
 import {usePlayer} from './player-context'
 
 interface LyricsDrawerProps {
@@ -152,54 +150,49 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
     if (!open) setExpanded(false)
   }, [open])
 
-  const Title = expanded ? Dialog.Title : DrawerTitle
-  const Description = expanded ? Dialog.Description : DrawerDescription
+  const variantSwitcher =
+    parsedVariants.length > 1 && activeVariant ? (
+      <ConnectedButtonGroup
+        aria-label="歌词版本"
+        className={cn('max-w-full overflow-x-auto', !expanded && 'mt-2 self-start')}
+        onValueChange={(nextValue) => {
+          if (typeof nextValue === 'string') setSelectedId(nextValue)
+        }}
+        size="sm"
+        value={activeVariant.id}
+      >
+        {parsedVariants.map((entry, index) => (
+          <ConnectedButtonGroupItem key={entry.item.id} value={entry.item.id}>
+            {variantLabels[index]}
+          </ConnectedButtonGroupItem>
+        ))}
+      </ConnectedButtonGroup>
+    ) : null
+
   const header = (
     <>
-      <div className={cn('flex items-center gap-2', !expanded && 'pe-9')}>
-        <div className={cn('min-w-0 flex-1', expanded && 'lg:sr-only')}>
-          <Title className="truncate font-heading font-semibold leading-tight">
-            {expanded ? (currentTrack?.title ?? '歌词') : '歌词'}
-          </Title>
-          <Description className="mt-1 truncate text-muted-foreground text-sm">
+      <div className="flex items-center gap-2 pe-9">
+        <div className="min-w-0 flex-1">
+          <DrawerTitle className="truncate font-heading font-semibold leading-tight">
+            歌词
+          </DrawerTitle>
+          <DrawerDescription className="mt-1 truncate text-muted-foreground text-sm">
             {currentTrack
-              ? expanded
-                ? currentTrack.displayArtist
-                : `${currentTrack.title} · ${currentTrack.displayArtist}`
+              ? `${currentTrack.title} · ${currentTrack.displayArtist}`
               : '未选择曲目'}
-          </Description>
+          </DrawerDescription>
         </div>
         <Button
-          aria-label={expanded ? '退出全屏' : '全屏歌词'}
-          className={cn('ms-auto', !expanded && '-mt-2 self-start')}
+          aria-label="全屏歌词"
+          className="-mt-2 ms-auto self-start"
           size="icon"
           variant="ghost"
-          onClick={() => expanded ? exitFullscreen() : setExpanded(true)}
+          onClick={() => setExpanded(true)}
         >
-          {expanded ? (
-            <ExitFullscreenIcon className="size-6"/>
-          ) : (
-            <FullscreenIcon className="size-6"/>
-          )}
+          <FullscreenIcon className="size-6"/>
         </Button>
       </div>
-      {parsedVariants.length > 1 && activeVariant && (
-        <ConnectedButtonGroup
-          aria-label="歌词版本"
-          className="mt-2 max-w-full self-start overflow-x-auto"
-          onValueChange={(nextValue) => {
-            if (typeof nextValue === 'string') setSelectedId(nextValue)
-          }}
-          size="sm"
-          value={activeVariant.id}
-        >
-          {parsedVariants.map((entry, index) => (
-            <ConnectedButtonGroupItem key={entry.item.id} value={entry.item.id}>
-              {variantLabels[index]}
-            </ConnectedButtonGroupItem>
-          ))}
-        </ConnectedButtonGroup>
-      )}
+      {variantSwitcher}
     </>
   )
   const loadingSkeleton = (
@@ -350,52 +343,18 @@ export function LyricsDrawer({open, fullscreen, onOpenChange}: LyricsDrawerProps
 
   if (expanded) {
     return (
-      <Dialog.Root
+      <LyricsExpanded
+        hasTranslation={hasTranslation}
+        isSyncedView={isSyncedView}
+        onExit={exitFullscreen}
+        onLocateCurrent={() => lyricsRef.current?.scrollToCurrent()}
+        onToggleTranslations={() => setTranslations((value) => !value)}
         open={open}
-        onOpenChange={(visible) => {
-          if (!visible) exitFullscreen()
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Popup
-            className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
-            <div
-              className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-col gap-x-[7vw] lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
-              <header
-                className="flex min-w-0 flex-col gap-2 pt-5 pb-2 lg:col-start-2 lg:flex-row-reverse lg:items-center">
-                {header}
-              </header>
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-1 lg:col-start-2 lg:row-start-2">
-                {panel}
-              </div>
-              <footer
-                className="flex min-w-0 items-center justify-between gap-2 pt-2 lg:col-start-2 lg:row-start-3 lg:pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]">
-                {footer}
-              </footer>
-              <div
-                className="flex min-w-0 flex-col gap-1 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] lg:col-start-1 lg:row-span-full lg:justify-center lg:gap-3 lg:pb-0">
-                {currentTrack && (
-                  <div className="hidden min-w-0 flex-col lg:flex">
-                    <ArtworkImage
-                      artworkId={currentTrack.artworkId}
-                      className="mb-7 aspect-square w-full max-w-[min(52dvh,30rem,max(0px,100dvh-15rem))] self-center rounded-[7%] shadow-xl"
-                      kind="track"
-                    />
-                    <div className="truncate text-center text-2xl font-semibold" title={currentTrack.title}>
-                      {currentTrack.title}
-                    </div>
-                    <div className="mt-1 truncate text-center text-muted-foreground">
-                      {currentTrack.displayArtist}
-                    </div>
-                  </div>
-                )}
-                <PlaybackProgress key={currentTrack?.id}/>
-                <PlaybackControls/>
-              </div>
-            </div>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+        panel={panel}
+        track={currentTrack}
+        translations={translations}
+        variantSwitcher={variantSwitcher}
+      />
     )
   }
 

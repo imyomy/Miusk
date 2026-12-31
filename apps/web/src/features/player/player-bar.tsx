@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { QueueDrawer } from './queue-drawer'
 import { LyricsDrawer } from './lyrics-drawer'
 import { usePlayer } from './player-context'
+import { VolumeControl } from './volume-control'
 
 type ActivePlayerDrawer = 'queue' | 'lyrics' | null
 
@@ -251,6 +252,8 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
           </div>
 
           <div className="ms-auto flex shrink-0 items-center justify-end gap-1 [&_svg:not([class*='size-'])]:size-5">
+            <VolumeControl />
+
             <Tooltip>
               <TooltipTrigger
                 render={
