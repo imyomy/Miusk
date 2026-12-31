@@ -9,7 +9,9 @@
     "dev:web": "bun --filter @miusk/web dev",
     "build:web": "bun --filter @miusk/web build",
     "preview:web": "bun --filter @miusk/web preview",
-    "typecheck:web": "bun --filter @miusk/lyrics typecheck && bun --filter @miusk/web typecheck",
-    "test:web": "bun --filter @miusk/web test && bun --filter @miusk/lyrics test"
+    "typecheck:api-client": "bun --filter @miusk/api-client typecheck",
+    "test:api-client": "bun --filter @miusk/api-client test",
+    "typecheck:web": "bun --filter @miusk/lyrics typecheck && bun --filter @miusk/api-client typecheck && bun --filter @miusk/web typecheck",
+    "test:web": "bun --filter @miusk/web test && bun --filter @miusk/lyrics test && bun --filter @miusk/api-client test"
   }
 }

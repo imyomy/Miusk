@@ -37,11 +37,14 @@ class LockedFileAudioContent(
     fileName: String,
     attachment: Boolean = false,
     verified: Boolean = false,
+    includeCacheControl: Boolean = true,
 ) : OutgoingContent.ReadChannelContent() {
     override val headers: Headers = Headers.build {
         append(HttpHeaders.AcceptRanges, "bytes")
         append(HttpHeaders.ETag, etag)
-        append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
+        if (includeCacheControl) {
+            append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
+        }
         append(HttpHeaders.LastModified, formatHttpDate(lastModifiedMs))
         append(HttpHeaders.ContentDisposition, buildDisposition(fileName, attachment))
     }
@@ -104,12 +107,15 @@ class AudioHeadContent(
     fileName: String,
     attachment: Boolean = false,
     verified: Boolean = false,
+    includeCacheControl: Boolean = true,
 ) : OutgoingContent.NoContent() {
     override val status: HttpStatusCode = HttpStatusCode.OK
     override val headers: Headers = Headers.build {
         append(HttpHeaders.AcceptRanges, "bytes")
         append(HttpHeaders.ETag, etag)
-        append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
+        if (includeCacheControl) {
+            append(HttpHeaders.CacheControl, if (verified) "private, no-store" else "private, max-age=3600")
+        }
         append(HttpHeaders.LastModified, LockedFileAudioContent.formatHttpDate(lastModifiedMs))
         append(HttpHeaders.ContentDisposition, LockedFileAudioContent.buildDisposition(fileName, attachment))
     }

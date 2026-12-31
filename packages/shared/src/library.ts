@@ -360,6 +360,12 @@ export interface TrackSelectionItem {
   revision: number
 }
 
+export interface TrackSelectionPageRequest {
+  selectionId: string
+  offset?: number
+  limit?: number
+}
+
 export interface TrackSelectionPageResponse {
   items: TrackSelectionItem[]
   total: number
@@ -436,6 +442,7 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   AUDIO_SOURCE_CHANGED: '音频文件已变动，请重试',
   AUDIO_QUALITY_UNAVAILABLE: '无法提供请求的音频格式或音质',
   AUDIO_TRANSCODE_FAILED: '音频转码失败或编码器繁忙',
+  PLAYBACK_TICKET_INVALID: '播放链接已失效，请重新播放',
   TRACK_FILE_MISSING: '音频文件不存在或已离线',
   ALBUM_NOT_FOUND: '未找到目标专辑',
   ARTIST_NOT_FOUND: '未找到目标艺术家',
@@ -533,9 +540,15 @@ export interface MetadataPatch {
   restore?: MetadataField[]
 }
 
+export interface TrackBatchRequest { ids: string[] }
+export interface MetadataBatchRequest { patches: Record<string, MetadataPatch> }
+export type MetadataBatchResponse = Record<string, TrackMetadata>
+
 export type WritebackField = Exclude<MetadataField, `custom.${string}` | 'musicbrainzRecordingId'> | 'lyrics'
 export interface WritebackRequest { revision: number; fields: WritebackField[] }
 export interface WritebackResult { backup: string }
+
+export type EntityProfileKind = 'albums' | 'artists'
 
 export interface EntityProfile {
   revision: number
@@ -570,6 +583,20 @@ export interface TrackMedia {
   writebackError?: WritebackError | null
 }
 
+export interface TrackCoverEdit {
+  revision: number
+  albumRevisions?: Record<string, number> | null
+  image?: string | null
+  remove?: boolean
+  useCurrent?: boolean
+}
+
+export interface LyricsEdit {
+  revision: number
+  content: string
+  restore?: boolean
+}
+
 export interface MetadataProvider {
   id: string
   name: string
@@ -577,9 +604,18 @@ export interface MetadataProvider {
   version: string
 }
 
+export interface PluginCatalogRequest {
+  url: string
+}
+
 export interface PluginCatalogPreview {
   catalogId: string
   plugins: (MetadataProvider & { apiVersion: number; hosts: string[] })[]
+}
+
+export interface PluginInstallRequest {
+  catalogId: string
+  ids: string[]
 }
 
 export interface ProviderSettings {
@@ -599,6 +635,18 @@ export interface TrackMatch {
   durationMs: number | null
 }
 
+export interface ScrapeSearchRequest {
+  revision: number
+  providerId: string
+  keyword: string
+  page: number
+}
+
+export interface ScrapeResolveRequest {
+  revision: number
+  candidateId: string
+}
+
 export interface ResolvedMatch {
   resultId: string
   tags: MetadataValues
@@ -608,13 +656,30 @@ export interface ResolvedMatch {
   warnings: string[]
 }
 
+export interface ScrapePreviewRequest {
+  revision: number
+  choices: Record<string, string>
+}
+
 export interface MatchPreview {
   previewId: string
   changes: MetadataValues & { lyrics?: boolean }
 }
 
+export interface ScrapeApplyRequest {
+  revision: number
+  previewId: string
+}
+
 export type BatchMatchRule = 'FILL' | 'OVERWRITE'
 export type BatchMatchFields = Partial<Record<MetadataField | 'lyrics', BatchMatchRule>>
+
+export interface BatchMatchRequest {
+  providerId: string
+  fields: BatchMatchFields
+  filename: boolean
+  revision?: number
+}
 
 export interface BatchMatchResult {
   status: 'READY' | 'SKIPPED' | 'UNMATCHED' | 'AMBIGUOUS' | 'UNCHANGED' | 'UNAVAILABLE'
@@ -625,6 +690,11 @@ export interface BatchMatchResult {
   coverDigest?: string | null
   changes: MatchPreview['changes']
   lyrics: string | null
+}
+
+export interface PlaybackTicketResponse {
+  ticket: string
+  expiresAt: number
 }
 
 export interface AudioStreamQuery {

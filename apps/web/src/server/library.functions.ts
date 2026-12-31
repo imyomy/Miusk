@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type {
   ArtistSplitConfig,
   CreateLibraryRequest,
-  LibraryListResponse,
   LibraryResponse,
   LibraryStatsResponse,
   MessageResponse,
@@ -14,8 +13,12 @@ import type {
   TriggerScanRequest,
   UpdateLibraryRequest,
 } from '@miusk/shared'
-import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
+import { createLibraryApi } from '@miusk/api-client'
+import { runAuthed } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
+import { webApiTransport } from './api-transport'
+
+const libraryApi = createLibraryApi(webApiTransport)
 
 const idSchema = z.object({
   id: z.string().min(1),
@@ -112,19 +115,12 @@ const listRecentTracksSchema = z
 
 export const getLibraryStatsFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<LibraryStatsResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<LibraryStatsResponse>('/api/v1/library/stats'),
-    ),
+    runAuthed(() => libraryApi.getLibraryStats()),
 )
 
 export const listLibrariesFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<LibraryResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<LibraryListResponse>(
-        '/api/v1/libraries',
-      )
-      return response.libraries
-    }),
+    runAuthed(() => libraryApi.listLibraries()),
 )
 
 export const createLibraryFn = createServerFn({ method: 'POST' })
@@ -138,10 +134,7 @@ export const createLibraryFn = createServerFn({ method: 'POST' })
         isReadonly: data.isReadonly,
         isEnabled: data.isEnabled,
       }
-      return authenticatedKtorFetch<LibraryResponse>('/api/v1/libraries', {
-        method: 'POST',
-        body: payload,
-      })
+      return libraryApi.createLibrary(payload)
     }),
   )
 
@@ -155,25 +148,14 @@ export const updateLibraryFn = createServerFn({ method: 'POST' })
         isReadonly: data.isReadonly,
         isEnabled: data.isEnabled,
       }
-      return authenticatedKtorFetch<LibraryResponse>(
-        `/api/v1/libraries/${encodeURIComponent(data.id)}`,
-        {
-          method: 'PATCH',
-          body: payload,
-        },
-      )
+      return libraryApi.updateLibrary(data.id, payload)
     }),
   )
 
 export const deleteLibraryFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/libraries/${encodeURIComponent(data.id)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => libraryApi.deleteLibrary(data.id)),
   )
 
 export const triggerScanFn = createServerFn({ method: 'POST' })
@@ -185,90 +167,46 @@ export const triggerScanFn = createServerFn({ method: 'POST' })
         targetSubPath:
           data.scanType === 'TARGET_PATH' ? data.targetSubPath || null : null,
       }
-      return authenticatedKtorFetch<ScanJobResponse>(
-        `/api/v1/libraries/${encodeURIComponent(data.libraryId)}/scan`,
-        {
-          method: 'POST',
-          body: payload,
-        },
-      )
+      return libraryApi.triggerScan(data.libraryId, payload)
     }),
   )
 
 export const cancelScanFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/libraries/${encodeURIComponent(data.id)}/scan/cancel`,
-        { method: 'POST' },
-      ),
-    ),
+    runAuthed(() => libraryApi.cancelScan(data.id)),
   )
 
 export const listScanJobsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => listScanJobsSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ScanJobListResponse>> =>
-    runAuthed(() => {
-      const params = new URLSearchParams()
-      if (data?.libraryId) params.set('libraryId', data.libraryId)
-      if (data?.limit) params.set('limit', String(data.limit))
-      const query = params.toString()
-      return authenticatedKtorFetch<ScanJobListResponse>(
-        `/api/v1/libraries/scans${query ? `?${query}` : ''}`,
-      )
-    }),
+    runAuthed(() => libraryApi.listScanJobs(data)),
   )
 
 export const getScanJobDetailFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => scanJobDetailSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ScanJobDetailResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<ScanJobDetailResponse>(
-        `/api/v1/libraries/scans/${encodeURIComponent(data.jobId)}?includeIssues=true&issuesLimit=200`,
-      ),
-    ),
+    runAuthed(() => libraryApi.getScanJobDetail(data.jobId)),
   )
 
 export const getArtistSplitConfigFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<ArtistSplitConfig>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<ArtistSplitConfig>(
-        '/api/v1/libraries/settings/artist-split',
-      ),
-    ),
+    runAuthed(() => libraryApi.getArtistSplitConfig()),
 )
 
 export const updateArtistSplitConfigFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => artistSplitConfigSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ArtistSplitConfig>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<ArtistSplitConfig>(
-        '/api/v1/libraries/settings/artist-split',
-        {
-          method: 'PUT',
-          body: data,
-        },
-      ),
-    ),
+    runAuthed(() => libraryApi.updateArtistSplitConfig(data)),
   )
 
 export const rebuildSearchIndexFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>('/api/v1/library/search/rebuild', {
-        method: 'POST',
-      }),
-    ),
+    runAuthed(() => libraryApi.rebuildSearchIndex()),
 )
 
 export const listRecentTracksFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => listRecentTracksSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackPageResponse>> =>
-    runAuthed(() => {
-      const limit = data?.limit ?? 8
-      return authenticatedKtorFetch<TrackPageResponse>(
-        `/api/v1/tracks?sort=recent&order=desc&limit=${limit}`,
-      )
-    }),
+    runAuthed(() => libraryApi.listRecentTracks(data)),
   )

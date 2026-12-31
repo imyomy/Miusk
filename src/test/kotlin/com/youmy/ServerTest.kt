@@ -64,6 +64,32 @@ class ServerTest {
     }
 
     @Test
+    fun `server info endpoint exposes stable public service identity and native api versions`() =
+        withTempDataDir { dataDir ->
+            testMiuskApplication(
+                dataDir = dataDir,
+                overrides = mapOf("miusk.openApi.version" to "9.9.9"),
+            ) {
+                val response = jsonClient().get("/api/info")
+                assertEquals(HttpStatusCode.OK, response.status)
+
+                val raw = response.bodyAsText()
+                assertFalse(raw.contains("9.9.9"))
+                val body = Json.parseToJsonElement(raw).jsonObject
+                assertEquals(setOf("service", "nativeApi"), body.keys)
+                assertEquals("miusk", body.getValue("service").jsonPrimitive.content)
+                val nativeApi = body.getValue("nativeApi").jsonObject
+                assertEquals(setOf("supportedMajorVersions"), nativeApi.keys)
+                assertEquals(
+                    listOf(1),
+                    nativeApi.getValue("supportedMajorVersions").jsonArray.map { it.jsonPrimitive.int },
+                )
+                assertFalse(raw.contains("accessToken"))
+                assertFalse(raw.contains("jwt"))
+            }
+        }
+
+    @Test
     fun `non-existent endpoint returns structured 404 JSON error`() = withTempDataDir { dataDir ->
         testMiuskApplication(dataDir) {
             val response = jsonClient().get("/non-existent")
@@ -96,6 +122,7 @@ class ServerTest {
             val openApiBody = openApiResponse.bodyAsText()
             assertTrue(openApiBody.contains("\"Miusk API\""))
             assertTrue(openApiBody.contains("\"/health\""))
+            assertTrue(openApiBody.contains("\"/api/info\""))
             assertTrue(openApiBody.contains("\"/api/v1/auth/status\""))
             assertTrue(openApiBody.contains("\"/api/v1/auth/register\""))
             assertTrue(openApiBody.contains("\"/api/v1/auth/login\""))

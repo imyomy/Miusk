@@ -139,6 +139,7 @@ internal suspend fun ApplicationCall.deliverAudio(
     transcoder: FfmpegTranscoder,
     params: Parameters,
     download: Boolean = false,
+    cacheControl: String? = null,
 ) {
     val head = request.httpMethod == HttpMethod.Head
     val plan = if (download) null else params.transcodeRequest(source, transcoder.formats)
@@ -147,6 +148,8 @@ internal suspend fun ApplicationCall.deliverAudio(
         "sha256" -> true
         else -> throw ValidationException("Only verify=sha256 is supported")
     }
+    // Apply an explicit policy at the call level so PartialContent errors and 206/HEAD headers agree.
+    cacheControl?.let { response.header(HttpHeaders.CacheControl, it) }
     if (plan == null && !head) {
         source.withSourceFile(locks, verify) { file, hash ->
             hash?.let { response.header(SOURCE_HASH, it) }
@@ -164,6 +167,7 @@ internal suspend fun ApplicationCall.deliverAudio(
                     fileName = source.fileName,
                     attachment = download,
                     verified = verify,
+                    includeCacheControl = cacheControl == null,
                 ),
             )
         }
@@ -175,7 +179,7 @@ internal suspend fun ApplicationCall.deliverAudio(
         digest?.let { response.header(SOURCE_HASH, it) }
         response.header(DELIVERY, "original")
         respond(AudioHeadContent(source.contentType(), source.fileSize, source.etag,
-            source.lastModifiedMs, source.fileName, download, verify))
+            source.lastModifiedMs, source.fileName, download, verify, cacheControl == null))
         return
     }
 
@@ -185,7 +189,9 @@ internal suspend fun ApplicationCall.deliverAudio(
         response.header(DELIVERY, "transcoded")
         response.header(OUTPUT_RATE, plan.kbps.toString())
         response.header(HttpHeaders.AcceptRanges, "none")
-        response.header(HttpHeaders.CacheControl, "private, no-store")
+        if (cacheControl == null) {
+            response.header(HttpHeaders.CacheControl, "private, no-store")
+        }
     }
     if (head) {
         transcodeHeaders()

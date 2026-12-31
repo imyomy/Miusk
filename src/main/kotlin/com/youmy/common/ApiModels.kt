@@ -15,3 +15,14 @@ data class HealthResponse(
     val service: String,
     val version: String,
 )
+
+@Serializable
+data class NativeApiInfo(
+    val supportedMajorVersions: List<Int>,
+)
+
+@Serializable
+data class ServerInfoResponse(
+    val service: String,
+    val nativeApi: NativeApiInfo,
+)

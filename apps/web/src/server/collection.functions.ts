@@ -7,14 +7,29 @@ import type {
   PlayedAlbumPageResponse,
   PlayedTrackPageResponse,
   PlaylistDetailResponse,
-  PlaylistListResponse,
   PlaylistResponse,
   PlayBatchRequest,
   PlayBatchResponse,
   UpdatePlaylistRequest,
 } from '@miusk/shared'
-import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
+import {
+  createPlaylist,
+  deletePlaylist,
+  getFavorites,
+  getPlaylistDetail,
+  listFrequentPlayedAlbums,
+  listFrequentPlayedTracks,
+  listPlaylists,
+  listRecentPlayedAlbums,
+  listRecentPlayedTracks,
+  starEntity,
+  submitPlayBatch,
+  unstarEntity,
+  updatePlaylist,
+} from '@miusk/api-client'
+import { runAuthed } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
+import { webApiTransport } from './api-transport'
 
 const idSchema = z.object({
   id: z.string().min(1),
@@ -40,18 +55,6 @@ const playStatsQuerySchema = z
     libraryId: z.string().min(1).optional(),
   })
   .optional()
-
-function buildPlayStatsPath(
-  basePath: string,
-  data?: { limit?: number; offset?: number; libraryId?: string },
-): string {
-  const params = new URLSearchParams()
-  if (data?.limit !== undefined) params.set('limit', String(data.limit))
-  if (data?.offset !== undefined) params.set('offset', String(data.offset))
-  if (data?.libraryId) params.set('libraryId', data.libraryId)
-  const query = params.toString()
-  return query ? `${basePath}?${query}` : basePath
-}
 
 const createPlaylistSchema = z.object({
   name: z
@@ -80,31 +83,19 @@ const updatePlaylistSchema = z.object({
 
 export const getFavoritesFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<FavoritesResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<FavoritesResponse>('/api/v1/favorites'),
-    ),
+    runAuthed(() => getFavorites(webApiTransport)),
 )
 
 export const starEntityFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => favoriteTargetSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/favorites/${encodeURIComponent(data.entityType)}/${encodeURIComponent(data.entityId)}`,
-        { method: 'POST' },
-      ),
-    ),
+    runAuthed(() => starEntity(webApiTransport, data)),
   )
 
 export const unstarEntityFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => favoriteTargetSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/favorites/${encodeURIComponent(data.entityType)}/${encodeURIComponent(data.entityId)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => unstarEntity(webApiTransport, data)),
   )
 
 export const scrobbleTrackFn = createServerFn({ method: 'POST' })
@@ -113,60 +104,37 @@ export const scrobbleTrackFn = createServerFn({ method: 'POST' })
     runAuthed(() => {
       const { expectedUserId, ...event } = data
       const payload: PlayBatchRequest = { source: 'WEB', expectedUserId, events: [event] }
-      return authenticatedKtorFetch<PlayBatchResponse>('/api/v1/plays/history', {
-        method: 'POST',
-        body: payload,
-      })
+      return submitPlayBatch(webApiTransport, payload)
     }),
   )
 
 export const listRecentPlayedTracksFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => playStatsQuerySchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlayedTrackPageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PlayedTrackPageResponse>(
-        buildPlayStatsPath('/api/v1/plays/recent/tracks', data),
-      ),
-    ),
+    runAuthed(() => listRecentPlayedTracks(webApiTransport, data)),
   )
 
 export const listRecentPlayedAlbumsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => playStatsQuerySchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlayedAlbumPageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PlayedAlbumPageResponse>(
-        buildPlayStatsPath('/api/v1/plays/recent/albums', data),
-      ),
-    ),
+    runAuthed(() => listRecentPlayedAlbums(webApiTransport, data)),
   )
 
 export const listFrequentPlayedTracksFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => playStatsQuerySchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlayedTrackPageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PlayedTrackPageResponse>(
-        buildPlayStatsPath('/api/v1/plays/frequent/tracks', data),
-      ),
-    ),
+    runAuthed(() => listFrequentPlayedTracks(webApiTransport, data)),
   )
 
 export const listFrequentPlayedAlbumsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => playStatsQuerySchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlayedAlbumPageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PlayedAlbumPageResponse>(
-        buildPlayStatsPath('/api/v1/plays/frequent/albums', data),
-      ),
-    ),
+    runAuthed(() => listFrequentPlayedAlbums(webApiTransport, data)),
   )
 
 export const listPlaylistsFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<PlaylistResponse[]>> =>
-    runAuthed(async () => {
-      const response =
-        await authenticatedKtorFetch<PlaylistListResponse>('/api/v1/playlists')
-      return response.playlists
-    }),
+    runAuthed(() => listPlaylists(webApiTransport)),
 )
 
 export const createPlaylistFn = createServerFn({ method: 'POST' })
@@ -179,21 +147,14 @@ export const createPlaylistFn = createServerFn({ method: 'POST' })
         isPublic: data.isPublic ?? false,
         trackIds: data.trackIds ?? [],
       }
-      return authenticatedKtorFetch<PlaylistDetailResponse>('/api/v1/playlists', {
-        method: 'POST',
-        body: payload,
-      })
+      return createPlaylist(webApiTransport, payload)
     }),
   )
 
 export const getPlaylistDetailFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<PlaylistDetailResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PlaylistDetailResponse>(
-        `/api/v1/playlists/${encodeURIComponent(data.id)}`,
-      ),
-    ),
+    runAuthed(() => getPlaylistDetail(webApiTransport, data.id)),
   )
 
 export const updatePlaylistFn = createServerFn({ method: 'POST' })
@@ -207,23 +168,12 @@ export const updatePlaylistFn = createServerFn({ method: 'POST' })
         addTrackIds: data.addTrackIds,
         removePositions: data.removePositions,
       }
-      return authenticatedKtorFetch<PlaylistDetailResponse>(
-        `/api/v1/playlists/${encodeURIComponent(data.id)}`,
-        {
-          method: 'PATCH',
-          body: payload,
-        },
-      )
+      return updatePlaylist(webApiTransport, data.id, payload)
     }),
   )
 
 export const deletePlaylistFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/playlists/${encodeURIComponent(data.id)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => deletePlaylist(webApiTransport, data.id)),
   )

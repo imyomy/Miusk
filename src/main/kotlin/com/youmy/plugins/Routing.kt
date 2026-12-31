@@ -1,11 +1,15 @@
 package com.youmy.plugins
 
 import com.youmy.auth.AuthService
+import com.youmy.auth.SessionRepository
+import com.youmy.auth.UserRepository
 import com.youmy.auth.configureAuthRoutes
 import com.youmy.collection.CollectionService
 import com.youmy.collection.configureCollectionRoutes
 import com.youmy.common.ClientIpResolver
 import com.youmy.common.HealthResponse
+import com.youmy.common.NativeApiInfo
+import com.youmy.common.ServerInfoResponse
 import com.youmy.config.AppConfig
 import com.youmy.library.LibraryService
 import com.youmy.library.configureLibraryRoutes
@@ -19,12 +23,16 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 
+private val NATIVE_API_MAJOR_VERSIONS = listOf(1)
+
 fun Application.configureRouting(
     config: AppConfig,
     authService: AuthService,
     libraryService: LibraryService,
     collectionService: CollectionService,
     subsonicService: SubsonicService,
+    userRepository: UserRepository,
+    sessionRepository: SessionRepository,
     clientIpResolver: ClientIpResolver = ClientIpResolver(config.http.trustedProxies),
 ) {
     routing {
@@ -49,9 +57,24 @@ fun Application.configureRouting(
             )
         }
 
+        /**
+         * Stable public server identity and native API compatibility declaration for client probing.
+         */
+        get("/api/info") {
+            call.respond(
+                status = HttpStatusCode.OK,
+                message = ServerInfoResponse(
+                    service = "miusk",
+                    nativeApi = NativeApiInfo(
+                        supportedMajorVersions = NATIVE_API_MAJOR_VERSIONS,
+                    ),
+                ),
+            )
+        }
+
         configureAuthRoutes(authService, clientIpResolver)
         val transcoder = FfmpegTranscoder(config.transcode)
-        configureLibraryRoutes(libraryService, transcoder)
+        configureLibraryRoutes(libraryService, transcoder, userRepository, sessionRepository)
         configureCollectionRoutes(collectionService)
         configureSubsonicRoutes(subsonicService, transcoder)
     }

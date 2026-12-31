@@ -36,6 +36,12 @@ data class LibraryResponse(
 )
 
 @Serializable
+data class PlaybackTicketResponse(
+    val ticket: String,
+    val expiresAt: Long,
+)
+
+@Serializable
 data class LibraryListResponse(
     val libraries: List<LibraryResponse>,
 )

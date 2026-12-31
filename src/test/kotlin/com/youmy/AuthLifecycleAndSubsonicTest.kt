@@ -277,6 +277,15 @@ class AuthLifecycleAndSubsonicTest {
                     HttpStatusCode.Unauthorized,
                     client.get("/api/v1/auth/me") { bearerAuth(reLoginAfterReplay.accessToken) }.status,
                 )
+                val staleRefreshAfterPasswordChange = client.post("/api/v1/auth/refresh") {
+                    contentType(ContentType.Application.Json)
+                    setBody(RefreshTokenRequest(refreshToken = reLoginAfterReplay.refreshToken))
+                }
+                assertEquals(HttpStatusCode.Unauthorized, staleRefreshAfterPasswordChange.status)
+                assertEquals(
+                    "INVALID_REFRESH_TOKEN",
+                    staleRefreshAfterPasswordChange.body<ApiErrorResponse>().code,
+                )
                 assertEquals(
                     HttpStatusCode.OK,
                     client.get("/api/v1/auth/me") { bearerAuth(afterChange.accessToken) }.status,
@@ -310,6 +319,91 @@ class AuthLifecycleAndSubsonicTest {
                 }.body<AuditLogListResponse>().logs
                 assertTrue(withoutRefresh.any { it.eventType == "LOGOUT" })
                 assertTrue(withoutRefresh.none { it.eventType == "TOKEN_REFRESHED" })
+            }
+        }
+
+    @Test
+    fun `session refresh, device revocation, logout, and account isolation reject old tokens`() =
+        withTempDataDir { dataDir ->
+            testMiuskApplication(dataDir) {
+                val client = jsonClient()
+                suspend fun meStatus(accessToken: String) =
+                    client.get("/api/v1/auth/me") { bearerAuth(accessToken) }.status
+                suspend fun refreshWith(refreshToken: String) = client.post("/api/v1/auth/refresh") {
+                    contentType(ContentType.Application.Json)
+                    setBody(RefreshTokenRequest(refreshToken = refreshToken))
+                }
+                suspend fun sessions(auth: AuthResponse) = client.get("/api/v1/auth/sessions") {
+                    bearerAuth(auth.accessToken)
+                }.body<SessionListResponse>().sessions
+
+                val phone = "5a974af0-f4d8-4306-b603-9517626f6bf1"
+                val desktop = "d0b17c9b-3208-4bb7-8baa-8b790fe89966"
+                val alicePhone = client.post("/api/v1/auth/register") {
+                    contentType(ContentType.Application.Json)
+                    setBody(RegisterRequest("alice", "AlicePassword123", deviceId = phone))
+                }.body<AuthResponse>()
+                val aliceDesktop = client.post("/api/v1/auth/login") {
+                    contentType(ContentType.Application.Json)
+                    setBody(LoginRequest("alice", "AlicePassword123", deviceId = desktop))
+                }.body<AuthResponse>()
+                val bob = client.post("/api/v1/auth/register") {
+                    contentType(ContentType.Application.Json)
+                    setBody(RegisterRequest("bob", "BobPassword123", deviceId = phone))
+                }.body<AuthResponse>()
+
+                // Refresh rotates the refresh token but keeps the session and device.
+                val rotatedOnce = refreshWith(alicePhone.refreshToken).body<AuthResponse>()
+                assertNotEquals(alicePhone.refreshToken, rotatedOnce.refreshToken)
+                assertEquals(alicePhone.sessionId, rotatedOnce.sessionId)
+                val rotatedTwice = refreshWith(rotatedOnce.refreshToken).body<AuthResponse>()
+                assertNotEquals(rotatedOnce.refreshToken, rotatedTwice.refreshToken)
+                assertEquals(alicePhone.sessionId, rotatedTwice.sessionId)
+                assertEquals(phone, sessions(rotatedTwice).single { it.isCurrent }.deviceId)
+                assertEquals(HttpStatusCode.OK, meStatus(alicePhone.accessToken))
+
+                // Revoking one device invalidates its access and refresh tokens only.
+                val desktopSession = sessions(rotatedTwice).single { !it.isCurrent }
+                assertEquals(desktop, desktopSession.deviceId)
+                val revokeDesktop = client.delete("/api/v1/auth/sessions/${desktopSession.id}") {
+                    bearerAuth(rotatedTwice.accessToken)
+                }
+                assertEquals(HttpStatusCode.OK, revokeDesktop.status)
+                assertEquals(HttpStatusCode.Unauthorized, meStatus(aliceDesktop.accessToken))
+                val revokedDesktopRefresh = refreshWith(aliceDesktop.refreshToken)
+                assertEquals(HttpStatusCode.Unauthorized, revokedDesktopRefresh.status)
+                assertEquals("INVALID_REFRESH_TOKEN", revokedDesktopRefresh.body<ApiErrorResponse>().code)
+                assertEquals(HttpStatusCode.OK, meStatus(rotatedTwice.accessToken))
+
+                // Sessions and revocations are isolated between accounts.
+                val bobSession = sessions(bob).single()
+                assertEquals(listOf(rotatedTwice.sessionId), sessions(rotatedTwice).map { it.id })
+                assertEquals(listOf(bobSession.id), sessions(bob).map { it.id })
+                val crossAlice = client.delete("/api/v1/auth/sessions/${bobSession.id}") {
+                    bearerAuth(rotatedTwice.accessToken)
+                }
+                assertEquals(HttpStatusCode.NotFound, crossAlice.status)
+                assertEquals("SESSION_NOT_FOUND", crossAlice.body<ApiErrorResponse>().code)
+                val crossBob = client.delete("/api/v1/auth/sessions/${rotatedTwice.sessionId}") {
+                    bearerAuth(bob.accessToken)
+                }
+                assertEquals(HttpStatusCode.NotFound, crossBob.status)
+                assertEquals("SESSION_NOT_FOUND", crossBob.body<ApiErrorResponse>().code)
+                assertEquals(HttpStatusCode.OK, meStatus(rotatedTwice.accessToken))
+                assertEquals(HttpStatusCode.OK, meStatus(bob.accessToken))
+
+                // Logout revokes the current session's access and refresh tokens without touching other accounts.
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.post("/api/v1/auth/logout") { bearerAuth(rotatedTwice.accessToken) }.status,
+                )
+                assertEquals(HttpStatusCode.Unauthorized, meStatus(rotatedTwice.accessToken))
+                val loggedOutRefresh = refreshWith(rotatedTwice.refreshToken)
+                assertEquals(HttpStatusCode.Unauthorized, loggedOutRefresh.status)
+                assertEquals("INVALID_REFRESH_TOKEN", loggedOutRefresh.body<ApiErrorResponse>().code)
+                assertEquals(HttpStatusCode.OK, meStatus(bob.accessToken))
+                val bobRotated = refreshWith(bob.refreshToken).body<AuthResponse>()
+                assertEquals(bob.sessionId, bobRotated.sessionId)
             }
         }
 

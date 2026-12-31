@@ -5,32 +5,30 @@ import type {
   AdminUpdateUserRequest,
   ApiErrorResponse,
   ApiKeyInfoResponse,
-  ApiKeyListResponse,
-  AuditLogListResponse,
   AuditLogResponse,
-  AuthResponse,
   AuthStatusResponse,
   CreatedApiKeyResponse,
   MessageResponse,
   RevokeSessionsResponse,
   SessionInfoResponse,
-  SessionListResponse,
   SubsonicCredentialStatusResponse,
   SubsonicPasswordResponse,
-  UserListResponse,
   UserProfileResponse,
 } from '@miusk/shared'
+import { createAuthApi } from '@miusk/api-client'
 import {
-  authenticatedKtorFetch,
   runAuthed,
   storeAuthSession,
   toApiError,
 } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
-import { KtorApiError, ktorFetch } from './ktor-client'
+import { KtorApiError } from './ktor-client'
 import { clearAuthCookies, getOrCreateDeviceId } from './session'
+import { webApiTransport, webPublicApiTransport } from './api-transport'
 
 export type { ApiResult }
+
+const authApi = createAuthApi(webApiTransport, webPublicApiTransport)
 
 const usernameRegex = /^[a-zA-Z0-9._-]+$/
 
@@ -121,7 +119,7 @@ export type AuthMutationResult =
 export const getAuthStatusFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<AuthStatusResult> => {
     try {
-      const status = await ktorFetch<AuthStatusResponse>('/api/v1/auth/status')
+      const status = await authApi.getStatus()
       return { status, backendUnavailable: false }
     } catch (error) {
       return {
@@ -136,7 +134,7 @@ export const getAuthStatusFn = createServerFn({ method: 'GET' }).handler(
 export const getCurrentUserFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<UserProfileResponse | null> => {
     try {
-      return await authenticatedKtorFetch<UserProfileResponse>('/api/v1/auth/me')
+      return await authApi.getCurrentUser()
     } catch (error) {
       if (error instanceof KtorApiError && [401, 403].includes(error.status)) {
         return null
@@ -150,9 +148,9 @@ export const loginFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => loginSchema.parse(input))
   .handler(async ({ data }): Promise<AuthMutationResult> => {
     try {
-      const response = await ktorFetch<AuthResponse>('/api/v1/auth/login', {
-        method: 'POST',
-        body: { ...data, deviceId: getOrCreateDeviceId() },
+      const response = await authApi.login({
+        ...data,
+        deviceId: getOrCreateDeviceId(),
       })
       storeAuthSession(response)
       return { ok: true, user: response.user }
@@ -165,15 +163,12 @@ export const registerFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => registerSchema.parse(input))
   .handler(async ({ data }): Promise<AuthMutationResult> => {
     try {
-      const response = await ktorFetch<AuthResponse>('/api/v1/auth/register', {
-        method: 'POST',
-        body: {
-          deviceId: getOrCreateDeviceId(),
-          username: data.username,
-          password: data.password,
-          displayName: data.displayName || null,
-          email: data.email || null,
-        },
+      const response = await authApi.register({
+        deviceId: getOrCreateDeviceId(),
+        username: data.username,
+        password: data.password,
+        displayName: data.displayName || null,
+        email: data.email || null,
       })
       storeAuthSession(response)
       return { ok: true, user: response.user }
@@ -184,9 +179,7 @@ export const registerFn = createServerFn({ method: 'POST' })
 
 export const logoutFn = createServerFn({ method: 'POST' }).handler(async () => {
   try {
-    await authenticatedKtorFetch<MessageResponse>('/api/v1/auth/logout', {
-      method: 'POST',
-    })
+    await authApi.logout()
   } catch {
     // Always clear cookies even if backend token is already expired or unavailable
   } finally {
@@ -198,25 +191,14 @@ export const logoutFn = createServerFn({ method: 'POST' }).handler(async () => {
 export const updateProfileFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => updateProfileSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<UserProfileResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<UserProfileResponse>('/api/v1/auth/me', {
-        method: 'PATCH',
-        body: data,
-      }),
-    ),
+    runAuthed(() => authApi.updateProfile(data)),
   )
 
 export const changePasswordFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => changePasswordSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<UserProfileResponse>> =>
     runAuthed(async () => {
-      const response = await authenticatedKtorFetch<AuthResponse>(
-        '/api/v1/auth/change-password',
-        {
-          method: 'POST',
-          body: data,
-        },
-      )
+      const response = await authApi.changePassword(data)
       storeAuthSession(response)
       return response.user
     }),
@@ -224,87 +206,48 @@ export const changePasswordFn = createServerFn({ method: 'POST' })
 
 export const listSessionsFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<SessionInfoResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<SessionListResponse>(
-        '/api/v1/auth/sessions',
-      )
-      return response.sessions
-    }),
+    runAuthed(() => authApi.listSessions()),
 )
 
 export const revokeSessionFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/auth/sessions/${encodeURIComponent(data.id)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => authApi.revokeSession(data.id)),
   )
 
 export const revokeOtherSessionsFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<ApiResult<RevokeSessionsResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<RevokeSessionsResponse>(
-        '/api/v1/auth/sessions/revoke-others',
-        { method: 'POST' },
-      ),
-    ),
+    runAuthed(() => authApi.revokeOtherSessions()),
 )
 
 export const getSubsonicStatusFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<SubsonicCredentialStatusResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<SubsonicCredentialStatusResponse>(
-        '/api/v1/auth/subsonic/status',
-      ),
-    ),
+    runAuthed(() => authApi.getSubsonicStatus()),
 )
 
 export const setSubsonicPasswordFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => setSubsonicPasswordSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<SubsonicPasswordResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<SubsonicPasswordResponse>(
-        '/api/v1/auth/subsonic/password',
-        {
-          method: 'POST',
-          body: { password: data.password || null },
-        },
-      ),
-    ),
+    runAuthed(() => authApi.setSubsonicPassword({ password: data.password || null })),
   )
 
 export const clearSubsonicPasswordFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>('/api/v1/auth/subsonic/password', {
-        method: 'DELETE',
-      }),
-    ),
+    runAuthed(() => authApi.clearSubsonicPassword()),
 )
 
 export const listApiKeysFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<ApiKeyInfoResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<ApiKeyListResponse>(
-        '/api/v1/auth/api-keys',
-      )
-      return response.apiKeys
-    }),
+    runAuthed(() => authApi.listApiKeys()),
 )
 
 export const createApiKeyFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => createApiKeySchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<CreatedApiKeyResponse>> =>
     runAuthed(() =>
-      authenticatedKtorFetch<CreatedApiKeyResponse>('/api/v1/auth/api-keys', {
-        method: 'POST',
-        body: {
-          name: data.name,
-          expiresInDays: data.expiresInDays ?? null,
-        },
+      authApi.createApiKey({
+        name: data.name,
+        expiresInDays: data.expiresInDays ?? null,
       }),
     ),
   )
@@ -312,22 +255,12 @@ export const createApiKeyFn = createServerFn({ method: 'POST' })
 export const revokeApiKeyFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/auth/api-keys/${encodeURIComponent(data.id)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => authApi.revokeApiKey(data.id)),
   )
 
 export const listAdminUsersFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<UserProfileResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<UserListResponse>(
-        '/api/v1/admin/users',
-      )
-      return response.users
-    }),
+    runAuthed(() => authApi.listAdminUsers()),
 )
 
 export const adminCreateUserFn = createServerFn({ method: 'POST' })
@@ -342,10 +275,7 @@ export const adminCreateUserFn = createServerFn({ method: 'POST' })
         role: data.role,
         isActive: data.isActive,
       }
-      return authenticatedKtorFetch<UserProfileResponse>('/api/v1/admin/users', {
-        method: 'POST',
-        body: payload,
-      })
+      return authApi.adminCreateUser(payload)
     }),
   )
 
@@ -359,13 +289,7 @@ export const adminUpdateUserFn = createServerFn({ method: 'POST' })
         role: data.role,
         isActive: data.isActive,
       }
-      return authenticatedKtorFetch<UserProfileResponse>(
-        `/api/v1/admin/users/${encodeURIComponent(data.userId)}`,
-        {
-          method: 'PATCH',
-          body: payload,
-        },
-      )
+      return authApi.adminUpdateUser(data.userId, payload)
     }),
   )
 
@@ -373,33 +297,17 @@ export const adminResetPasswordFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => adminResetPasswordSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
     runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/admin/users/${encodeURIComponent(data.userId)}/reset-password`,
-        {
-          method: 'POST',
-          body: { newPassword: data.newPassword },
-        },
-      ),
+      authApi.adminResetPassword(data.userId, { newPassword: data.newPassword }),
     ),
   )
 
 export const adminDeleteUserFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<MessageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MessageResponse>(
-        `/api/v1/admin/users/${encodeURIComponent(data.id)}`,
-        { method: 'DELETE' },
-      ),
-    ),
+    runAuthed(() => authApi.adminDeleteUser(data.id)),
   )
 
 export const listAuditLogsFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<AuditLogResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<AuditLogListResponse>(
-        '/api/v1/admin/audit-logs?limit=100&includeTokenRefresh=false',
-      )
-      return response.logs
-    }),
+    runAuthed(() => authApi.listAuditLogs()),
 )

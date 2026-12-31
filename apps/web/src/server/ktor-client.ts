@@ -35,6 +35,7 @@ export interface KtorFetchOptions {
   token?: string | null
   headers?: Record<string, string>
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 export function resolveForwardHeaders(): Record<string, string> {
@@ -81,15 +82,26 @@ export async function ktorFetch<T>(
     body = JSON.stringify(options.body)
   }
 
+  const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  const signal = options.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal
+
   let response: Response
   try {
     response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body,
-      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal,
     })
   } catch (err) {
+    if (options.signal?.aborted) {
+      throw new KtorApiError(499, {
+        code: 'ABORTED',
+        message: '请求已取消',
+      })
+    }
     console.error('[miusk-web] Backend request failed:', options.method ?? 'GET', path, err)
     throw new KtorApiError(503, {
       code: 'BACKEND_UNAVAILABLE',

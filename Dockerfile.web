@@ -5,6 +5,7 @@ WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/package.json
+COPY packages/api-client/package.json ./packages/api-client/package.json
 COPY packages/lyrics/package.json ./packages/lyrics/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 
@@ -23,6 +24,7 @@ WORKDIR /app
 
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/package.json
+COPY packages/api-client/package.json ./packages/api-client/package.json
 COPY packages/lyrics/package.json ./packages/lyrics/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 

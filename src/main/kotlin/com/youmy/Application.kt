@@ -174,6 +174,8 @@ fun Application.module() {
         libraryService = libraryService,
         collectionService = collectionService,
         subsonicService = subsonicService,
+        userRepository = userRepository,
+        sessionRepository = sessionRepository,
         clientIpResolver = clientIpResolver,
     )
     configureOpenApi(appConfig)

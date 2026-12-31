@@ -120,8 +120,29 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 | --- | --- | --- |
 | `/` | `GET` | 服务标识响应 |
 | `/health` | `GET` | 健康检查（JSON，供 Docker / 负载均衡探针使用） |
+| `/api/info` | `GET` | 公开服务器标识与原生 API 主版本声明，供客户端探测 |
 | `/openapi` | `GET` | OpenAPI 3.1 JSON 规范文档（默认开启） |
 | `/swagger` | `GET` | 交互式 Swagger UI（默认开启） |
+
+## 服务器探测与版本兼容
+
+`GET /api/info` 是公开、稳定、无需凭据的探测入口，返回最小服务标识与原生 API 支持的主版本列表，不依赖发布版本或 OpenAPI 版本，也不包含账号、配置或路径等私有数据：
+
+```json
+{"service":"miusk","nativeApi":{"supportedMajorVersions":[1]}}
+```
+
+- 客户端输入服务器基址后，必须向 `{基址}/api/info` 发实际请求，并保留反向代理子路径（例如 `https://example.com/music` 探测 `https://example.com/music/api/info`）。
+- 基址必须是绝对的 `http:` 或 `https:` URL，不得包含用户信息、查询串或片段。探测请求只发送 `GET` 与 `Accept`，使用 `credentials: "omit"`（不发送 Cookie），不带 `Authorization`，并使用 `redirect: "manual"`，不跟随任何跨站重定向。整个探测（包括旧服二次确认和响应正文读取）共享一个总超时预算。
+- `compatible` 仅表示公开探测声明了共同的原生 API 主版本，不等于 TLS 证书、服务器身份或管理员已被用户信任。调用方仍需让用户确认服务器地址/证书并隔离账号，不能仅凭探测结果自动信任服务器或发送凭据。
+- `@miusk/api-client` 的 `probeServer` 在运行时校验响应结构，返回明确状态，不静默回退到旧接口或忽略探测失败：
+  - `compatible`：客户端支持的主版本（当前 `1`）与服务端列表有交集，返回选中的最高共同主版本。
+  - `incompatible`：没有共同主版本，返回双方支持列表，由调用方提示升级客户端或服务端。
+  - `unsupported`：`missing-probe` 表示探测失败但 `GET {基址}/` 仍返回 `Miusk Server`（缺失探测的旧版 Miusk）；`not-miusk` 表示目标不是 Miusk；`redirect` 表示遇到重定向而未跟随；`invalid-response` 表示响应不是合法探测结构或返回非预期 HTTP 状态。
+  - `network-error`：DNS、连接、TLS、超时、浏览器 CORS 或混合内容等原因导致请求未完成；保留原因提示，不伪装为兼容。
+- 兼容升级：向后兼容变更保持原生 API 主版本 `1`，双方无需改动；破坏性变更时服务端在 `supportedMajorVersions` 中加入新主版本，新客户端也声明对应主版本。`/api/info` 响应字段只做兼容性追加，不删除或改名现有字段；旧客户端遇到不支持的版本得到 `incompatible`，不得尝试猜测或降级。`/openapi`、`/health` 与 OpenSubsonic `/rest` 不替代该探测约定。
+
+`@miusk/api-client` 在探测兼容后提供单服务器会话客户端（`connectMiuskServer` / `MiuskClient`）：仅在成功探测兼容后允许登录，内存持有令牌，按 `expiresIn` 或 401 单次刷新并最多重试一次，校验续期用户与会话不变，登出区分远端失败并在访问令牌过期时续期撤销，`dispose()` 仅本地作废旧实例（远程注销需先 `logout()`）。接入方式、错误语义与安全边界见 [`packages/api-client/README.md`](../packages/api-client/README.md)；校验命令为 `bun run typecheck:api-client`、`bun run test:api-client`，真实 Ktor 隔离冒烟为 `bash packages/api-client/scripts/smoke-ktor.sh`。
 
 ## 原生 API：账号、设备与会话
 
@@ -130,6 +151,40 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 - `POST /auth/register` 和 `POST /auth/login` 可在 JSON 中传 `deviceId`，例如 `"3779d531-85af-4346-b0fd-e10d332c6809"`。客户端为每个安装实例随机生成一次 UUID，后续登录复用。格式错误返回 400。旧客户端可省略，服务端保留未知状态，不根据 IP 或 User-Agent 合并设备。
 - `GET /auth/sessions` 只列出当前账号的有效会话。按 `(userId, deviceId)` 区分设备，同一设备可以有多个会话。`id` 标识单次会话，`isCurrent` 标识本次请求使用的会话。刷新令牌保留会话；改密会替换会话并保留当前设备。设备 ID 由客户端提供，不参与鉴权和吊销判断。
 - Web 服务端用独立的 HttpOnly Cookie `miusk_device_id` 保存浏览器标识，有效期一年。登出保留标识；清除 Cookie 或标识过期后再次登录会生成新值。
+- `POST /auth/refresh` 轮换刷新令牌但保留同一会话与设备。旧刷新令牌被重放时返回 401 `INVALID_REFRESH_TOKEN` 并吊销该会话，此后该会话的访问令牌返回 401 `UNAUTHORIZED`。刷新本身不会吊销现有访问令牌，当前访问令牌在会话有效期内到期前仍可用；客户端应尽快改用新返回的访问令牌。
+- `POST /auth/logout` 立即吊销当前会话：该访问令牌返回 401 `UNAUTHORIZED`，刷新令牌返回 401 `INVALID_REFRESH_TOKEN`，其他设备和其他账号不受影响。`DELETE /auth/sessions/{id}` 只能吊销当前账号自己的会话，成功返回 200；不存在或属于其他账号返回 404 `SESSION_NOT_FOUND`，并同样使该会话的访问与刷新令牌失效。`POST /auth/sessions/revoke-others` 只保留当前会话。
+- 改密和管理员重置密码会递增用户令牌版本并吊销该用户全部会话，旧访问令牌返回 401 `UNAUTHORIZED`，旧刷新令牌返回 401 `INVALID_REFRESH_TOKEN`；改密响应会为当前设备签发新会话。
+- 缺少或无效访问令牌返回 401 `UNAUTHORIZED`；参数错误返回 400 `VALIDATION_ERROR` 或 `BAD_REQUEST`。错误响应统一为 `ApiErrorResponse`（`code`、`message`、`requestId`），加载与写操作按状态码和 `code` 分支，不依赖错误文案。
+
+## 部署边界：现有 BFF、跨源 CORS、HTTPS 与局域网
+
+当前 Web 管理后台仍是 TanStack Start SSR/BFF：浏览器只访问 Web 服务端，登录态保存在 `miusk_token`、`miusk_refresh_token` 双 HttpOnly Cookie，由服务端经 `MIUSK_API_URL` 访问 Ktor。现有 BFF 登录、刷新和代理边界保持不变；`/api/info` 与 `@miusk/api-client` 探测不代表已经切换 Web 登录方式。后续独立部署的 Vite 静态 Web 与 Electron 才由浏览器/客户端直连用户选择的服务器，使用 API Client 的探测与 Bearer 令牌，不依赖跨站 Cookie。
+
+- **同源部署**（Ktor 同时提供 API 与静态 Web，或同源反向代理）：无跨源限制，探测、媒体 Range、封面与 SSE 都可同源直连；这是自托管验收的首选路径。
+- **跨源部署**（Web 源与 Ktor 源不同）：服务端必须通过 CORS 允许该 Web 来源及请求头；默认 `MIUSK_CORS_ALLOWED_HOSTS=*` 可放行无凭据的探测和 Bearer 请求，但建议用 `MIUSK_CORS_ALLOWED_HOSTS` 显式列出可信来源以收紧权限。Bearer 鉴权不依赖 Cookie，无需开启 `MIUSK_CORS_ALLOW_CREDENTIALS`；若确实要携带 Cookie，必须使用显式来源并设置 `MIUSK_CORS_ALLOW_CREDENTIALS=true`，不能配合 `*`。浏览器会因 CORS 预检或响应头缺失把探测报为 `network-error`，调用方应提示部署者检查 CORS 配置，不得当作兼容或默默改用代理回退。
+- **HTTPS 与混合内容**：HTTPS 页面访问 `http://` 局域网服务器受浏览器混合内容与私有网络访问策略限制，常见浏览器会拦截并在探测中表现为 `network-error`（不同浏览器/上下文可能放行回环地址或要求权限提示，不能假定必然可用）。要求可靠访问时，应通过浏览器信任证书的 HTTPS 反向代理暴露服务器，或在 Electron 内使用受控本地代理；不得把页面或请求静默降级到 HTTP，自签名证书也需由浏览器/设备显式信任。
+- **局域网访问**：直接运行后端时 `MIUSK_HOST` 默认 `0.0.0.0`（已监听所有网卡）；Docker Compose 中容器内仍监听 `0.0.0.0`，但宿主机端口由 `MIUSK_BACKEND_BIND` 控制，默认只映射 `127.0.0.1`，需局域网访问时显式改为 `0.0.0.0`。同时放通防火墙，并使用其他设备可达的 IP/主机名与匹配证书的地址。不要把只在服务器本机有效的 `localhost` 配给远程客户端；失败按 `network-error` 提示检查绑定、网络、浏览器策略与证书。
+
+## 直连媒体、扫描 SSE 与播放票据
+
+独立 Web/Electron 使用 `@miusk/api-client` 直接请求用户选择的服务器。客户端固定端点并只拼接已规范化的基址，不接受任意 URL，所有请求使用 `credentials: "omit"`、`redirect: "manual"`、`cache: "no-store"`，禁止 Cookie 与重定向，Bearer 令牌只放在 `Authorization` 头，不进入 URL 或查询串。
+
+- 音频：`requestTrackAudio(trackId, { method, range, query, signal })` 请求 `GET`/`HEAD /api/v1/tracks/{id}/stream`，返回原始流式 `Response`，原样保留 200/206/304/416 等状态与 `Content-Range`、`ETag`、`X-Miusk-Delivery` 等响应头。`query` 使用 `AudioStreamQuery`，是否转码由服务端协商。
+- 封面：`requestArtwork(artworkId, { method, size, ifNoneMatch, signal })` 请求 `GET`/`HEAD /api/v1/artworks/{id}`，`size` 仅支持 `128` 或 `384`，支持 `ETag` 条件请求并保留 304。
+- 扫描 SSE：`openScanEvents({ libraryId, signal })` 请求 `GET /api/v1/libraries/scans/events`，返回原始流式 `Response`。浏览器 `EventSource` 无法设置 `Authorization`，调用方需用 `response.body.getReader()` 和 `TextDecoder` 按 SSE 空行分帧读取：解析 `event: snapshot`（当前活动扫描快照）与 `event: scan_progress`（含 `id:` 与 `data:` JSON 事件），忽略 `:` 开头的心跳注释。重连时重新调用即可获取新快照，离开或切换账号时 `cancel()` 并 abort。
+- 以上方法在访问令牌到期或收到 401 时单飞续期并最多重试一次；终态 401 清除会话并返回 `MiuskApiError`。登录切换账号、登出与 `dispose()` 会中止该会话的在途请求及已返回的流式响应体，旧流停止读取，不能跨账号继续传输。调用方 `AbortSignal` 中止以 `ABORTED` 失败。
+
+### 原生播放票据
+
+浏览器 `HTMLAudioElement` 无法为 `<audio src>` 附加 `Authorization` 头，因此提供可选票据：
+
+- `POST /api/v1/tracks/{id}/playback-ticket` 需要正常登录（Bearer）和 `LIBRARY_READ` 权限，且曲目可解析。返回 201 `PlaybackTicketResponse`：`{ "ticket": "短时随机不透明字符串", "expiresAt": 毫秒时间戳 }`。客户端用私有基址拼接 `{baseUrl}/api/v1/playback/{ticket}`，不信任或接受服务端返回的其他 URL。URL 只含票据，不含登录令牌或查询串。
+- `GET` 或 `HEAD /api/v1/playback/{ticket}` 为专用接口，仅提供原文件音频并复用 `deliverAudio` 的 Range、ETag 与源文件一致性检查；不校验也不接受 `format`、`maxBitRate`、`timeOffset`、`verify` 等参数，不能借票据触发转码、摘要或其他管理接口，票据本身也不能作为 Bearer 访问任何 `/api/v1/*` 接口。票据签发响应及播放响应（含 HEAD、206 Range 与 416）统一使用 `Cache-Control: private, no-store`，不沿用普通音频的 `private, max-age=3600`，普通音频缓存语义保持不变。
+- 票据绑定曲目、用户与登录会话，默认有效期 120 秒；服务端使用进程内有界存储（最多 1024 条，过期清理并淘汰最旧记录）。每次 GET/HEAD 都重新校验票据未过期、绑定会话仍存在且未吊销/未过期、账号仍启用且当前仍具备 `LIBRARY_READ`；登出、撤销会话、改密、禁用账号或权限变化后，后续请求返回 401 `PLAYBACK_TICKET_INVALID`（缺少权限为 403 `FORBIDDEN`）。过期票据不能续期，需重新调用 `createPlaybackTicket`（`POST /api/v1/tracks/{id}/playback-ticket`）；客户端应保存 `expiresAt`，在到期前或遇到 401/403/404 时重新申请并更新音频源。
+- 票据存储不持久化，单进程有效；重启后旧票据立即失效，多实例/负载均衡部署若请求可能落到其他实例，需要粘性会话或由客户端重新申请，未实现跨实例共享存储。
+- 日志脱敏：服务端 `CallLogging` 将 `/api/v1/playback/{ticket}` 统一记录为 `/api/v1/playback/<redacted>`，票据不写入应用日志；客户端也不记录票据。但票据位于 URL 路径，反向代理、CDN、浏览器历史或崩溃转储仍可能各自记录，部署时应对该路径配置脱敏，并避免把票据放入查询串、分享链接或长期缓存。
+- 已发流边界：过期或吊销只阻止后续连接与 Range 请求；已经开始发送的响应字节、客户端/中间代理已缓存或已缓冲在媒体元素中的内容不会被追回。票据用于限制媒体 URL 的暴露时间与授权范围，不是 DRM，也不能替代 TLS。
+- 现有 BFF、原生 JWT/刷新令牌与 OpenSubsonic 协议路径不变；票据逻辑仅在原生曲库路由中新增，不参与 OpenSubsonic 鉴权。
 
 ## 曲库引用
 

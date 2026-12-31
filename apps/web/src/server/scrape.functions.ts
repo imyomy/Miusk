@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import type {
+  BatchMatchRequest,
   MetadataProviders,
   BatchMatchResult,
   PluginCatalogPreview,
@@ -9,31 +10,23 @@ import type {
   MatchPreview,
   TrackMetadata,
 } from '@miusk/shared'
-import { authenticatedKtorFetch, runAuthed, type ApiResult } from './authed-ktor'
+import { createScrapeApi } from '@miusk/api-client'
+import { runAuthed, type ApiResult } from './authed-ktor'
+import { webApiTransport } from './api-transport'
 
 const target = z.object({ id: z.string().uuid(), revision: z.number().int() })
-const settings = '/api/v1/libraries/settings/metadata-providers'
+const scrapeApi = createScrapeApi(webApiTransport)
 
 export const listProvidersFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => z.object({ manage: z.boolean() }).parse(input))
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MetadataProviders>(
-        data.manage ? settings : '/api/v1/metadata/providers',
-      ),
-    ),
+    runAuthed(() => scrapeApi.listProviders(data.manage)),
   )
 
 export const readPluginCatalogFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => z.object({ url: z.string().trim().min(1).max(2048) }).parse(input))
   .handler(async ({ data }): Promise<ApiResult<PluginCatalogPreview>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<PluginCatalogPreview>(`${settings}/catalog`, {
-        method: 'POST',
-        body: data,
-        timeoutMs: 12000,
-      }),
-    ),
+    runAuthed(() => scrapeApi.readPluginCatalog(data)),
   )
 
 export const installPluginsFn = createServerFn({ method: 'POST' })
@@ -43,12 +36,7 @@ export const installPluginsFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MetadataProviders>(`${settings}/install`, {
-        method: 'POST',
-        body: data,
-      }),
-    ),
+    runAuthed(() => scrapeApi.installPlugins(data)),
   )
 
 export const configureProvidersFn = createServerFn({ method: 'POST' })
@@ -56,20 +44,8 @@ export const configureProvidersFn = createServerFn({ method: 'POST' })
     z.object({ enabledIds: z.array(z.string()), defaultId: z.string().nullable() }).parse(input),
   )
   .handler(async ({ data }): Promise<ApiResult<MetadataProviders>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MetadataProviders>(settings, { method: 'PUT', body: data }),
-    ),
+    runAuthed(() => scrapeApi.configureProviders(data)),
   )
-
-function post<T>(id: string, action: string, body: object) {
-  return runAuthed(() =>
-    authenticatedKtorFetch<T>(`/api/v1/tracks/${id}/scrape/${action}`, {
-      method: 'POST',
-      body,
-      timeoutMs: action === 'batch-preview' ? 32000 : 22000,
-    }),
-  )
-}
 
 export const searchSourceFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) =>
@@ -82,13 +58,13 @@ export const searchSourceFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMatch[]>> =>
-    post(id, 'search', body),
+    runAuthed(() => scrapeApi.searchSource(id, body)),
   )
 
 export const resolveMatchFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => target.extend({ candidateId: z.string().uuid() }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<ResolvedMatch>> =>
-    post(id, 'resolve', body),
+    runAuthed(() => scrapeApi.resolveMatch(id, body)),
   )
 
 export const previewMatchFn = createServerFn({ method: 'POST' })
@@ -96,13 +72,13 @@ export const previewMatchFn = createServerFn({ method: 'POST' })
     target.extend({ choices: z.record(z.string(), z.string().uuid()) }).parse(input),
   )
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<MatchPreview>> =>
-    post(id, 'preview', body),
+    runAuthed(() => scrapeApi.previewMatch(id, body)),
   )
 
 export const applyMatchFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => target.extend({ previewId: z.string().uuid() }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMetadata>> =>
-    post(id, 'apply', body),
+    runAuthed(() => scrapeApi.applyMatch(id, body)),
   )
 
 export const batchPreviewFn = createServerFn({ method: 'POST' })
@@ -118,5 +94,13 @@ export const batchPreviewFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<BatchMatchResult>> =>
-    post(id, 'batch-preview', body),
+    runAuthed(() => {
+      const payload: BatchMatchRequest = {
+        providerId: body.providerId,
+        fields: body.fields,
+        filename: body.filename,
+        revision: body.revision,
+      }
+      return scrapeApi.batchPreview(id, payload)
+    }),
   )

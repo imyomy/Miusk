@@ -5,8 +5,12 @@ import com.youmy.library.scraping.scrapingRoutes
 import com.youmy.auth.MessageResponse
 import com.youmy.library.metadata.metadataRoutes
 import com.youmy.auth.Permission
+import com.youmy.auth.SessionRepository
+import com.youmy.auth.UserRepository
 import com.youmy.auth.currentUser
 import com.youmy.auth.requirePermissions
+import com.youmy.common.ForbiddenException
+import com.youmy.common.UnauthorizedException
 import com.youmy.common.ValidationException
 import com.youmy.common.pageLimit
 import com.youmy.common.pageOffset
@@ -17,6 +21,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.http.HttpRequestLifecycle
@@ -49,8 +54,40 @@ private val sseJson = Json {
     ignoreUnknownKeys = true
 }
 
-fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: FfmpegTranscoder) {
+fun Route.configureLibraryRoutes(
+    libraryService: LibraryService,
+    transcoder: FfmpegTranscoder,
+    userRepository: UserRepository,
+    sessionRepository: SessionRepository,
+    ticketStore: PlaybackTicketStore = PlaybackTicketStore(),
+) {
     route("/api/v1") {
+        /**
+         * Serves the original audio file for a short-lived playback ticket.
+         * The ticket is the only credential and query parameters are ignored:
+         * transcode, verification and download parameters are never applied.
+         */
+        route("/playback/{ticket}") {
+            install(HttpRequestLifecycle) { cancelCallOnClose = true }
+            suspend fun serve(call: ApplicationCall) {
+                val record = call.requirePlaybackTicket(ticketStore, userRepository, sessionRepository)
+                val stream = libraryService.resolveTrackStream(record.trackId)
+                call.deliverAudio(
+                    stream,
+                    libraryService.fileLockManager,
+                    transcoder,
+                    Parameters.Empty,
+                    cacheControl = "private, no-store",
+                )
+            }
+
+            /** @ignore */
+            get { serve(call) }
+
+            /** @ignore */
+            head { serve(call) }
+        }
+
         metadataRoutes(libraryService.metadata, libraryService.artworkStore)
         scrapingRoutes(ScrapingService(libraryService.metadata, libraryService.artworkStore, pluginsDir = libraryService.pluginsDir))
         requirePermissions(Permission.LIBRARY_READ) {
@@ -136,6 +173,24 @@ fun Route.configureLibraryRoutes(libraryService: LibraryService, transcoder: Ffm
                  * Response: 200 Audio headers
                  */
                 head { serve(call) }
+            }
+
+            /**
+             * Issues a short-lived opaque ticket bound to one track, account and login session,
+             * for native media elements that cannot set Authorization headers.
+             * Response: 201 application/json [com.youmy.library.PlaybackTicketResponse]
+             */
+            post("/tracks/{id}/playback-ticket") {
+                val trackId = call.parameters["id"]?.takeIf { it.isNotBlank() }
+                    ?: throw ValidationException("Track id is required")
+                libraryService.resolveTrackStream(trackId)
+                val principal = call.currentUser()
+                val issued = ticketStore.issue(trackId, principal.userId, principal.sessionId)
+                call.response.header(HttpHeaders.CacheControl, "private, no-store")
+                call.respond(
+                    HttpStatusCode.Created,
+                    PlaybackTicketResponse(ticket = issued.ticket, expiresAt = issued.expiresAt),
+                )
             }
 
             /**
@@ -435,3 +490,27 @@ private suspend fun ApplicationCall.serveArtwork(libraryService: LibraryService,
 
 private fun parseContentTypeSafe(raw: String, fallback: ContentType): ContentType =
     runCatching { ContentType.parse(raw) }.getOrDefault(fallback)
+
+private suspend fun ApplicationCall.requirePlaybackTicket(
+    store: PlaybackTicketStore,
+    userRepository: UserRepository,
+    sessionRepository: SessionRepository,
+): PlaybackTicketRecord {
+    val ticket = parameters["ticket"]?.takeIf { it.isNotBlank() }
+        ?: throw UnauthorizedException("Invalid or expired playback ticket", "PLAYBACK_TICKET_INVALID")
+    val record = store.resolve(ticket)
+        ?: throw UnauthorizedException("Invalid or expired playback ticket", "PLAYBACK_TICKET_INVALID")
+    val now = System.currentTimeMillis()
+    val session = sessionRepository.findById(record.sessionId)
+    if (session == null || session.userId != record.userId || session.revokedAt != null || session.expiresAt <= now) {
+        throw UnauthorizedException("Playback session is no longer valid", "PLAYBACK_TICKET_INVALID")
+    }
+    val user = userRepository.findById(record.userId)
+    if (user == null || !user.isActive) {
+        throw UnauthorizedException("Playback account is no longer active", "PLAYBACK_TICKET_INVALID")
+    }
+    if (Permission.LIBRARY_READ !in user.role.permissions) {
+        throw ForbiddenException("Missing required permissions")
+    }
+    return record
+}

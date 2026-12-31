@@ -27,9 +27,12 @@ fun Application.configureMonitoring() {
         format { call ->
             val status = call.response.status()
             val httpMethod = call.request.httpMethod.value
-            val path = call.request.path()
+            val path = redactSensitivePath(call.request.path())
             val durationMs = call.processingTimeMillis()
             "$status $httpMethod $path (${durationMs}ms)"
         }
     }
 }
+
+internal fun redactSensitivePath(path: String): String =
+    if (path.startsWith("/api/v1/playback/")) "/api/v1/playback/<redacted>" else path

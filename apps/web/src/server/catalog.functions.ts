@@ -8,20 +8,37 @@ import type {
   ArtistDetailResponse,
   ArtistPageResponse,
   ArtistResponse,
-  GenreListResponse,
   GenreResponse,
   LyricsListResponse,
+  MetadataBatchRequest,
+  MetadataBatchResponse,
   SearchResponse,
   TrackDetailResponse,
-  TrackMetadata,
   TrackMedia,
+  WritebackField,
+  WritebackRequest,
   WritebackResult,
   TrackPageResponse,
   TrackSelectionPageResponse,
   TrackSelectionResponse,
 } from '@miusk/shared'
-import { authenticatedKtorFetch, runAuthed } from './authed-ktor'
+import {
+  createMetadataApi,
+  getAlbumDetail,
+  getArtistDetail,
+  getTrackDetail,
+  getTrackLyrics,
+  listGenres,
+  queryAlbums,
+  queryArtists,
+  queryTracks,
+  searchCatalog,
+} from '@miusk/api-client'
+import { runAuthed } from './authed-ktor'
 import type { ApiResult } from './authed-ktor'
+import { webApiTransport } from './api-transport'
+
+const metadataApi = createMetadataApi(webApiTransport)
 
 const idSchema = z.object({
   id: z.string().min(1),
@@ -81,139 +98,57 @@ const searchCatalogSchema = z.object({
   limit: z.number().int().min(1).max(100).optional(),
 })
 
-function appendParam(
-  params: URLSearchParams,
-  key: string,
-  value: string | number | boolean | undefined,
-): void {
-  if (value === undefined || value === '') return
-  params.set(key, String(value))
-}
-
 export const queryAlbumsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => queryAlbumsSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<AlbumPageResponse>> =>
-    runAuthed(() => {
-      const params = new URLSearchParams()
-      if (data) {
-        appendParam(params, 'artistId', data.artistId)
-        appendParam(params, 'genreId', data.genreId)
-        appendParam(params, 'year', data.year)
-        appendParam(params, 'sort', data.sort)
-        appendParam(params, 'order', data.order)
-        appendParam(params, 'limit', data.limit)
-        appendParam(params, 'offset', data.offset)
-      }
-      const query = params.toString()
-      return authenticatedKtorFetch<AlbumPageResponse>(
-        `/api/v1/albums${query ? `?${query}` : ''}`,
-      )
-    }),
+    runAuthed(() => queryAlbums(webApiTransport, data)),
   )
 
 export const getAlbumDetailFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<AlbumDetailResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<AlbumDetailResponse>(
-        `/api/v1/albums/${encodeURIComponent(data.id)}`,
-      ),
-    ),
+    runAuthed(() => getAlbumDetail(webApiTransport, data.id)),
   )
 
 export const queryArtistsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => queryArtistsSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ArtistPageResponse>> =>
-    runAuthed(() => {
-      const params = new URLSearchParams()
-      if (data) {
-        appendParam(params, 'sort', data.sort)
-        appendParam(params, 'order', data.order)
-        appendParam(params, 'limit', data.limit)
-        appendParam(params, 'offset', data.offset)
-      }
-      const query = params.toString()
-      return authenticatedKtorFetch<ArtistPageResponse>(
-        `/api/v1/artists${query ? `?${query}` : ''}`,
-      )
-    }),
+    runAuthed(() => queryArtists(webApiTransport, data)),
   )
 
 export const getArtistDetailFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ArtistDetailResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<ArtistDetailResponse>(
-        `/api/v1/artists/${encodeURIComponent(data.id)}`,
-      ),
-    ),
+    runAuthed(() => getArtistDetail(webApiTransport, data.id)),
   )
 
 export const queryTracksFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => queryTracksSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackPageResponse>> =>
-    runAuthed(() => {
-      const params = new URLSearchParams()
-      if (data) {
-        appendParam(params, 'libraryId', data.libraryId)
-        appendParam(params, 'albumId', data.albumId)
-        appendParam(params, 'artistId', data.artistId)
-        appendParam(params, 'genreId', data.genreId)
-        appendParam(params, 'q', data.q?.trim())
-        if (data.includeMissing !== undefined) {
-          params.set('includeMissing', String(data.includeMissing))
-        }
-        appendParam(params, 'sort', data.sort)
-        appendParam(params, 'order', data.order)
-        appendParam(params, 'limit', data.limit)
-        appendParam(params, 'offset', data.offset)
-      }
-      const query = params.toString()
-      return authenticatedKtorFetch<TrackPageResponse>(
-        `/api/v1/tracks${query ? `?${query}` : ''}`,
-      )
-    }),
+    runAuthed(() => queryTracks(webApiTransport, data)),
   )
 
 export const getTrackDetailFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackDetailResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<TrackDetailResponse>(
-        `/api/v1/tracks/${encodeURIComponent(data.id)}`,
-      ),
-    ),
+    runAuthed(() => getTrackDetail(webApiTransport, data.id)),
   )
 
 export const getTrackLyricsFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<LyricsListResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<LyricsListResponse>(
-        `/api/v1/tracks/${encodeURIComponent(data.id)}/lyrics`,
-      ),
-    ),
+    runAuthed(() => getTrackLyrics(webApiTransport, data.id)),
   )
 
 export const listGenresFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<ApiResult<GenreResponse[]>> =>
-    runAuthed(async () => {
-      const response = await authenticatedKtorFetch<GenreListResponse>('/api/v1/genres')
-      return response.genres
-    }),
+    runAuthed(() => listGenres(webApiTransport)),
 )
 
 export const searchCatalogFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => searchCatalogSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<SearchResponse>> =>
-    runAuthed(() => {
-      const params = new URLSearchParams()
-      params.set('q', data.q.trim())
-      appendParam(params, 'type', data.type)
-      appendParam(params, 'offset', data.offset)
-      appendParam(params, 'limit', data.limit)
-      return authenticatedKtorFetch<SearchResponse>(`/api/v1/search?${params.toString()}`)
-    }),
+    runAuthed(() => searchCatalog(webApiTransport, data)),
   )
 
 const trackSelectionSchema = z.object({
@@ -229,12 +164,7 @@ const trackSelectionSchema = z.object({
 export const createTrackSelectionFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) => trackSelectionSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackSelectionResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<TrackSelectionResponse>('/api/v1/tracks/selection', {
-        method: 'POST',
-        body: data,
-      }),
-    ),
+    runAuthed(() => metadataApi.createTrackSelection(data)),
   )
 
 export const loadTrackSelectionPageFn = createServerFn({ method: 'POST' })
@@ -248,12 +178,7 @@ export const loadTrackSelectionPageFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }): Promise<ApiResult<TrackSelectionPageResponse>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<TrackSelectionPageResponse>('/api/v1/tracks/selection/page', {
-        method: 'POST',
-        body: data,
-      }),
-    ),
+    runAuthed(() => metadataApi.loadTrackSelectionPage(data)),
   )
 
 const metadataPatchSchema = z.object({
@@ -266,19 +191,12 @@ const metadataPatchSchema = z.object({
   restore: z.array(z.string()),
 })
 
-type MetadataBatch = Record<string, TrackMetadata>
-
 export const loadTagBatchFn = createServerFn({ method: 'POST' })
   .validator((input: unknown) =>
     z.object({ ids: z.array(z.string()).min(1).max(500) }).parse(input),
   )
-  .handler(async ({ data }): Promise<ApiResult<MetadataBatch>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MetadataBatch>('/api/v1/tracks/metadata/batch', {
-        method: 'POST',
-        body: data,
-      }),
-    ),
+  .handler(async ({ data }): Promise<ApiResult<MetadataBatchResponse>> =>
+    runAuthed(() => metadataApi.loadTagBatch(data)),
   )
 
 export const saveTagBatchFn = createServerFn({ method: 'POST' })
@@ -289,13 +207,13 @@ export const saveTagBatchFn = createServerFn({ method: 'POST' })
       })
       .parse(input),
   )
-  .handler(async ({ data }): Promise<ApiResult<MetadataBatch>> =>
-    runAuthed(() =>
-      authenticatedKtorFetch<MetadataBatch>('/api/v1/tracks/metadata/batch', {
-        method: 'PATCH',
-        body: data,
-      }),
-    ),
+  .handler(async ({ data }): Promise<ApiResult<MetadataBatchResponse>> =>
+    runAuthed(() => {
+      const payload: MetadataBatchRequest = {
+        patches: data.patches as MetadataBatchRequest['patches'],
+      }
+      return metadataApi.saveTagBatch(payload)
+    }),
   )
 
 const profileSchema = idSchema.extend({ kind: z.enum(['albums', 'artists']) })
@@ -303,9 +221,7 @@ const profileSchema = idSchema.extend({ kind: z.enum(['albums', 'artists']) })
 export const loadProfileFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => profileSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<EntityProfile>> =>
-    runAuthed(() => authenticatedKtorFetch<EntityProfile>(
-      `/api/v1/${data.kind}/${encodeURIComponent(data.id)}/profile`,
-    )),
+    runAuthed(() => metadataApi.loadProfile(data.kind, data.id)),
   )
 
 export const saveProfileFn = createServerFn({ method: 'POST' })
@@ -314,17 +230,13 @@ export const saveProfileFn = createServerFn({ method: 'POST' })
     changes: z.record(z.string(), z.string().max(16384)), restore: z.array(z.string()),
   }).parse(input))
   .handler(async ({ data: { id, kind, ...body } }): Promise<ApiResult<EntityProfile>> =>
-    runAuthed(() => authenticatedKtorFetch<EntityProfile>(
-      `/api/v1/${kind}/${encodeURIComponent(id)}/profile`, { method: 'PATCH', body },
-    )),
+    runAuthed(() => metadataApi.saveProfile(kind, id, body)),
   )
 
 export const loadMediaFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<TrackMedia>> =>
-    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
-      `/api/v1/tracks/${encodeURIComponent(data.id)}/media`,
-    )),
+    runAuthed(() => metadataApi.loadMedia(data.id)),
   )
 
 export const saveCoverFn = createServerFn({ method: 'POST' })
@@ -336,17 +248,13 @@ export const saveCoverFn = createServerFn({ method: 'POST' })
     useCurrent: z.boolean(),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
-    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
-      `/api/v1/tracks/${encodeURIComponent(id)}/cover`, { method: 'PUT', body },
-    )),
+    runAuthed(() => metadataApi.saveCover(id, body)),
   )
 
 export const listArtistAvatarCoversFn = createServerFn({ method: 'GET' })
   .validator((input: unknown) => idSchema.parse(input))
   .handler(async ({ data }): Promise<ApiResult<ArtistAvatarCover[]>> =>
-    runAuthed(() => authenticatedKtorFetch<ArtistAvatarCover[]>(
-      `/api/v1/artists/${encodeURIComponent(data.id)}/avatar/covers`,
-    )),
+    runAuthed(() => metadataApi.listArtistAvatarCovers(data.id)),
   )
 
 export const saveArtistAvatarFn = createServerFn({ method: 'POST' })
@@ -356,9 +264,7 @@ export const saveArtistAvatarFn = createServerFn({ method: 'POST' })
     reset: z.boolean().optional(),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<ArtistResponse>> =>
-    runAuthed(() => authenticatedKtorFetch<ArtistResponse>(
-      `/api/v1/artists/${encodeURIComponent(id)}/avatar`, { method: 'PUT', body },
-    )),
+    runAuthed(() => metadataApi.saveArtistAvatar(id, body)),
   )
 
 export const saveLyricsFn = createServerFn({ method: 'POST' })
@@ -366,9 +272,7 @@ export const saveLyricsFn = createServerFn({ method: 'POST' })
     revision: z.number().int(), content: z.string().max(1048576), restore: z.boolean().optional(),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<TrackMedia>> =>
-    runAuthed(() => authenticatedKtorFetch<TrackMedia>(
-      `/api/v1/tracks/${encodeURIComponent(id)}/lyrics`, { method: 'PUT', body },
-    )),
+    runAuthed(() => metadataApi.saveLyrics(id, body)),
   )
 
 export const writeTagsFn = createServerFn({ method: 'POST' })
@@ -377,8 +281,11 @@ export const writeTagsFn = createServerFn({ method: 'POST' })
     fields: z.array(z.string()).min(1).max(20),
   }).parse(input))
   .handler(async ({ data: { id, ...body } }): Promise<ApiResult<WritebackResult>> =>
-    runAuthed(() => authenticatedKtorFetch<WritebackResult>(
-      `/api/v1/tracks/${encodeURIComponent(id)}/writeback`,
-      { method: 'POST', body, timeoutMs: 300_000 },
-    )),
+    runAuthed(() => {
+      const payload: WritebackRequest = {
+        revision: body.revision,
+        fields: body.fields as WritebackField[],
+      }
+      return metadataApi.writeTags(id, payload)
+    }),
   )
