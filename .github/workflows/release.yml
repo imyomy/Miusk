@@ -53,7 +53,7 @@ jobs:
           bun run typecheck:web
       - name: Test Web, media writeback, player and lyrics
         run: |
-          if ! chrome=$(command -v google-chrome || command -v chromium || command -v helium); then
+          if ! chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser); then
             echo "::error::Browser coverage missing for media, player and palette. Install Chrome or Chromium."
             exit 1
           fi
@@ -61,7 +61,7 @@ jobs:
       - name: Browser smoke same-origin
         timeout-minutes: 5
         run: |
-          chrome=$(command -v google-chrome || command -v chromium || command -v helium)
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           CHROME_BIN="$chrome" bash scripts/browser-smoke.sh --skip-build
 
   images:

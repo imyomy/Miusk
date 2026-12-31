@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const chrome = process.env.CHROME_BIN ??
-  ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
 
 test.skipIf(!chrome)('playback shortcuts, slider, queue follow and lyrics browsing stay scoped in Chromium', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-controls-'))

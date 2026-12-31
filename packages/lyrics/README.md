@@ -124,4 +124,4 @@ function TrackLyrics({ content, durationMs, audioRef }: {
 
 开启模糊时，组件仅模糊已播放行，并通过 `IntersectionObserver`（上下 200px 缓冲区）自动剥离视口外行的 `filter`，同时在手动浏览期间关闭模糊以保持原生滚动流畅度。
 
-在仓库根目录运行 `bun --filter @miusk/lyrics test` 和 `bun --filter @miusk/lyrics typecheck`。逐字高亮渐变、方向与动画终点的浏览器回归测试需要 Chromium（自动查找 `helium`、`chromium`、`google-chrome`，也可设置 `CHROME_BIN`），单独运行 `bun --filter @miusk/lyrics test:browser`。
+在仓库根目录运行 `bun --filter @miusk/lyrics test` 和 `bun --filter @miusk/lyrics typecheck`。逐字高亮渐变、方向与动画终点的浏览器回归测试需要 Chromium（自动查找 `chromium-browser`、`chromium`、`google-chrome`，也可设置 `CHROME_BIN`），单独运行 `bun --filter @miusk/lyrics test:browser`。

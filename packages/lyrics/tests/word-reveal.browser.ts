@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const browser = process.env.CHROME_BIN ??
-  ['helium', 'chromium', 'google-chrome'].map((name) => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map((name) => Bun.which(name)).find(Boolean)
 
 const packageDir = join(import.meta.dir, '..')
 const webDir = join(packageDir, '../../apps/web')
@@ -30,7 +30,7 @@ function decodeAttribute(value: string) {
 test('word reveal applies the gradient and matches overrun to fade in both directions', async () => {
   if (!browser) {
     throw new Error(
-      'word-reveal browser test requires Chromium (helium/chromium/google-chrome) or CHROME_BIN',
+      'word-reveal browser test requires Chromium (chromium-browser/chromium/google-chrome) or CHROME_BIN',
     )
   }
 

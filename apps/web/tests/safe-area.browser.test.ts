@@ -9,7 +9,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
 const chrome = process.env.CHROME_BIN ??
-  ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 

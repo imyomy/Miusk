@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const chrome = process.env.CHROME_BIN ??
-  ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
 
 async function dumpDom(args: string[], timeoutMs: number) {
   const child = Bun.spawn(args, { stdout: 'pipe', stderr: 'pipe' })

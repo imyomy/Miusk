@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const chrome = process.env.CHROME_BIN ??
-  ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
 
 test.skipIf(!chrome)('selection editing and paged batch matching recover safely from stale and stopped requests', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-selection-'))

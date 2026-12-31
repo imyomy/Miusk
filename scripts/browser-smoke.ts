@@ -519,8 +519,8 @@ try {
   if (mode === 'cross-origin') startCrossOriginServer()
   const chrome =
     process.env.CHROME_BIN ??
-    ['chromium', 'google-chrome', 'helium'].map((name) => Bun.which(name)).find(Boolean)
-  if (!chrome) throw new Error('No Chromium/Chrome/Helium executable found; set CHROME_BIN')
+    ['chromium-browser', 'chromium', 'google-chrome'].map((name) => Bun.which(name)).find(Boolean)
+  if (!chrome) throw new Error('No Chromium/Chrome executable found; set CHROME_BIN')
   await mkdir(profile, { recursive: true })
   browser = Bun.spawn(
     [

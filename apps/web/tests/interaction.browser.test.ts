@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const chrome = process.env.CHROME_BIN ??
-  ['chromium', 'google-chrome', 'helium'].map(name => Bun.which(name)).find(Boolean)
+  ['chromium-browser', 'chromium', 'google-chrome'].map(name => Bun.which(name)).find(Boolean)
 
 test.skipIf(!chrome)('selection ranges, keyboard navigation and scoped context actions work in Chromium', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-interaction-'))
