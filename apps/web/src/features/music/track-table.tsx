@@ -63,10 +63,16 @@ interface TrackTableProps {
   showArtist?: boolean
   showYear?: boolean
   onPlay?: (index: number) => void
+  onSelectAllResults?: () => void
   onInspectTrack: (trackId: string, index: number) => void
   onAddToPlaylist: (track: TrackResponse) => void
   onRemoveTrack?: (track: TrackResponse, index: number) => void
   removeLabel?: string
+}
+
+function isSelectAll(event: KeyboardEvent) {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+    !event.defaultPrevented && !event.isComposing && event.key.toLowerCase() === 'a'
 }
 
 export function TrackTable({
@@ -77,6 +83,7 @@ export function TrackTable({
   showArtist = true,
   showYear = false,
   onPlay,
+  onSelectAllResults,
   onInspectTrack,
   onAddToPlaylist,
   onRemoveTrack,
@@ -220,6 +227,28 @@ export function TrackTable({
     )
   }
 
+  // Only the tracks page owns a page-wide shortcut. Other views may contain several tables.
+  useEffect(() => {
+    if (!canEdit || (!onSelectAllResults && !selected)) return
+    function handleSelectionKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return
+      const action = event.key === 'Escape' && selected ? selection.clear
+        : isSelectAll(event) ? onSelectAllResults : undefined
+      if (!action) return
+      const target = event.target
+      if (target instanceof Element && target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
+      )) return
+      if (document.querySelector(
+        '[aria-modal="true"], [data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-popup"])',
+      )) return
+      event.preventDefault()
+      action()
+    }
+    window.addEventListener('keydown', handleSelectionKey)
+    return () => window.removeEventListener('keydown', handleSelectionKey)
+  }, [canEdit, onSelectAllResults, selected, selection.clear])
+
   const handleTableKeyDown = (event: ReactKeyboardEvent<HTMLTableElement>) => {
     const target = event.target instanceof Element ? event.target : null
     if (!target || target.closest('input, textarea, select, [contenteditable="true"]')) return
@@ -229,7 +258,7 @@ export function TrackTable({
     const row = target.closest('tr[data-slot="table-row"]')
     const rowIndex = row ? rows.indexOf(row as HTMLElement) : -1
     if (rowIndex < 0) return
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.altKey) {
+    if (!onSelectAllResults && isSelectAll(event.nativeEvent)) {
       if (!canEdit) return
       event.preventDefault()
       if (!selection.active) selection.select(unique)
@@ -260,7 +289,7 @@ export function TrackTable({
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
-      <TableHeader className={selected ? 'sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-10 bg-background' : undefined}>
+      <TableHeader className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-10 bg-background">
         <TableRow>
           <TableHead className="w-14!">
             {selected ? (
@@ -283,31 +312,19 @@ export function TrackTable({
                 <Button className="hidden @lg:inline-flex" variant="ghost" size="xs" onClick={selection.clear}>
                   取消
                 </Button>
-                {canEdit && (
-                  <span className="hidden font-normal text-muted-foreground text-xs @xl:inline">
-                    Ctrl/⌘+A 选本页
-                  </span>
-                )}
               </div>
-            ) : (
-              <div className="flex items-center gap-1">
-                <span>曲目</span>
-                {canEdit && (
-                  <span className="hidden font-normal text-muted-foreground text-xs @xl:inline">
-                    Ctrl/⌘+A 选本页
-                  </span>
-                )}
-              </div>
-            )}
+            ) : '曲目'}
           </TableHead>
           {showArtist && <TableHead className="hidden w-1/4 @xl:table-cell">艺术家</TableHead>}
           <TableHead className="hidden w-56 @3xl:table-cell">规格</TableHead>
           {showYear && <TableHead className="hidden w-16 @5xl:table-cell">年份</TableHead>}
           <TableHead className="hidden w-16 text-end @lg:table-cell">{!selected && '时长'}</TableHead>
-          <TableHead className={selected ? 'w-40 text-end' : 'w-22 text-end'}>
+          <TableHead className="w-22 text-end">
             {selected ? (
+              // Extend into the empty duration heading without resizing the body columns.
               <div className="flex justify-end gap-1">
                 <Button
+                  aria-label="编辑标签"
                   className="px-2"
                   size="xs"
                   variant="secondary"
@@ -315,11 +332,11 @@ export function TrackTable({
                   title={chosenCount > 500 ? '批量编辑标签一次最多 500 首' : undefined}
                   onClick={() => void openTagEditor()}
                 >
-                  编辑标签
+                  编辑<span className="hidden @min-[22rem]:contents">标签</span>
                 </Button>
                 <Menu>
-                  <MenuTrigger render={<Button size="xs" className="px-2" disabled={disabled} />}>
-                    在线匹配
+                  <MenuTrigger render={<Button aria-label="在线匹配" size="xs" className="px-2" disabled={disabled} />}>
+                    <span className="hidden @min-[22rem]:contents">在线</span>匹配
                   </MenuTrigger>
                   <MenuPopup align="end">
                     {(Object.keys(batchKinds) as BatchKind[]).map((kind) => (

@@ -1,0 +1,30 @@
+{
+  "worktree": {
+    "setup": [
+      "git submodule update --init --recursive",
+      "bun install"
+    ]
+  },
+  "scripts": {
+    "api": {
+      "type": "service",
+      "command": "PORT=$PASEO_PORT ./gradlew run"
+    },
+    "web": {
+      "type": "service",
+      "command": "VITE_MIUSK_SERVER_URL=$PASEO_SERVICE_API_URL bun run dev:web -- --port $PASEO_PORT"
+    },
+    "typecheck": {
+      "command": "bun run typecheck:web"
+    },
+    "test": {
+      "command": "bun run test:web && ./gradlew test"
+    },
+    "build": {
+      "command": "bun run build:web && ./gradlew build"
+    },
+    "smoke": {
+      "command": "bash scripts/browser-smoke.sh"
+    }
+  }
+}

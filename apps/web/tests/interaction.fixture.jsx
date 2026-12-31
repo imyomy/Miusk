@@ -30,7 +30,7 @@ window.TrackTagDialog = function TrackTagDialog({ track, selection, onClose }) {
   )
 }
 
-function SelectionHarness() {
+function SelectionHarness({ catalog = false }) {
   const [scope, setScope] = useState('scope-a')
   const [reversed, setReversed] = useState(false)
   const [showInput, setShowInput] = useState(true)
@@ -54,6 +54,7 @@ function SelectionHarness() {
       <TrackTable
         selection={selection}
         tracks={visible}
+        onSelectAllResults={catalog ? () => selection.selectFiltered({ q: 'T' }, 541) : undefined}
         onInspectTrack={(id) => window.inspected.push(id)}
         onAddToPlaylist={(item) => window.playlist.push(item.id)}
       />
@@ -221,17 +222,42 @@ async function runKeyboard() {
   await wait()
   check(selectedIds().length === 10, 'ctrl+a selected ' + selectedIds().length)
   check(statusText().includes('已选 10 首'), 'ctrl+a count: ' + statusText())
-  check(document.body.innerText.includes('Ctrl/⌘+A 选本页'), 'ctrl+a scope hint missing')
+  check(!document.querySelector('thead').textContent.includes('Ctrl'), 'shortcut leaked into header')
   const headerCheck = document.querySelector('thead [role="checkbox"]')
   check(headerCheck?.getAttribute('data-checked') != null || headerCheck?.getAttribute('aria-checked') === 'true', 'ctrl+a did not check header')
 
-  root.render(<SelectionHarness key="input" />)
+  root.render(<SelectionHarness key="input" catalog />)
   await wait(50)
   const input = document.querySelector('#search-input')
   const event = new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true })
   input.dispatchEvent(event)
   await wait()
   check(!event.defaultPrevented, 'input ctrl+a was intercepted')
+  check(document.querySelector('thead th:nth-child(2)').textContent === '曲目', 'unexpected track header')
+  const drawer = document.createElement('div')
+  drawer.setAttribute('role', 'dialog')
+  drawer.setAttribute('data-open', '')
+  document.body.append(drawer)
+  keydown(drawer, 'a', { ctrlKey: true })
+  await wait()
+  check(!selectedIds().length, 'shortcut changed selection behind drawer')
+  drawer.remove()
+  keydown(document.body, 'a', { ctrlKey: true })
+  await wait()
+  check(statusText().includes('已选 541 首'), 'page shortcut missed filtered results')
+  await clickButton('clear')
+  rowActions()[0].focus()
+  keydown(rowActions()[0], 'a', { metaKey: true })
+  await wait()
+  check(statusText().includes('已选 541 首'), 'row shortcut selected only the visible page')
+  document.body.append(drawer)
+  keydown(drawer, 'Escape')
+  await wait()
+  check(statusText().includes('已选 541 首'), 'escape cleared selection behind drawer')
+  drawer.remove()
+  keydown(document.body, 'Escape')
+  await wait()
+  check(!statusText().includes('已选') && !document.querySelector('thead [role="checkbox"]'), 'escape did not exit selection')
   return 'ok'
 }
 

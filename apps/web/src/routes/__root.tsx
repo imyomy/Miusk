@@ -1,11 +1,11 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import {
   HeadContent,
-  Outlet,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
+import type { ReactNode } from 'react'
 import { FullPageError, NotFoundPage } from '@/components/layout/route-fallbacks'
 import { PwaRegistration } from '@/components/layout/pwa-registration'
 import { SessionSync } from '@/components/layout/session-sync'
@@ -23,12 +23,12 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   head: () => ({
     meta: [{ title: 'Miusk' }],
   }),
-  component: RootComponent,
+  shellComponent: RootShell,
   notFoundComponent: NotFoundPage,
   errorComponent: FullPageError,
 })
 
-function RootComponent() {
+function RootShell({ children }: { children: ReactNode }) {
   const { queryClient } = Route.useRouteContext()
   return (
     <QueryClientProvider client={queryClient}>
@@ -39,7 +39,7 @@ function RootComponent() {
               <PwaRegistration />
               <SessionSync />
               <HeadContent />
-              <Outlet />
+              {children}
             </ToastProvider>
           </TooltipProvider>
         </MotionProvider>

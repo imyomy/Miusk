@@ -276,9 +276,11 @@ export function TracksPage({
     genreId: search.genreId,
   }
   const allSelected = selection.active && selection.count === total
+  const showSelectionAction = selection.active && scope === 'all' && total > tracks.length
   const SelectionIcon = allSelected ? DeselectIcon : SelectAllIcon
   const selectAll = () => {
-    if (selection.kind === 'filtered') selection.selectAllFiltered()
+    if (scope === 'favorites' || total === tracks.length) selection.select(displayedTracks)
+    else if (selection.kind === 'filtered') selection.selectAllFiltered()
     else selection.selectFiltered(selectionFilters, total)
   }
 
@@ -377,28 +379,30 @@ export function TracksPage({
           {!!displayedTracks.length && (
             <SelectTracksButton selection={selection} />
           )}
-          {selection.active && scope === 'all' && total > tracks.length ? (
-            <Button
-              variant="secondary"
-              className="gap-1.5 @max-xl:px-3"
-              onClick={() => (allSelected ? selection.select([]) : selectAll())}
-            >
-              <SelectionIcon aria-hidden="true" className="size-5" />
-              {allSelected ? '清空选择' : hasFilters ? '全选筛选结果' : '全选曲库'}
-              {!allSelected && (
-                <span className="hidden text-xs tabular-nums text-muted-foreground @xl:inline">
-                  {total.toLocaleString('zh-CN')} 首
-                </span>
-              )}
-            </Button>
-          ) : (
-            <PlayButtons
-              tracks={displayedTracks}
-              loading={loading}
-              disabled={scope === 'favorites' && isError}
-              onPlay={(shuffle) => void playResults(shuffle)}
-            />
-          )}
+          <div className="grid w-32 justify-items-end @xl:w-56">
+            {showSelectionAction ? (
+              <Button
+                variant="secondary"
+                className="w-full gap-1.5 px-1"
+                onClick={() => (allSelected ? selection.select([]) : selectAll())}
+              >
+                <SelectionIcon aria-hidden="true" className="hidden size-5 @xl:block" />
+                {allSelected ? '清空选择' : hasFilters ? '全选筛选结果' : '全选曲库'}
+                {!allSelected && (
+                  <span className="hidden text-xs tabular-nums text-muted-foreground @xl:inline">
+                    {total.toLocaleString('zh-CN')} 首
+                  </span>
+                )}
+              </Button>
+            ) : (
+              <PlayButtons
+                tracks={displayedTracks}
+                loading={loading}
+                disabled={scope === 'favorites' && isError}
+                onPlay={(shuffle) => void playResults(shuffle)}
+              />
+            )}
+          </div>
         </div>
       </BrowseToolbar>
 
@@ -452,6 +456,7 @@ export function TracksPage({
           onAddToPlaylist={openAddToPlaylist}
           onInspectTrack={openTrackDetail}
           onPlay={playAt}
+          onSelectAllResults={selectAll}
           showYear
           tracks={displayedTracks}
         />
