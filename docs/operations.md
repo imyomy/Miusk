@@ -134,7 +134,7 @@ cp /path/to/miusk/.env .
 # 如旧项目仍在运行，先修改此目录 .env 中的 MIUSK_PORT / MIUSK_WEB_PORT
 docker compose up --no-start miusk
 CID="$(docker compose ps -aq miusk)"
-IMAGE="ghcr.io/iyoumy/miusk:$(sed -n 's/^MIUSK_VERSION=//p' .env)"
+IMAGE="ghcr.io/imyomy/miusk:$(sed -n 's/^MIUSK_VERSION=//p' .env)"
 docker run --rm -i --volumes-from "$CID" --entrypoint tar "$IMAGE" -C /data -xzf - < /path/to/backup/miusk-data-YYYYMMDD-HHMMSS.tgz
 docker compose up -d
 ```

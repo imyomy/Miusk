@@ -29,7 +29,7 @@ WORKDIR /app
 
 COPY --from=builder --chown=miusk:miusk /workspace/build/libs/miusk.jar /app/miusk.jar
 
-LABEL org.opencontainers.image.source="https://github.com/iyoumy/Miusk" \
+LABEL org.opencontainers.image.source="https://github.com/imyomy/Miusk" \
       org.opencontainers.image.title="miusk" \
       org.opencontainers.image.version="${MIUSK_VERSION}"
 

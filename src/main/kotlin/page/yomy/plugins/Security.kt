@@ -1,0 +1,77 @@
+package page.yomy.plugins
+
+import page.yomy.auth.ApiKeyRepository
+import page.yomy.auth.JWT_AUTH_NAME
+import page.yomy.auth.JwtService
+import page.yomy.auth.SUBSONIC_AUTH_NAME
+import page.yomy.auth.SessionRepository
+import page.yomy.auth.SubsonicCrypto
+import page.yomy.auth.UserPrincipal
+import page.yomy.auth.UserRepository
+import page.yomy.auth.subsonic
+import page.yomy.common.ApiErrorResponse
+import page.yomy.config.AppConfig
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.plugins.callid.callId
+import io.ktor.server.response.respond
+
+fun Application.configureSecurity(
+    config: AppConfig,
+    jwtService: JwtService,
+    userRepository: UserRepository,
+    sessionRepository: SessionRepository,
+    apiKeyRepository: ApiKeyRepository,
+    subsonicCrypto: SubsonicCrypto,
+) {
+    install(Authentication) {
+        jwt(JWT_AUTH_NAME) {
+            realm = config.auth.jwtRealm
+            verifier(jwtService.verifier)
+            validate { credential ->
+                val userId = credential.payload.subject?.takeIf { it.isNotBlank() } ?: return@validate null
+                val sessionId = credential.payload.getClaim("sid")?.asString()?.takeIf { it.isNotBlank() }
+                    ?: return@validate null
+                val tokenVersion = credential.payload.getClaim("ver")?.asInt() ?: return@validate null
+
+                val user = userRepository.findById(userId) ?: return@validate null
+                if (!user.isActive || user.tokenVersion != tokenVersion) return@validate null
+
+                val session = sessionRepository.findById(sessionId) ?: return@validate null
+                val now = System.currentTimeMillis()
+                if (session.userId != user.id || session.revokedAt != null || session.expiresAt <= now) {
+                    return@validate null
+                }
+
+                UserPrincipal(
+                    userId = user.id,
+                    username = user.username,
+                    role = user.role,
+                    permissions = user.role.permissions,
+                    sessionId = session.id,
+                    deviceId = session.deviceId,
+                )
+            }
+            challenge { _, _ ->
+                call.respond(
+                    status = HttpStatusCode.Unauthorized,
+                    message = ApiErrorResponse(
+                        code = "UNAUTHORIZED",
+                        message = "Invalid or missing authentication token",
+                        requestId = call.callId,
+                    ),
+                )
+            }
+        }
+
+        subsonic(
+            name = SUBSONIC_AUTH_NAME,
+            userRepository = userRepository,
+            apiKeyRepository = apiKeyRepository,
+            subsonicCrypto = subsonicCrypto,
+        )
+    }
+}

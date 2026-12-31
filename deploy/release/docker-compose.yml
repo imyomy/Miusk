@@ -1,6 +1,6 @@
 services:
   miusk:
-    image: ghcr.io/iyoumy/miusk:${MIUSK_VERSION:-0.1.0-alpha.1}
+    image: ghcr.io/imyomy/miusk:${MIUSK_VERSION:-0.1.0-alpha.1}
     restart: unless-stopped
     environment:
       PORT: "8080"
@@ -58,7 +58,7 @@ services:
       - miusk
 
   miusk-web:
-    image: ghcr.io/iyoumy/miusk-web:${MIUSK_VERSION:-0.1.0-alpha.1}
+    image: ghcr.io/imyomy/miusk-web:${MIUSK_VERSION:-0.1.0-alpha.1}
     restart: unless-stopped
     depends_on:
       miusk:

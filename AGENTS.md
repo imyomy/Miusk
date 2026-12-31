@@ -76,8 +76,8 @@ Miusk/
    - 自托管 Web 镜像使用 Caddy 提供静态资源与 SPA 深链，并将同源 `/api/*` 透明反代到 Ktor；后端也可通过显式 `MIUSK_WEB_DIR` 可选托管同一份 `dist/`（默认关闭，保留 API-only `GET /`）。Cloudflare Workers 仅使用 Static Assets（`wrangler.jsonc`，无 API 中转），静态资源通过 `.assetsignore` 排除预压缩 sidecar 与敏感文件。
    - SSE 扫描进度、直连音频 Range、图片 Blob 与播放票据均由浏览器通过 `@miusk/api-client` 直接请求 Ktor；不要再添加 BFF/raw API route 代理层。
 2. **音频标签引擎**：`miusk-tagger/` 为自研纯 Kotlin 零运行时依赖库，支持 MP3、FLAC、MP4/M4A、Ogg（Vorbis、Opus、FLAC）、AAC（ADTS）、WAV（含 RF64/BW64）与 DSF 的解析，支持标准 FLAC、MP3 与 RIFF WAV 的校验、备份与原子写回；已具备独立 Gradle 配置并按 Git Submodule 方式维护。
-3. **音乐库与扫描**：`com.youmy.library` 负责本地曲库扫描、封面与歌词、元数据编辑与字段锁、SQLite FTS5 `trigram` 检索（1–2 字短词回退 `LIKE`）。收藏、歌单和播放记录在 `com.youmy.collection`，OpenSubsonic 路由在 `com.youmy.subsonic`。
+3. **音乐库与扫描**：`page.yomy.library` 负责本地曲库扫描、封面与歌词、元数据编辑与字段锁、SQLite FTS5 `trigram` 检索（1–2 字短词回退 `LIKE`）。收藏、歌单和播放记录在 `page.yomy.collection`，OpenSubsonic 路由在 `page.yomy.subsonic`。
 4. **前端模块组织**：新增曲库、扫描、刮削、歌单、插件、播放器等业务模块优先按域聚拢在 `apps/web/src/features/<domain>/`，`routes/` 保持薄壳。
 5. **契约一致性**：修改后端 DTO、枚举、错误码或审计事件时，须同步更新 `packages/shared/src/` 对应文件。
-6. **环境变量同步**：新增后端配置项时，须同步更新 `src/main/resources/application.yaml`、`src/main/kotlin/com/youmy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml` 与 `deploy/release/` 对应配置。
+6. **环境变量同步**：新增后端配置项时，须同步更新 `src/main/resources/application.yaml`、`src/main/kotlin/page/yomy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml` 与 `deploy/release/` 对应配置。
 7. **锁文件与镜像边界**：JS/TS 依赖统一在根目录 `bun install` 维护单一 `bun.lock`；`.dockerignore` 排除 `apps/`、`packages/`、`node_modules/`、`package.json`、`bun.lock` 等前端目录与产物，保留 `miusk-tagger/`。

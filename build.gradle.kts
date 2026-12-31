@@ -4,7 +4,7 @@ plugins {
     alias(ktorLibs.plugins.ktor)
 }
 
-group = "com.youmy"
+group = "page.yomy"
 version = "1.0.0-SNAPSHOT"
 
 application {

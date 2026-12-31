@@ -10,7 +10,7 @@ Miusk 是一个可以装在自己电脑或 NAS 上的音乐服务器。把它指
 
 ## 快速部署（Docker）
 
-先安装 Docker 和 Docker Compose。到 [发布页](https://github.com/iyoumy/Miusk/releases)下载同一版本的 `docker-compose.yml` 和 `env.example`，放进一个空文件夹。在这个文件夹里打开终端。
+先安装 Docker 和 Docker Compose。到 [发布页](https://github.com/imyomy/Miusk/releases)下载同一版本的 `docker-compose.yml` 和 `env.example`，放进一个空文件夹。在这个文件夹里打开终端。
 
 1. 复制配置文件：`cp env.example .env`。
 2. 打开 `.env`，把 `HOST_MUSIC_DIR` 改成音乐文件夹的完整路径，例如 `HOST_MUSIC_DIR=/mnt/music`。也可以保留默认值，在当前文件夹下创建 `music` 目录并放入歌曲。
@@ -58,7 +58,7 @@ Miusk 支持用 OpenSubsonic 客户端浏览、搜索和播放音乐，也能管
 
 请将备份包、`.env`、`docker-compose.yml`、音乐文件和本地插件另存到安全的地方。
 
-确认备份成功后，从[发布页](https://github.com/iyoumy/Miusk/releases)下载新版 `docker-compose.yml`，保留自己的 `.env`，按新版 `env.example` 更新 `MIUSK_VERSION`，然后运行：
+确认备份成功后，从[发布页](https://github.com/imyomy/Miusk/releases)下载新版 `docker-compose.yml`，保留自己的 `.env`，按新版 `env.example` 更新 `MIUSK_VERSION`，然后运行：
 
 ```sh
 docker compose pull

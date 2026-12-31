@@ -20,7 +20,7 @@ packages/shared/
 ## 关键约定
 
 1. **前后端契约同步**：
-   - 修改 `src/auth.ts` 中的 `Permission`、`UserRole`、请求/响应 DTO 时，必须与后端 `src/main/kotlin/com/youmy/auth/AuthModels.kt` 严格保持字段名与可选性一致。
+   - 修改 `src/auth.ts` 中的 `Permission`、`UserRole`、请求/响应 DTO 时，必须与后端 `src/main/kotlin/page/yomy/auth/AuthModels.kt` 严格保持字段名与可选性一致。
    - `library.ts` 对照后端 `library/LibraryApiModels.kt`、`library/LibraryModels.kt` 与 `library/metadata/MetadataModels.kt`，曲库错误提示用 `formatLibraryError`。
    - `collection.ts` 对照 `collection/CollectionModels.kt`。新增契约文件时同步从 `src/index.ts` 导出。
    - 新增认证错误码（`ApiException` / `StatusPages`）时，同步补充 `formatAuthError` 映射；新增审计事件类型（`AuthService`）时，同步补充 `formatAuditEventType` 映射。

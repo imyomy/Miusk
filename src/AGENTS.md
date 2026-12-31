@@ -29,7 +29,7 @@ sh ./gradlew run                      # 本地启动服务（默认 0.0.0.0:8080
 ```text
 src/
 ├── main/
-│   ├── kotlin/com/youmy/
+│   ├── kotlin/page/yomy/
 │   │   ├── Application.kt                 # EngineMain 入口与 Application.module()
 │   │   ├── config/AppConfig.kt            # 结构化配置加载（paths / http / cors / openApi / database / auth / transcode / library）
 │   │   ├── common/
@@ -87,7 +87,7 @@ src/
 │   └── resources/
 │       ├── application.yaml               # Ktor 与 miusk 配置（"$ENV_VAR:default"）
 │       └── logback.xml                    # 日志含 %X{call-id:-no-id}，支持 LOG_LEVEL
-└── test/kotlin/com/youmy/
+└── test/kotlin/page/yomy/
     ├── TestAppHelper.kt                   # 临时 dataDir 隔离、测试密钥、默认关闭限流
     ├── ServerTest.kt                      # 基础插件、健康检查、404、OpenAPI/Swagger
     ├── AuthTest.kt                        # 注册/登录、首位 ADMIN、并发竞争、WAL、JWT 密钥持久化
@@ -104,7 +104,7 @@ src/
 
 ## `Application.module()` 装配顺序
 
-以 [Application.kt](main/kotlin/com/youmy/Application.kt) 为准。调整装配时保留以下依赖关系。
+以 [Application.kt](main/kotlin/page/yomy/Application.kt) 为准。调整装配时保留以下依赖关系。
 
 1. 读取配置，初始化数据库，注册用户、头像、会话、API Key、审计表以及 `AllLibraryTables` 和 `AllCollectionTables`。
 2. 装配曲库仓储、索引、扫描器和 `LibraryService`。依次调用 `recoverInterruptedJobs()`、`initSchema()`、`ensureDefaultLocalLibrary(...)`。中断的任务标为 `FAILED`，启动时不自动重扫。
@@ -131,7 +131,7 @@ src/
    - **不要引入 `ktor-server-openapi`**（会触发旧版 `swagger-codegen` 向工作目录写 `docs/` 并使 Fat JAR 膨胀约 20 MB）。
    - 内部路由可通过 `/** @ignore */` 排除出文档。
 4. **配置项同步**：
-   - 新增环境变量时，必须同步更新：`src/main/resources/application.yaml`、`src/main/kotlin/com/youmy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml` 与 `deploy/release/` 对应配置。
+   - 新增环境变量时，必须同步更新：`src/main/resources/application.yaml`、`src/main/kotlin/page/yomy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml` 与 `deploy/release/` 对应配置。
    - `MIUSK_WEB_DIR` 是可选的独立 Web `dist/` 路径，默认关闭；启用时必须只服务 `/`、已知静态资源与 SPA 深链，绝不对 `/api`、`/rest`、`/health`、`/openapi`、非 GET 或缺失静态资源回退 HTML，并拒绝路径穿越、隐藏文件和符号链接。
 5. **CORS / 错误响应 / 日志**：
    - 异常与未匹配路由（404 / 429）统一经 `StatusPages` 返回 `ApiErrorResponse(code, message, requestId)`。

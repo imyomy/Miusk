@@ -114,7 +114,7 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/iyoumy/miusk:${{ steps.meta.outputs.version }}
+          tags: ghcr.io/imyomy/miusk:${{ steps.meta.outputs.version }}
           build-args: |
             MIUSK_VERSION=${{ steps.meta.outputs.version }}
           labels: |
@@ -131,7 +131,7 @@ jobs:
           file: ./Dockerfile.web
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/iyoumy/miusk-web:${{ steps.meta.outputs.version }}
+          tags: ghcr.io/imyomy/miusk-web:${{ steps.meta.outputs.version }}
           build-args: |
             MIUSK_VERSION=${{ steps.meta.outputs.version }}
           labels: |
@@ -142,8 +142,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=miusk-web
       - name: Smoke test the published images by digest
         env:
-          BACKEND: ghcr.io/iyoumy/miusk@${{ steps.backend.outputs.digest }}
-          WEB: ghcr.io/iyoumy/miusk-web@${{ steps.web.outputs.digest }}
+          BACKEND: ghcr.io/imyomy/miusk@${{ steps.backend.outputs.digest }}
+          WEB: ghcr.io/imyomy/miusk-web@${{ steps.web.outputs.digest }}
         run: |
           docker pull "$BACKEND"
           docker pull "$WEB"
@@ -177,8 +177,8 @@ jobs:
           cp deploy/release/backup.sh "$assets/"
           sed -E "s/^MIUSK_VERSION=.*/MIUSK_VERSION=${version}/" \
             deploy/release/.env.example > "$assets/env.example"
-          grep -Fq "ghcr.io/iyoumy/miusk:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
-          grep -Fq "ghcr.io/iyoumy/miusk-web:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
+          grep -Fq "ghcr.io/imyomy/miusk:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
+          grep -Fq "ghcr.io/imyomy/miusk-web:\${MIUSK_VERSION:-${version}}" "$assets/docker-compose.yml"
           grep -Fq 'miusk_data:/data' "$assets/docker-compose.yml"
           grep -Fq 'miusk_plugins:/plugins' "$assets/docker-compose.yml"
           grep -Fq 'miusk_cache:/cache' "$assets/docker-compose.yml"

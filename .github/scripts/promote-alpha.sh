@@ -3,8 +3,8 @@
 set -euo pipefail
 version=${RELEASE_TAG#v}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]] || exit 0
-backend=ghcr.io/iyoumy/miusk
-web=ghcr.io/iyoumy/miusk-web
+backend=ghcr.io/imyomy/miusk
+web=ghcr.io/imyomy/miusk-web
 
 # Read both existing multi-arch indexes before changing either. Fail closed if
 # the registry is unavailable or the current alpha cannot be identified.

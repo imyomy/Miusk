@@ -83,8 +83,8 @@ docker compose up -d
 
 发布使用两个独立生产镜像，均发布 `linux/amd64` 与 `linux/arm64`：
 
-- `ghcr.io/iyoumy/miusk`：Ktor 后端（Fat JAR + FFmpeg）
-- `ghcr.io/iyoumy/miusk-web`：基于 Caddy 的非 root 纯静态 Web 服务，服务预压缩 `dist/`、SPA 深链与 `/healthz`，并把 `/api/*` 透明反代到后端（`Caddyfile`；无 Node/SSR 运行时）
+- `ghcr.io/imyomy/miusk`：Ktor 后端（Fat JAR + FFmpeg）
+- `ghcr.io/imyomy/miusk-web`：基于 Caddy 的非 root 纯静态 Web 服务，服务预压缩 `dist/`、SPA 深链与 `/healthz`，并把 `/api/*` 透明反代到后端（`Caddyfile`；无 Node/SSR 运行时）
 
 发布标签使用固定版本（例如 `0.1.0-alpha.1`）和预发布滚动标签 `alpha`，**不会**更新或覆盖 `latest`。这些标签仍可能随着同一版本重新发布而指向新的镜像；需要严格固定镜像时请记录并使用实际镜像 digest。GHCR 包默认可能是私有的：安装前在 GitHub 对应 package 的 Settings 中把可见性改为 Public，或先登录有 `read:packages` 权限的令牌：
 

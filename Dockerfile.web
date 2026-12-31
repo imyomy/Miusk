@@ -40,7 +40,7 @@ ENV XDG_CONFIG_HOME=/config \
     MIUSK_WEB_TRUSTED_PROXIES="" \
     MIUSK_VERSION=${MIUSK_VERSION}
 
-LABEL org.opencontainers.image.source="https://github.com/iyoumy/Miusk" \
+LABEL org.opencontainers.image.source="https://github.com/imyomy/Miusk" \
       org.opencontainers.image.title="miusk-web" \
       org.opencontainers.image.version="${MIUSK_VERSION}"
 

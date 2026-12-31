@@ -4,7 +4,7 @@ ktor:
     port: "$PORT:8080"
   application:
     modules:
-      - com.youmy.ApplicationKt.module
+      - page.yomy.ApplicationKt.module
 
 miusk:
   paths:
