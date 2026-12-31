@@ -19,8 +19,10 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.head
+import io.ktor.server.routing.openapi.hide
 import io.ktor.server.routing.routing
 import io.ktor.util.date.GMTDate
+import java.io.IOException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -66,23 +68,25 @@ internal class WebStaticContent(webDir: String) {
     private suspend fun serveFile(call: ApplicationCall, file: Path) {
         val relativePath = root.relativize(file).joinToString("/")
         val contentType = contentTypeFor(relativePath)
+        val sourceAttrs = readRegularFileAttributes(file) ?: notFound()
         val rangeHeader = call.request.headers[HttpHeaders.Range]
         var servedFile = file
+        var servedAttrs = sourceAttrs
         var encoding: String? = null
         if (rangeHeader == null) {
             for (candidate in preferredEncodings(call.request.headers[HttpHeaders.AcceptEncoding])) {
                 val suffix = if (candidate == "br") ".br" else ".gz"
                 val sidecar = file.resolveSibling("${file.fileName}$suffix")
-                if (!Files.isSymbolicLink(sidecar) && Files.isRegularFile(sidecar, LinkOption.NOFOLLOW_LINKS)) {
-                    servedFile = sidecar
-                    encoding = candidate
-                    break
-                }
+                val sidecarAttrs = readRegularFileAttributes(sidecar) ?: continue
+                if (sidecarAttrs.lastModifiedTime() < sourceAttrs.lastModifiedTime()) continue
+                servedFile = sidecar
+                servedAttrs = sidecarAttrs
+                encoding = candidate
+                break
             }
         }
-        val attrs = Files.readAttributes(servedFile, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-        val size = attrs.size()
-        val lastModifiedMs = attrs.lastModifiedTime().toMillis()
+        val size = servedAttrs.size()
+        val lastModifiedMs = servedAttrs.lastModifiedTime().toMillis()
         val etag = "W/\"${size.toString(16)}-${lastModifiedMs.toString(16)}${encoding?.let { "-$it" }.orEmpty()}\""
 
         call.response.header(HttpHeaders.CacheControl, cacheControlFor(relativePath))
@@ -190,21 +194,27 @@ internal class WebStaticContent(webDir: String) {
         }
     }
 
+    private fun readRegularFileAttributes(path: Path): BasicFileAttributes? =
+        try {
+            val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            if (attrs.isRegularFile) attrs else null
+        } catch (_: IOException) {
+            null
+        }
+
     private fun preferredEncodings(header: String?): List<String> {
         if (header.isNullOrBlank()) return emptyList()
         val qualities = parseHeaderValue(header)
             .filter { it.value.isNotBlank() }
             .associate { it.value.lowercase() to it.quality.coerceIn(0.0, 1.0) }
-        val ranked = listOf("br", "gzip")
+        val minQuality = qualities["identity"] ?: 0.0
+        return listOf("br", "gzip")
             .mapIndexedNotNull { order, name ->
                 val quality = qualities[name] ?: qualities["*"] ?: 0.0
-                if (quality > 0.0) Triple(name, quality, order) else null
+                if (quality > minQuality) Triple(name, quality, order) else null
             }
             .sortedWith(compareByDescending<Triple<String, Double, Int>> { it.second }.thenBy { it.third })
-        val best = ranked.firstOrNull() ?: return emptyList()
-        val explicitIdentity = qualities["identity"]
-        if (explicitIdentity != null && explicitIdentity >= best.second) return emptyList()
-        return ranked.map { it.first }
+            .map { it.first }
     }
 
     private fun notFound(): Nothing = throw NotFoundException("Endpoint not found")
@@ -226,9 +236,13 @@ internal class WebStaticContent(webDir: String) {
 fun Application.configureWebStatic(webDir: String) {
     val content = WebStaticContent(webDir)
     routing {
-        get("/") { content.respond(call) }
-        head("/") { content.respond(call) }
-        get("/{path...}") { content.respond(call) }
-        head("/{path...}") { content.respond(call) }
+        /** @ignore */
+        get("/") { content.respond(call) }.hide()
+        /** @ignore */
+        head("/") { content.respond(call) }.hide()
+        /** @ignore */
+        get("/{path...}") { content.respond(call) }.hide()
+        /** @ignore */
+        head("/{path...}") { content.respond(call) }.hide()
     }
 }

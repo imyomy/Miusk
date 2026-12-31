@@ -85,7 +85,8 @@ function ClickButton({ id, onClick, children }) {
   return <button id={id} onClick={onClick} type="button">{children}</button>
 }
 
-let root = createRoot(document.body.appendChild(document.createElement('main')))
+const container = document.body.appendChild(document.createElement('main'))
+let root
 
 async function runSpace() {
   root.render(
@@ -582,11 +583,10 @@ async function run() {
     ['lyrics-slow', runLyricsSlow],
   ]) {
     try {
+      root = createRoot(container)
       const result = await fn()
       if (result !== 'ok') throw new Error(result)
-      document.querySelector('main').innerHTML = ''
-      root.unmount?.()
-      root = createRoot(document.body.appendChild(document.createElement('main')))
+      root.unmount()
       await wait(20)
     } catch (error) {
       document.body.dataset.result = name + ': ' + error.message

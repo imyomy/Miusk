@@ -1,3 +1,31 @@
+const OPEN_OVERLAY_SELECTOR = [
+  '[data-slot="dialog-popup"][data-open]',
+  '[data-slot="alert-dialog-popup"][data-open]',
+  '[data-slot="command-dialog-popup"][data-open]',
+  '[data-slot="drawer-popup"][data-open]',
+  '[data-slot="menu-popup"][data-open]',
+  '[data-slot="context-menu-popup"][data-open]',
+  '[data-slot="select-popup"][data-open]',
+  '[data-slot="popover-popup"][data-open]',
+  '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])',
+].join(', ')
+
+const BLOCKING_OVERLAY_ROLE_SELECTOR =
+  '[aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
+export function hasOpenOverlay(): boolean {
+  if (document.querySelector(OPEN_OVERLAY_SELECTOR)) return true
+  for (const overlay of document.querySelectorAll<HTMLElement>(BLOCKING_OVERLAY_ROLE_SELECTOR)) {
+    if (
+      overlay.hasAttribute('hidden') ||
+      overlay.hasAttribute('data-closed') ||
+      overlay.getAttribute('aria-hidden') === 'true'
+    ) continue
+    if (overlay.getClientRects().length > 0) return true
+  }
+  return false
+}
+
 function focusable(element: Element | null | undefined): element is HTMLElement {
   if (!(element instanceof HTMLElement) || !element.isConnected) return false
   if (element.closest('[inert], [disabled], [hidden], [aria-hidden="true"]')) return false

@@ -8,7 +8,7 @@
   "scripts": {
     "api": {
       "type": "service",
-      "command": "PORT=$PASEO_PORT ./gradlew run"
+      "command": "PORT=$PASEO_PORT sh ./gradlew run"
     },
     "web": {
       "type": "service",
@@ -18,13 +18,18 @@
       "command": "bun run typecheck:web"
     },
     "test": {
-      "command": "bun run test:web && ./gradlew test"
+      "command": "bun run test:web && sh ./gradlew test"
     },
     "build": {
-      "command": "bun run build:web && ./gradlew build"
+      "command": "bun run build:web && sh ./gradlew build"
     },
     "smoke": {
       "command": "bash scripts/browser-smoke.sh"
+    }
+  },
+  "metadataGeneration": {
+    "commitMessage": {
+      "instructions": "1. 使用英文进行提交\n2. 保持简练的同时详细说明主要完成的工作\n3. 使用好像是 feat: 这样的标签"
     }
   }
 }

@@ -30,18 +30,25 @@ export async function runFixturePage(
     page.on('pageerror', (error) => {
       pageErrors.push(error.message)
     })
-    await page.goto(pathToFileURL(htmlPath).href)
-    const handle = await page.waitForFunction(
-      () => document.body?.dataset?.result,
-      undefined,
-      { timeout: options?.timeoutMs ?? 15000 },
-    )
-    return String(await handle.jsonValue())
-  } catch (error) {
-    if (pageErrors.length > 0 && error instanceof Error) {
-      throw new Error(`${error.message}\npageerrors:\n${pageErrors.join('\n')}`, { cause: error })
+    let result: string
+    try {
+      await page.goto(pathToFileURL(htmlPath).href)
+      const handle = await page.waitForFunction(
+        () => document.body?.dataset?.result,
+        undefined,
+        { timeout: options?.timeoutMs ?? 15000 },
+      )
+      result = String(await handle.jsonValue())
+    } catch (error) {
+      if (pageErrors.length > 0 && error instanceof Error) {
+        throw new Error(`${error.message}\npageerrors:\n${pageErrors.join('\n')}`, { cause: error })
+      }
+      throw error
     }
-    throw error
+    if (pageErrors.length > 0) {
+      throw new Error(`Uncaught pageerror(s) (result=${result}):\n${pageErrors.join('\n')}`)
+    }
+    return result
   } finally {
     await browser.close()
   }

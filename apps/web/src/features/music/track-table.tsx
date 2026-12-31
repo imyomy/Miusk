@@ -14,6 +14,7 @@ import QueueAddIcon from '~icons/material-symbols/add-to-queue-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
 import InfoIcon from '~icons/material-symbols/info-outline-rounded'
 import { Badge } from '@/components/ui/badge'
+import { hasOpenOverlay } from '@/lib/focus'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
 import {
@@ -239,9 +240,7 @@ export function TrackTable({
       if (target instanceof Element && target.closest(
         'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
       )) return
-      if (document.querySelector(
-        '[aria-modal="true"], [data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-popup"])',
-      )) return
+      if (hasOpenOverlay()) return
       event.preventDefault()
       action()
     }

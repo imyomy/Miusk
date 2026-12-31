@@ -62,6 +62,10 @@ test('safe-area insets pad edge controls without shrinking backgrounds or duplic
       deviceScaleFactor: 1,
     })
     const page = await context.newPage()
+    const pageErrors: string[] = []
+    page.on('pageerror', (error) => {
+      pageErrors.push(error.message)
+    })
     const cdp = await context.newCDPSession(page)
 
     const zero = { top: 0, bottom: 0, left: 0, right: 0 }
@@ -69,8 +73,15 @@ test('safe-area insets pad edge controls without shrinking backgrounds or duplic
 
     try {
       await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: zero })
-    } catch {
-      return
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const method = 'Emulation.setSafeAreaInsetsOverride'
+      const reason = message.split(`Protocol error (${method}): `)[1]
+      if (reason === `'${method}' wasn't found` || /^(method )?not (implemented|supported)\.?$/i.test(reason ?? '')) {
+        console.warn(`[safe-area.browser.test] Skipping: Emulation.setSafeAreaInsetsOverride unavailable (${message})`)
+        return
+      }
+      throw error
     }
 
     await page.goto(`http://127.0.0.1:${port}/tests/safe-area.fixture.html`)
@@ -315,6 +326,7 @@ test('safe-area insets pad edge controls without shrinking backgrounds or duplic
     expect(topBarInset.headerTop).toBeCloseTo(0, 1)
     expect(topBarInset.headerBottom - topBarZero.headerBottom).toBeCloseTo(32, 1)
     expect(topBarInset.contentTop - topBarZero.contentTop).toBeCloseTo(32, 1)
+    expect(pageErrors).toEqual([])
   } finally {
     await browser?.close()
     await vite?.close()

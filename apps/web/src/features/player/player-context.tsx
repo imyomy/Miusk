@@ -14,6 +14,7 @@ import { toastManager } from '@/components/ui/toast'
 import { useMediaSession } from './use-media-session'
 import { usePlaybackSource } from './use-playback-source'
 import { useApiClient } from '@/api/use-connection'
+import { hasOpenOverlay } from '@/lib/focus'
 import {
   DEFAULT_PLAY_MODE,
   getNextPlayMode,
@@ -695,22 +696,7 @@ export function PlayerProvider({
         ) ||
           (target instanceof HTMLElement && target.isContentEditable))
       ) return
-      if (
-        document.querySelector(
-          '[data-slot="dialog-popup"][data-open], [data-slot="alert-dialog-popup"][data-open], [data-slot="drawer-popup"][data-open], [data-slot="menu-popup"][data-open], [data-slot="context-menu-popup"][data-open], [data-slot="select-popup"][data-open], [data-slot="popover-popup"][data-open]',
-        )
-      ) return
-      const blockingRoles = document.querySelectorAll<HTMLElement>(
-        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-      )
-      for (const overlay of blockingRoles) {
-        if (
-          overlay.hasAttribute('hidden') ||
-          overlay.hasAttribute('data-closed') ||
-          overlay.getAttribute('aria-hidden') === 'true'
-        ) continue
-        if (overlay.getClientRects().length > 0) return
-      }
+      if (hasOpenOverlay()) return
       if (!currentTrackIdRef.current) return
       event.preventDefault()
       togglePlay()

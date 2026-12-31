@@ -14,12 +14,17 @@ import io.ktor.http.contentType
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebStaticContentTest {
@@ -229,6 +234,139 @@ class WebStaticContentTest {
                     assertTrue(!text.contains("OUTSIDE_SECRET"))
                     assertTrue(!text.contains("SPA_INDEX"))
                 }
+            }
+        }
+
+    @Test
+    fun `web hosting keeps openapi contract free of static routes and identical to API-only mode`() =
+        withTempDataDir { dataDir ->
+            val webRoot = prepareDist(dataDir)
+            lateinit var disabledRaw: String
+            lateinit var enabledRaw: String
+
+            testMiuskApplication(dataDir) {
+                val response = client.get("/openapi")
+                assertEquals(HttpStatusCode.OK, response.status)
+                disabledRaw = response.bodyAsText()
+            }
+            testMiuskApplication(
+                dataDir,
+                overrides = mapOf("miusk.paths.webDir" to webRoot.toString()),
+            ) {
+                val response = client.get("/openapi")
+                assertEquals(HttpStatusCode.OK, response.status)
+                enabledRaw = response.bodyAsText()
+            }
+
+            val disabledDoc = Json.parseToJsonElement(disabledRaw).jsonObject
+            val enabledDoc = Json.parseToJsonElement(enabledRaw).jsonObject
+            val disabledPaths = disabledDoc.getValue("paths").jsonObject
+            val enabledPaths = enabledDoc.getValue("paths").jsonObject
+
+            assertTrue("/" in disabledPaths, "API-only openapi should still document GET /")
+            assertFalse("/" in enabledPaths, "web-hosted openapi must not expose static GET/HEAD /")
+            assertFalse("/{**}" in enabledPaths, "web-hosted openapi must not expose catch-all /{**}")
+            assertTrue(enabledPaths.isNotEmpty())
+            assertEquals(
+                JsonObject(disabledPaths.filterKeys { it != "/" }),
+                enabledPaths,
+            )
+            assertEquals(
+                disabledDoc["components"],
+                enabledDoc["components"],
+            )
+            // Enabling webDir must not introduce any new LocalFileContent / schema resolution errors.
+            // Pre-existing occurrences on /api/v1/tracks/{id}/stream, /api/v1/artworks/{id},
+            // /rest/stream(.view), and /rest/download(.view) are identical when webDir is disabled.
+            val unresolvedDisabled = disabledPaths.filterValues {
+                val raw = it.toString()
+                raw.contains("LocalFileContent") || raw.contains("Failed to resolve schema")
+            }.keys
+            val unresolvedEnabled = enabledPaths.filterValues {
+                val raw = it.toString()
+                raw.contains("LocalFileContent") || raw.contains("Failed to resolve schema")
+            }.keys
+            assertEquals(unresolvedDisabled, unresolvedEnabled)
+        }
+
+    @Test
+    fun `stale precompressed sidecars fall back to newer gzip or uncompressed source`() =
+        withTempDataDir { dataDir ->
+            val webRoot = prepareDist(dataDir)
+            val asset = webRoot.resolve("assets/app.js")
+            val brSidecar = webRoot.resolve("assets/app.js.br")
+            val gzSidecar = webRoot.resolve("assets/app.js.gz")
+            val updatedJs = "console.log('UPDATED_SPA_ASSET')"
+            val baseTime = Instant.parse("2026-01-01T00:00:00Z")
+
+            asset.toFile().writeText(updatedJs)
+            Files.setLastModifiedTime(brSidecar, FileTime.from(baseTime))
+            Files.setLastModifiedTime(gzSidecar, FileTime.from(baseTime.plusSeconds(10)))
+            Files.setLastModifiedTime(asset, FileTime.from(baseTime.plusSeconds(20)))
+
+            testMiuskApplication(
+                dataDir,
+                overrides = mapOf("miusk.paths.webDir" to webRoot.toString()),
+            ) {
+                val uncompressed = client.get("/assets/app.js") {
+                    header(HttpHeaders.AcceptEncoding, "br, gzip")
+                }
+                assertEquals(HttpStatusCode.OK, uncompressed.status)
+                assertNull(uncompressed.headers[HttpHeaders.ContentEncoding])
+                assertEquals(updatedJs, uncompressed.bodyAsText())
+
+                // When .br is stale and .gz has the same mtime as source, fall back to .gz.
+                Files.setLastModifiedTime(gzSidecar, FileTime.from(baseTime.plusSeconds(20)))
+                val gzipFallback = client.get("/assets/app.js") {
+                    header(HttpHeaders.AcceptEncoding, "br, gzip")
+                }
+                assertEquals(HttpStatusCode.OK, gzipFallback.status)
+                assertEquals("gzip", gzipFallback.headers[HttpHeaders.ContentEncoding])
+                assertTrue(gzipFallback.body<ByteArray>().contentEquals(gzipBytes))
+            }
+        }
+
+    @Test
+    fun `explicit identity quality prevents falling back to lower-priority compression`() =
+        withTempDataDir { dataDir ->
+            val webRoot = prepareDist(dataDir)
+            val brSidecar = webRoot.resolve("assets/app.js.br")
+            Files.delete(brSidecar)
+
+            testMiuskApplication(
+                dataDir,
+                overrides = mapOf("miusk.paths.webDir" to webRoot.toString()),
+            ) {
+                // Missing .br should fall back to identity instead of gzip (0.5 < identity 0.8).
+                val missingBr = client.get("/assets/app.js") {
+                    header(HttpHeaders.AcceptEncoding, "br;q=1.0, identity;q=0.8, gzip;q=0.5")
+                }
+                assertEquals(HttpStatusCode.OK, missingBr.status)
+                assertNull(missingBr.headers[HttpHeaders.ContentEncoding])
+                assertEquals(appJs, missingBr.bodyAsText())
+
+                // Equal quality to identity (0.8 == 0.8) also prefers identity.
+                val equalQuality = client.get("/assets/app.js") {
+                    header(HttpHeaders.AcceptEncoding, "gzip;q=0.8, identity;q=0.8")
+                }
+                assertEquals(HttpStatusCode.OK, equalQuality.status)
+                assertNull(equalQuality.headers[HttpHeaders.ContentEncoding])
+                assertEquals(appJs, equalQuality.bodyAsText())
+
+                // Stale .br should behave the same way as missing .br.
+                val baseTime = Instant.parse("2026-01-01T00:00:00Z")
+                val asset = webRoot.resolve("assets/app.js")
+                brSidecar.toFile().writeBytes(brBytes)
+                Files.setLastModifiedTime(brSidecar, FileTime.from(baseTime))
+                Files.setLastModifiedTime(asset, FileTime.from(baseTime.plusSeconds(10)))
+                Files.setLastModifiedTime(webRoot.resolve("assets/app.js.gz"), FileTime.from(baseTime.plusSeconds(10)))
+
+                val staleBr = client.get("/assets/app.js") {
+                    header(HttpHeaders.AcceptEncoding, "br;q=1.0, identity;q=0.8, gzip;q=0.5")
+                }
+                assertEquals(HttpStatusCode.OK, staleBr.status)
+                assertNull(staleBr.headers[HttpHeaders.ContentEncoding])
+                assertEquals(appJs, staleBr.bodyAsText())
             }
         }
 }

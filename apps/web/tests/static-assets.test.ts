@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { precompressDirectory } from '../scripts/precompress.mjs'
+import { launchChromium } from './browser'
 
 const caddyfilePath = fileURLToPath(new URL('../Caddyfile', import.meta.url))
 
@@ -112,7 +113,7 @@ test('Workers Static Assets config stays assets-only with SPA fallback and ignor
 
 const caddy = Bun.which('caddy')
 
-test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallback and redacted error logs', async () => {
+test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallback, uncached failures and redacted error logs', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-caddy-'))
   const root = join(dir, 'srv')
   await mkdir(join(root, 'assets'), { recursive: true })
@@ -130,8 +131,18 @@ test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallb
 
   const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') })
   const port = probe.port
-  probe.stop(true)
   const base = `http://127.0.0.1:${port}`
+  const upstream = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      return new Response('upstream', {
+        status: request.url.endsWith('/failure') ? 502 : 200,
+        headers: { 'Cache-Control': 'private, max-age=3600' },
+      })
+    },
+  })
+  probe.stop(true)
   const caddyProcess = Bun.spawn(
     [caddy!, 'run', '--config', caddyfilePath, '--adapter', 'caddyfile'],
     {
@@ -143,7 +154,7 @@ test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallb
         MIUSK_WEB_PORT: String(port),
         MIUSK_WEB_ROOT: root,
         MIUSK_WEB_TRUSTED_PROXIES: '',
-        MIUSK_API_UPSTREAM: '127.0.0.1:1',
+        MIUSK_API_UPSTREAM: `127.0.0.1:${upstream.port}`,
         MIUSK_VERSION: 'test-version',
       },
       stdout: 'ignore',
@@ -233,13 +244,25 @@ test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallb
     expect(String(icon.headers['cache-control'])).toBe('public, max-age=3600')
 
     // Missing static resources and reserved backend paths return 404, never index.html.
-    for (const missingPath of ['/missing.css', '/assets/missing.js', '/api', '/rest/ping', '/health', '/openapi']) {
+    for (const missingPath of [
+      '/missing.css', '/assets/', '/assets/missing.js', '/icon-missing.png',
+      '/api', '/rest/ping', '/health', '/openapi',
+    ]) {
       const res = await rawRequest(`${base}${missingPath}`)
       expect(res.status).toBe(404)
+      expect(res.headers['cache-control']).toBe('no-store')
       expect(res.body.toString()).not.toContain('miusk')
     }
 
-    // Real upstream failures log an error, but filter ticket paths, query values and credentials.
+    const success = await rawRequest(`${base}/api/success`)
+    expect(success.status).toBe(200)
+    expect(success.headers['cache-control']).toBe('private, max-age=3600')
+    const failure = await rawRequest(`${base}/api/failure`)
+    expect(failure.status).toBe(502)
+    expect(failure.headers['cache-control']).toBe('no-store')
+    await upstream.stop(true)
+
+    // Connection failures log an error, but filter ticket paths, query values and credentials.
     const failedTicket = await fetch(
       `${base}/api/v1/playback/miusk-dummy-should-not-appear?token=secret-value`,
       {
@@ -250,8 +273,10 @@ test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallb
       },
     )
     expect(failedTicket.status).toBe(502)
+    expect(failedTicket.headers.get('cache-control')).toBe('no-store')
     const failedQuery = await fetch(`${base}/api/v1/tracks?secret-param=hidden-value`)
     expect(failedQuery.status).toBe(502)
+    expect(failedQuery.headers.get('cache-control')).toBe('no-store')
     for (let i = 0; i < 100; i++) {
       if (
         logText.includes('/api/v1/playback/<redacted>') &&
@@ -270,7 +295,28 @@ test.skipIf(!caddy)('Caddy serves precompressed static assets, health, SPA fallb
     expect(logText).not.toContain('hidden-value')
     expect(logText).not.toContain('http.log.access')
     expect(logText).toContain('serving initial configuration')
+
+    await writeFile(join(root, 'lazy.html'), '<body><script src="/assets/lazy.js"></script>')
+    const browser = await launchChromium()
+    try {
+      const context = await browser.newContext()
+      async function loadLazyScript() {
+        const page = await context.newPage()
+        const [script] = await Promise.all([
+          page.waitForResponse(`${base}/assets/lazy.js`),
+          page.goto(`${base}/lazy.html`),
+        ])
+        return { status: script.status(), loaded: await page.evaluate(() => document.body.dataset.loaded) }
+      }
+
+      expect((await loadLazyScript()).status).toBe(404)
+      await writeFile(join(root, 'assets/lazy.js'), 'document.body.dataset.loaded = "yes"')
+      expect(await loadLazyScript()).toEqual({ status: 200, loaded: 'yes' })
+    } finally {
+      await browser.close()
+    }
   } finally {
+    await upstream.stop(true)
     try {
       caddyProcess.kill()
     } catch {
