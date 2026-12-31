@@ -36,11 +36,13 @@ fun Application.configureRouting(
     clientIpResolver: ClientIpResolver = ClientIpResolver(config.http.trustedProxies),
 ) {
     routing {
-        /**
-         * Root endpoint returning a plain service identifier.
-         */
-        get("/") {
-            call.respondText("Miusk Server", status = HttpStatusCode.OK)
+        if (config.paths.webDir == null) {
+            /**
+             * Root endpoint returning a plain service identifier.
+             */
+            get("/") {
+                call.respondText("Miusk Server", status = HttpStatusCode.OK)
+            }
         }
 
         /**

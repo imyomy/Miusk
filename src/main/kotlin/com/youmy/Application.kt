@@ -41,6 +41,7 @@ import com.youmy.plugins.configureRouting
 import com.youmy.plugins.configureSecurity
 import com.youmy.plugins.configureSerialization
 import com.youmy.plugins.configureStatusPages
+import com.youmy.plugins.configureWebStatic
 import com.youmy.subsonic.SubsonicService
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
@@ -179,4 +180,5 @@ fun Application.module() {
         clientIpResolver = clientIpResolver,
     )
     configureOpenApi(appConfig)
+    appConfig.paths.webDir?.let(::configureWebStatic)
 }

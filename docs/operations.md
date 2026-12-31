@@ -14,12 +14,13 @@ ssh -N -L 3000:127.0.0.1:3000 user@192.168.1.20
 
 ## 客户端地址与 HTTPS 反代
 
-将网站域名通过 HTTPS 反向代理到 Web 端口（默认 `3000`），播放器使用的域名代理到后端端口（默认 `8080`）。为 `/api/scans/events` 与 `/api/tracks/` 关闭响应缓冲，以便及时显示扫描进度和播放音频。
+将网站域名通过 HTTPS 反向代理到 Web 端口（默认 `3000`）。Web 容器内 Caddy 提供静态 SPA，并把同源 `/api/*` 透明反代到后端；播放器/OpenSubsonic 客户端使用的域名仍可反向代理到后端端口（默认 `8080`）。入口代理应为 `/api/` 关闭响应缓冲，以保留扫描 SSE 与音频 Range 的实时性（Compose 内 Caddy 已按流式转发）。
 
-- Web 直连时留空 `MIUSK_WEB_TRUSTED_PROXIES`。生产 Web 会忽略客户端传入的 `X-Forwarded-For/Host/Proto`，使用 TCP 对端地址。
-- 通过反代接入时，将 **Web 实际看到的反代 IP** 写入 `MIUSK_WEB_TRUSTED_PROXIES`（逗号分隔的单个 IP，不支持 CIDR）。入口代理必须覆盖 `X-Forwarded-Host` 和 `X-Forwarded-Proto`，并将已核实的客户端地址放在 `X-Forwarded-For` 最右侧。多级代理需在最后一跳先解析出真实地址。HTTPS 可用 `MIUSK_COOKIE_SECURE=true` 强制安全 Cookie。
+- Web 直连时留空 `MIUSK_WEB_TRUSTED_PROXIES`。Caddy 会忽略不可信客户端传入的 `X-Forwarded-For/Host/Proto`，使用 TCP 对端地址。
+- 通过外部反代接入时，将 **Web Caddy 实际看到的反代 IP** 写入 `MIUSK_WEB_TRUSTED_PROXIES`（逗号分隔的 IP，启动脚本会转换为 Caddy 地址列表）。入口代理必须覆盖 `X-Forwarded-Host` 和 `X-Forwarded-Proto`，并将已核实的客户端地址放在 `X-Forwarded-For` 最右侧；Caddy 使用严格解析只接受该最右地址，多级代理需在最后一跳先解析出真实地址。不使用 Cookie 会话，无需设置 Cookie Secure 选项。
 - 如需按客户端地址审计和限流，将 **后端实际看到的 Web IP** 加入 `MIUSK_TRUSTED_PROXIES`。可用下面的命令查看当前 Web 容器地址。修改 `.env` 后运行 `docker compose up -d` 并在会话列表核对地址。容器重建后 IP 可能变化，需重新核对。留空时后端只认直连地址，Web 用户共享限流额度。
 - 只信任受控入口。若 Docker 网关或 NAT 使直连用户和代理共用来源 IP，先限制 Web 端口仅供代理访问。不要把普通客户端所在网段加入信任列表。
+- 若不自托管 Web 镜像，也可把同一份 `apps/web/dist` 纯静态托管在 Cloudflare Workers Static Assets 或独立静态站：它不中转 API，第一次连接时要在登录页填写并确认后端地址；跨源需在 Ktor 配置 `MIUSK_CORS_ALLOWED_HOSTS`，HTTPS 页面不能访问 HTTP 局域网地址。Ktor 自身也可通过显式 `MIUSK_WEB_DIR` 托管 `dist/`（默认关闭）。
 
 ```bash
 docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q miusk-web)"
@@ -34,11 +35,11 @@ docker compose pull
 docker compose up -d
 ```
 
-不要使用 `docker compose down -v`；它会删除 `/data`、`/plugins`、`/cache` 的命名卷。新版本可能迁移 SQLite 表结构，回退镜像不等于回退数据库；需要回退时使用升级前备份恢复，并重新使用旧版本镜像标签。Web 容器无持久化业务数据，升级只需替换镜像，Cookie 会话和上传的封面原件都在后端 `/data`。
+不要使用 `docker compose down -v`；它会删除 `/data`、`/plugins`、`/cache` 的命名卷。新版本可能迁移 SQLite 表结构，回退镜像不等于回退数据库；需要回退时使用升级前备份恢复，并重新使用旧版本镜像标签。Web 容器无持久化业务数据，升级只需替换镜像；上传的封面原件和数据库都在后端 `/data`。
 
 ## 低内存部署（1 GiB 上限）
 
-默认的 `docker-compose.yml` 保持不变。后端容器限制为 1 GiB、Web 容器限制为 384 MiB 的主机，可额外叠加 [docker-compose.low-memory.yml](../deploy/release/docker-compose.low-memory.yml) 覆盖堆、并发与容器内存上限：
+默认的 `docker-compose.yml` 保持不变。后端容器限制为 1 GiB、Web 容器限制为 128 MiB 的主机，可额外叠加 [docker-compose.low-memory.yml](../deploy/release/docker-compose.low-memory.yml) 覆盖堆、并发与容器内存上限：
 
 ```bash
 # 发布 Compose：把 docker-compose.low-memory.yml 放到 docker-compose.yml 同目录后执行
@@ -57,7 +58,7 @@ Compose 不会记住命令行里的 `-f`。之后每次需要重新创建容器�
 
 - 后端 `mem_limit: 1g`，JVM `-Xms128m -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=30000 -XX:+ExitOnOutOfMemoryError`，把一半内存留给元空间、线程、JNI、Cover 解码和 `ffmpeg` 子进程。`G1PeriodicGCInterval=30000` 只会在应用空闲且近期未发生 GC 时机会性触发并发 GC，可能更早归还未使用的堆页，并不保证每 30 秒归还内存。
 - `MIUSK_TRANSCODE_CONCURRENCY=1`、`MIUSK_SCAN_CONCURRENCY=2`，避免扫描与多个 `ffmpeg` 转码同时挤占同一 cgroup。
-- Web `mem_limit: 384m`、`NODE_OPTIONS=--max-old-space-size=192`。
+- Web `mem_limit: 128m`、`GOMEMLIMIT=96MiB`（Caddy 静态服务，不再运行 Node）。
 
 ### 混合负载验证
 
@@ -71,7 +72,7 @@ Compose 不会记住命令行里的 `-f`。之后每次需要重新创建容器�
    done
    ```
 
-   后端应为 `1073741824`，Web 为 `402653184`（也可查看 `docker stats`）。
+   后端应为 `1073741824`，Web 为 `134217728`（也可查看 `docker stats`）。
 2. 触发全量扫描，同时用客户端或脚本并发翻看带封面的列表（触发 `size=128/384` 缩略图），并并发发起两个转码流请求。转码使用 `tryAcquire`，第二个请求在编码器满载时会直接失败（返回编码器繁忙错误），不会排队；确认没有并行拉起第二个 `ffmpeg`，且第一个结束时重试第二个可以成功。
 3. 期间观察 `docker stats` 与后端 cgroup：`docker compose exec miusk cat /sys/fs/cgroup/memory.events`（或宿主对应的 cgroup 路径）。验收标准是扫描完成且各接口正常，`oom_kill` 保持为 0，`memory.peak` 与 `memory.max` 仍有可见余量；结束后 `docker compose ps` 无重启。
 

@@ -110,7 +110,7 @@ src/
 2. 装配曲库仓储、索引、扫描器和 `LibraryService`。依次调用 `recoverInterruptedJobs()`、`initSchema()`、`ensureDefaultLocalLibrary(...)`。中断的任务标为 `FAILED`，启动时不自动重扫。
 3. 上述初始化失败或应用停止时，先关闭扫描器，再关闭数据库。
 4. 装配收藏、OpenSubsonic、认证服务和 `ClientIpResolver`。依次配置序列化、监控、异常处理、HTTP 与限流。限流和路由共用同一个客户端 IP 解析器。
-5. 在 `configureRouting` 前调用 `configureSecurity`。注册完所有业务路由后再调用 `configureOpenApi`，确保 `routingRoot.descendants()` 收集完整路由。
+5. 在 `configureRouting` 前调用 `configureSecurity`。注册完所有业务路由后再调用 `configureOpenApi`，确保 `routingRoot.descendants()` 收集完整路由；若显式配置 `MIUSK_WEB_DIR`，随后挂载 `configureWebStatic`，默认不设置时保留原 `GET /` 文本响应。
 
 ## 关键工程约定与避坑指南
 
@@ -130,8 +130,9 @@ src/
    - 仅使用 Ktor 3.6 原生 OpenAPI 编译器插件 + `ktor-server-routing-openapi` + `ktor-server-swagger`。
    - **不要引入 `ktor-server-openapi`**（会触发旧版 `swagger-codegen` 向工作目录写 `docs/` 并使 Fat JAR 膨胀约 20 MB）。
    - 内部路由可通过 `/** @ignore */` 排除出文档。
-4. **配置项 5 处同步**：
-   - 新增环境变量时，必须同步更新：`src/main/resources/application.yaml`、`src/main/kotlin/com/youmy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml`。
+4. **配置项同步**：
+   - 新增环境变量时，必须同步更新：`src/main/resources/application.yaml`、`src/main/kotlin/com/youmy/config/AppConfig.kt`、`.env.example`、`Dockerfile`、`docker-compose.yml` 与 `deploy/release/` 对应配置。
+   - `MIUSK_WEB_DIR` 是可选的独立 Web `dist/` 路径，默认关闭；启用时必须只服务 `/`、已知静态资源与 SPA 深链，绝不对 `/api`、`/rest`、`/health`、`/openapi`、非 GET 或缺失静态资源回退 HTML，并拒绝路径穿越、隐藏文件和符号链接。
 5. **CORS / 错误响应 / 日志**：
    - 异常与未匹配路由（404 / 429）统一经 `StatusPages` 返回 `ApiErrorResponse(code, message, requestId)`。
    - `CORS` 仅在显式配置白名单域名时开启 `allowCredentials`；包含 `*` 时使用 `anyHost()`。

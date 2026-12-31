@@ -40,6 +40,10 @@ data class AppConfig(
                 dataDir = config.propertyOrNull("miusk.paths.dataDir")?.getString() ?: "./volumes/data",
                 pluginsDir = config.propertyOrNull("miusk.paths.pluginsDir")?.getString() ?: "./volumes/plugins",
                 cacheDir = config.propertyOrNull("miusk.paths.cacheDir")?.getString() ?: "./volumes/cache",
+                webDir = config.propertyOrNull("miusk.paths.webDir")
+                    ?.getString()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() },
             ),
             http = HttpConfig(
                 trustedProxies = config.propertyOrNull("miusk.http.trustedProxies")
@@ -171,6 +175,7 @@ data class PathsConfig(
     val dataDir: String,
     val pluginsDir: String,
     val cacheDir: String,
+    val webDir: String? = null,
 )
 
 data class HttpConfig(

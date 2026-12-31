@@ -18,6 +18,8 @@ Miusk 是一个可以装在自己电脑或 NAS 上的音乐服务器。把它指
 4. 在运行 Miusk 的电脑上打开 [网页版](http://127.0.0.1:3000)，注册第一个账号。**这个账号就是管理员**，默认不再允许其他人自行注册。
 5. 进入「曲库」，手动开始扫描。扫描完成后，选一首歌就能播放。
 
+网页版由浏览器直接连接 Miusk 服务器。同一标签页刷新后会自动恢复有效会话；退出登录、会话失效或单独打开新标签页时需要重新登录。默认 Compose 由 Web 容器（Caddy）同源提供网页并把 `/api/*` 转发到后端；如果网页与后端部署在不同域名，第一次打开登录页时需要在「服务器地址」填写并确认后端地址。
+
 装在 NAS 上？默认只有服务器本机能访问。可以先通过 [SSH 隧道](docs/operations.md#首次访问)注册管理员，再按下文开放局域网访问。
 
 ## 基础配置
@@ -30,6 +32,8 @@ Miusk 是一个可以装在自己电脑或 NAS 上的音乐服务器。把它指
 | `MIUSK_WEB_PORT` | `3000` | 浏览器访问的端口 |
 | `MIUSK_PORT` | `8080` | 音乐播放器连接的端口 |
 | `MIUSK_AUTH_ALLOW_REGISTRATION` | `false` | 改为 `true` 后，其他人也能自行注册 |
+| `MIUSK_WEB_DIR` | 空 | 可选：由后端同源托管的独立 Web `dist` 目录（Compose 中挂载独立 dist 到 `/web` 后设 `/web`；默认关闭） |
+| `MIUSK_WEB_TRUSTED_PROXIES` | 空 | 可选：Web 前置反向代理的精确 IP，逗号分隔；控制真实客户端 IP，详见[远程访问](docs/operations.md#客户端地址与-https-反代) |
 
 ## 客户端连接与 OpenSubsonic 支持
 
@@ -44,7 +48,9 @@ Miusk 支持用 OpenSubsonic 客户端浏览、搜索和播放音乐，也能管
 
 在网页版「设置」里设置 **Subsonic 应用密码**。在播放器中选择 Subsonic 或 OpenSubsonic，填入上表中的播放器地址、Miusk 用户名和应用密码。网页登录密码不能用于播放器。支持 API Key 的客户端也可以使用在设置中创建的密钥。
 
-以上 HTTP 地址只适合可信的局域网。在外网听歌请先[配置 HTTPS](docs/operations.md#客户端地址与-https-反代)。
+以上 HTTP 地址只适合可信的局域网。在外网听歌请先[配置 HTTPS](docs/operations.md#客户端地址与-https-反代)。HTTPS 页面不能直接连接 `http://` 局域网 Miusk（浏览器混合内容限制）；跨域使用独立静态网页时，还需在后端配置允许的 `MIUSK_CORS_ALLOWED_HOSTS`。
+
+除了默认 Compose，可把 `apps/web/dist` 纯静态部署到 Cloudflare Workers Static Assets（仓库根 `wrangler.jsonc`）、任意静态站点，或通过 `MIUSK_WEB_DIR` 交由 Ktor 同源托管；这些静态托管只提供网页文件，不中转 API，并在上传时排除预压缩 sidecar 与敏感文件。详见[开发与发布](docs/development.md#部署边界静态-web跨源-corshttps-与局域网)。
 
 ## 升级与备份
 

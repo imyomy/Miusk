@@ -17,7 +17,8 @@ trap cleanup EXIT
 mkdir music
 docker run --rm --entrypoint ffmpeg "$backend" -loglevel error -f lavfi -i sine=duration=1 -f wav - > music/sample.wav
 export MIUSK_WEB_PORT=0 MIUSK_PORT=0 MIUSK_WEB_BIND=127.0.0.1 MIUSK_BACKEND_BIND=127.0.0.1
-export HOST_MUSIC_DIR=./music MIUSK_WEB_TRUSTED_PROXIES=127.0.0.1 MIUSK_COOKIE_SECURE=auto
+# Comma-separated list also verifies the Web entrypoint normalization.
+export HOST_MUSIC_DIR=./music MIUSK_WEB_TRUSTED_PROXIES=192.0.2.99,127.0.0.1
 export MIUSK_DB_URL='' MIUSK_TRUSTED_PROXIES=''
 cat > docker-compose.override.yml <<YAML
 services:
@@ -30,7 +31,8 @@ docker compose up -d --wait --wait-timeout 120 --pull never
 web_ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q miusk-web)")
 export MIUSK_TRUSTED_PROXIES="${web_ip:?}"
 docker compose up -d --wait --wait-timeout 120 --pull never --no-deps miusk
-docker compose exec -T miusk-web node --input-type=module - "$web_ip" < "$scripts/smoke-release.mjs"
+web_addr=$(docker compose port miusk-web 3000 | tail -n 1)
+node "$scripts/smoke-release.mjs" "http://$web_addr"
 sh "$scripts/../../deploy/release/backup.sh"
 test "$(stat -c %a backup/*.tgz)" = 600
 tar -tzf backup/*.tgz > entries

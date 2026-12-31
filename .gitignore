@@ -103,6 +103,7 @@ dist-ssr/
 .stylelintcache
 *.tsbuildinfo
 *.local
+/.doc
 
 # Package manager logs & debug files
 npm-debug.log*

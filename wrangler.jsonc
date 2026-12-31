@@ -1,0 +1,11 @@
+{
+  // Assets-only Cloudflare Worker for the static Miusk Web SPA.
+  // No Worker script, no API proxy or redirects: the browser connects directly
+  // to the Ktor server selected on the first-connection screen.
+  "name": "miusk-web",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "./apps/web/dist",
+    "not_found_handling": "single-page-application"
+  }
+}

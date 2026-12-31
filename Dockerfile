@@ -22,8 +22,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system miusk \
     && useradd --system --gid miusk --no-create-home miusk \
-    && mkdir -p /app /music /data /plugins /cache \
-    && chown -R miusk:miusk /app /music /data /plugins /cache
+    && mkdir -p /app /music /data /plugins /cache /web \
+    && chown -R miusk:miusk /app /music /data /plugins /cache /web
 
 WORKDIR /app
 
@@ -39,6 +39,7 @@ ENV PORT=8080 \
     MIUSK_DATA_DIR=/data \
     MIUSK_PLUGINS_DIR=/plugins \
     MIUSK_CACHE_DIR=/cache \
+    MIUSK_WEB_DIR="" \
     MIUSK_CORS_ALLOWED_HOSTS=* \
     MIUSK_CORS_ALLOW_CREDENTIALS=false \
     MIUSK_TRUSTED_PROXIES="" \

@@ -42,3 +42,8 @@ jobs:
             exit 1
           fi
           CHROME_BIN="$chrome" bun run test:web
+      - name: Browser smoke same-origin
+        timeout-minutes: 5
+        run: |
+          chrome=$(command -v google-chrome || command -v chromium || command -v helium)
+          CHROME_BIN="$chrome" bash scripts/browser-smoke.sh --skip-build

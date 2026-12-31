@@ -15,6 +15,7 @@
 
 ## 开发
 
-- [开发与发布](development.md)：从源码运行 Miusk、构建镜像、发布新版本。
+- [开发与发布](development.md)：从源码运行 Miusk、构建镜像、发布新版本、静态 Web/Workers 部署与真实浏览器验收。
+- [远程访问与部署边界](development.md#部署边界静态-web跨源-corshttps-与局域网)：同源/跨源、CORS、HTTPS、局域网与标签页会话说明。
 - [OpenSubsonic 音频播放](development.md#opensubsonic-音频播放)：原文件播放、转码和跳转参数。
 - [miusk-plugins](https://github.com/iyoumy/miusk-plugins)：在线元数据插件的安装、开发与宿主接口文档。

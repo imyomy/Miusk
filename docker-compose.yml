@@ -13,6 +13,7 @@ services:
       MIUSK_DATA_DIR: "/data"
       MIUSK_PLUGINS_DIR: "/plugins"
       MIUSK_CACHE_DIR: "/cache"
+      MIUSK_WEB_DIR: "${MIUSK_WEB_DIR:-}"
       MIUSK_CORS_ALLOWED_HOSTS: "${MIUSK_CORS_ALLOWED_HOSTS:-*}"
       MIUSK_CORS_ALLOW_CREDENTIALS: "${MIUSK_CORS_ALLOW_CREDENTIALS:-false}"
       MIUSK_TRUSTED_PROXIES: "${MIUSK_TRUSTED_PROXIES:-}"
@@ -46,6 +47,8 @@ services:
       - "${HOST_DATA_DIR:-./volumes/data}:/data"
       - "${HOST_PLUGINS_DIR:-./volumes/plugins}:/plugins"
       - "${HOST_CACHE_DIR:-./volumes/cache}:/cache"
+      # Optional same-origin Web SPA: mount ONLY the standalone Web dist directory.
+      # - "./web-dist:/web:ro"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
@@ -66,13 +69,11 @@ services:
     ports:
       - "${MIUSK_WEB_BIND:-127.0.0.1}:${MIUSK_WEB_PORT:-3000}:3000"
     environment:
-      HOST: "0.0.0.0"
-      PORT: "3000"
-      MIUSK_API_URL: "http://miusk:8080"
+      MIUSK_VERSION: "${MIUSK_VERSION:-0.1.0-alpha.1}"
+      MIUSK_API_UPSTREAM: "miusk:8080"
       MIUSK_WEB_TRUSTED_PROXIES: "${MIUSK_WEB_TRUSTED_PROXIES:-}"
-      MIUSK_COOKIE_SECURE: "${MIUSK_COOKIE_SECURE:-auto}"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/healthz"]
       interval: 30s
       timeout: 5s
       start_period: 15s

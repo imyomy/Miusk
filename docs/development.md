@@ -22,11 +22,15 @@ bun install
 bun run dev:web
 ```
 
-打开 [Web 后台](http://localhost:3000)，首次注册的用户为管理员。先创建后端的 `./volumes/music`（或通过 `MIUSK_MUSIC_DIR` 指定已有目录）并放入音乐，再在「曲库」页发起扫描；目录不存在时扫描会提示曲库根目录不可访问。启动时会创建默认曲库，扫描需手动触发。若仅供自己使用，可设置 `MIUSK_AUTH_ALLOW_REGISTRATION=false` 关闭后续注册。
+打开 [Web 后台](http://localhost:3000)。开发服务器与后端不同源：首次打开登录/注册页时在「服务器地址」填写 `http://127.0.0.1:8080` 并点击「连接」，或启动前设置 `VITE_MIUSK_SERVER_URL=http://127.0.0.1:8080`。后端需通过 `MIUSK_CORS_ALLOWED_HOSTS` 允许该来源（默认 `*` 可放行无凭据的 Bearer 请求）。首次注册的用户为管理员。先创建后端的 `./volumes/music`（或通过 `MIUSK_MUSIC_DIR` 指定已有目录）并放入音乐，再在「曲库」页发起扫描；目录不存在时扫描会提示曲库根目录不可访问。启动时会创建默认曲库，扫描需手动触发。若仅供自己使用，可设置 `MIUSK_AUTH_ALLOW_REGISTRATION=false` 关闭后续注册。
+
+访问令牌只保存在浏览器内存；Web 在当前标签页的 `sessionStorage` 保存轮换后的刷新令牌和对应的服务器、账号及会话标识，刷新页面后先恢复会话再加载受保护路由。不将令牌写入 `localStorage`、Cookie 或 URL。开启独立新标签页、主动退出或会话被撤销后仍需登录。恢复时优先使用当前标签页的服务器地址。支持 Web Locks 的浏览器会阻止多个页面同时使用同一会话，跨标签页只记录随机版本标识。
+
+也可由 Ktor 自身可选托管构建产物：先执行 `bun run build:web`，再以 `MIUSK_WEB_DIR=apps/web/dist` 启动后端并访问 `http://localhost:8080`。未设置 `MIUSK_WEB_DIR` 时 `GET /` 保持原 `Miusk Server` 响应，不改变 API-only 行为；`MIUSK_WEB_DIR` 必须指向独立的 `dist` 目录（含 `index.html`），不要指向仓库根目录或数据目录。
 
 ## Docker 部署与本地构建
 
-根目录 `docker-compose.yml` 保留本地构建流程，会分别用 `Dockerfile` 和 `Dockerfile.web` 构建后端与 Web 生产镜像。后端 JSON/OpenSubsonic/SSE/Range 与 Web 的 SSR、Server Functions、Cookie、流式代理在两个独立容器中运行，均以非 root 用户 `miusk` 启动。音乐目录固定只读挂载，SQLite、封面原件、插件和缓存落在持久化目录。
+根目录 `docker-compose.yml` 保留本地构建流程，会分别用 `Dockerfile` 和 `Dockerfile.web` 构建后端与 Web 生产镜像。后端 JSON/OpenSubsonic/SSE/Range 与 Web 的 Caddy 静态服务/同源 `/api/*` 反代在两个独立容器中运行，均以非 root 用户 `miusk` 启动。浏览器只访问 Web 容器并直连同一容器的 `/api/*`（由 Caddy 透明转发到 Ktor），不再经过 Node/SSR/BFF。音乐目录固定只读挂载，SQLite、封面原件、插件和缓存落在持久化目录。
 
 本地源码 Compose 使用宿主机 bind 挂载，需按以下步骤准备：
 
@@ -73,14 +77,14 @@ done
 docker compose up -d
 ```
 
-本地 Compose 同样默认只绑定 `127.0.0.1`（Web `${MIUSK_WEB_PORT:-3000}`、后端 `${MIUSK_PORT:-8080}`），且 `.env.example` 默认 `MIUSK_AUTH_ALLOW_REGISTRATION=false`。需要局域网访问时明确设置 `MIUSK_WEB_BIND=0.0.0.0` / `MIUSK_BACKEND_BIND=0.0.0.0`，并先在仅本机可访问时完成管理员注册。Web 的浏览器请求只访问 Web 容器，再由 Web 的 `MIUSK_API_URL=http://miusk:8080` 在容器网络内访问后端；跨主机部署需把它改成 Web 容器可访问的后端地址。
+本地 Compose 同样默认只绑定 `127.0.0.1`（Web `${MIUSK_WEB_PORT:-3000}`、后端 `${MIUSK_PORT:-8080}`），且 `.env.example` 默认 `MIUSK_AUTH_ALLOW_REGISTRATION=false`。需要局域网访问时明确设置 `MIUSK_WEB_BIND=0.0.0.0` / `MIUSK_BACKEND_BIND=0.0.0.0`，并先在仅本机可访问时完成管理员注册。Web 容器内的 Caddy 以 `MIUSK_API_UPSTREAM=miusk:8080` 在 Compose 网络内转发 `/api/*` 到后端，不提供 BFF 或 Cookie 会话。外部 HTTPS 反代接入 Web 时应按[远程访问](operations.md#客户端地址与-https-反代)设置 `MIUSK_WEB_TRUSTED_PROXIES` 与后端 `MIUSK_TRUSTED_PROXIES`，保留真实客户端 IP 边界。若改用独立部署的静态 Web（例如 Cloudflare Workers 或手工托管 `dist/`），第一次连接时需在登录页选择后端地址；跨源访问需配置后端 CORS。
 
 ### 发布镜像与 GHCR
 
 发布使用两个独立生产镜像，均发布 `linux/amd64` 与 `linux/arm64`：
 
 - `ghcr.io/iyoumy/miusk`：Ktor 后端（Fat JAR + FFmpeg）
-- `ghcr.io/iyoumy/miusk-web`：TanStack Start SSR 生产服务（`node apps/web/server.mjs`，不是 `vite preview`）
+- `ghcr.io/iyoumy/miusk-web`：基于 Caddy 的非 root 纯静态 Web 服务，服务预压缩 `dist/`、SPA 深链与 `/healthz`，并把 `/api/*` 透明反代到后端（`Caddyfile`；无 Node/SSR 运行时）
 
 发布标签使用固定版本（例如 `0.1.0-alpha.1`）和预发布滚动标签 `alpha`，**不会**更新或覆盖 `latest`。这些标签仍可能随着同一版本重新发布而指向新的镜像；需要严格固定镜像时请记录并使用实际镜像 digest。GHCR 包默认可能是私有的：安装前在 GitHub 对应 package 的 Settings 中把可见性改为 Public，或先登录有 `read:packages` 权限的令牌：
 
@@ -94,9 +98,9 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
 在 GitHub 创建并发布预发布（例如 `gh release create v0.1.0-alpha.1 --prerelease --title ... --notes ...`）后，[release 工作流](../.github/workflows/release.yml)自动执行：
 
-1. 用支持 SHA-256 Git 仓库的 `actions/checkout@v7.0.1` 检出主仓与公开子模块，运行后端子模块锁校验、测试、Fat JAR 构建、Web 构建、类型校验和 Web 浏览器测试；
+1. 用支持 SHA-256 Git 仓库的 `actions/checkout@v7.0.1` 检出主仓与公开子模块，运行后端子模块锁校验、测试、Fat JAR 构建、Web 构建、类型校验、Web 浏览器测试与同源真实浏览器 smoke；
 2. 从检出的提交读取 OCI revision，构建并推送两个固定版本多架构镜像；
-3. 在 AMD64 runner 上按 digest 拉取两个镜像，验证初始化、认证、Cookie 轮换、客户端 IP、扫描、Range 和 SSE；
+3. 在 AMD64 runner 上按 digest 拉取两个镜像，验证静态资源/深链、初始化、令牌续期、客户端 IP、真实扫描、票据 Range、SSE 与登出；
 4. 发布任务按队列串行执行。冒烟测试通过后，数字编号的 Alpha 版本才更新两个 `alpha` 标签，旧版本重跑会跳过更新。手动重发要求目标标签包含检查脚本，Alpha.1 这类缺少脚本的历史标签会在推送前停止。两个包分步更新，推送失败时尝试恢复原 digest。需要严格配对时使用固定版本；
 5. 上传 `docker-compose.yml`、`env.example` 和 `backup.sh` 到同一个 Release，重复执行使用 `--clobber`。
 
@@ -150,20 +154,22 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
 - `POST /auth/register` 和 `POST /auth/login` 可在 JSON 中传 `deviceId`，例如 `"3779d531-85af-4346-b0fd-e10d332c6809"`。客户端为每个安装实例随机生成一次 UUID，后续登录复用。格式错误返回 400。旧客户端可省略，服务端保留未知状态，不根据 IP 或 User-Agent 合并设备。
 - `GET /auth/sessions` 只列出当前账号的有效会话。按 `(userId, deviceId)` 区分设备，同一设备可以有多个会话。`id` 标识单次会话，`isCurrent` 标识本次请求使用的会话。刷新令牌保留会话；改密会替换会话并保留当前设备。设备 ID 由客户端提供，不参与鉴权和吊销判断。
-- Web 服务端用独立的 HttpOnly Cookie `miusk_device_id` 保存浏览器标识，有效期一年。登出保留标识；清除 Cookie 或标识过期后再次登录会生成新值。
+- Web 使用 `@miusk/api-client` 的 Bearer 会话与标签页会话恢复。用户选择的服务器地址与按服务器隔离的 `deviceId` 保存在 `localStorage`，播放器队列与进度也按服务器和账号保存在 `localStorage`。清除站点存储或移除设备 ID 后再次登录会生成新值。
 - `POST /auth/refresh` 轮换刷新令牌但保留同一会话与设备。旧刷新令牌被重放时返回 401 `INVALID_REFRESH_TOKEN` 并吊销该会话，此后该会话的访问令牌返回 401 `UNAUTHORIZED`。刷新本身不会吊销现有访问令牌，当前访问令牌在会话有效期内到期前仍可用；客户端应尽快改用新返回的访问令牌。
 - `POST /auth/logout` 立即吊销当前会话：该访问令牌返回 401 `UNAUTHORIZED`，刷新令牌返回 401 `INVALID_REFRESH_TOKEN`，其他设备和其他账号不受影响。`DELETE /auth/sessions/{id}` 只能吊销当前账号自己的会话，成功返回 200；不存在或属于其他账号返回 404 `SESSION_NOT_FOUND`，并同样使该会话的访问与刷新令牌失效。`POST /auth/sessions/revoke-others` 只保留当前会话。
 - 改密和管理员重置密码会递增用户令牌版本并吊销该用户全部会话，旧访问令牌返回 401 `UNAUTHORIZED`，旧刷新令牌返回 401 `INVALID_REFRESH_TOKEN`；改密响应会为当前设备签发新会话。
 - 缺少或无效访问令牌返回 401 `UNAUTHORIZED`；参数错误返回 400 `VALIDATION_ERROR` 或 `BAD_REQUEST`。错误响应统一为 `ApiErrorResponse`（`code`、`message`、`requestId`），加载与写操作按状态码和 `code` 分支，不依赖错误文案。
 
-## 部署边界：现有 BFF、跨源 CORS、HTTPS 与局域网
+## 部署边界：静态 Web、跨源 CORS、HTTPS 与局域网
 
-当前 Web 管理后台仍是 TanStack Start SSR/BFF：浏览器只访问 Web 服务端，登录态保存在 `miusk_token`、`miusk_refresh_token` 双 HttpOnly Cookie，由服务端经 `MIUSK_API_URL` 访问 Ktor。现有 BFF 登录、刷新和代理边界保持不变；`/api/info` 与 `@miusk/api-client` 探测不代表已经切换 Web 登录方式。后续独立部署的 Vite 静态 Web 与 Electron 才由浏览器/客户端直连用户选择的服务器，使用 API Client 的探测与 Bearer 令牌，不依赖跨站 Cookie。
+Web 管理后台是纯静态 Vite SPA，全部业务请求由浏览器经 `@miusk/api-client` 的 `MiuskClient` 直连用户确认的 Ktor 服务器，不使用 SSR、Server Functions、Web BFF 或 HttpOnly Cookie。`/api/info` 探测成功仅表示原生 API 主版本兼容，不代替用户确认服务器身份。
 
-- **同源部署**（Ktor 同时提供 API 与静态 Web，或同源反向代理）：无跨源限制，探测、媒体 Range、封面与 SSE 都可同源直连；这是自托管验收的首选路径。
-- **跨源部署**（Web 源与 Ktor 源不同）：服务端必须通过 CORS 允许该 Web 来源及请求头；默认 `MIUSK_CORS_ALLOWED_HOSTS=*` 可放行无凭据的探测和 Bearer 请求，但建议用 `MIUSK_CORS_ALLOWED_HOSTS` 显式列出可信来源以收紧权限。Bearer 鉴权不依赖 Cookie，无需开启 `MIUSK_CORS_ALLOW_CREDENTIALS`；若确实要携带 Cookie，必须使用显式来源并设置 `MIUSK_CORS_ALLOW_CREDENTIALS=true`，不能配合 `*`。浏览器会因 CORS 预检或响应头缺失把探测报为 `network-error`，调用方应提示部署者检查 CORS 配置，不得当作兼容或默默改用代理回退。
+- **同源部署**（Ktor 自身通过 `MIUSK_WEB_DIR` 托管 `dist/`，或 Caddy/Nginx/反向代理把静态 Web 与 `/api/*` 放在同一源）：无跨源限制，探测、媒体 Range、封面与 SSE 都可同源直连；这是自托管验收的首选路径。Ktor 托管默认关闭，显式 `MIUSK_WEB_DIR` 才启用，且不服务 `/api`、`/rest`、`/health`、`/openapi`、非 GET 或缺失静态资源的 HTML 回退。
+- **独立/跨源静态部署**（静态域与 Ktor 源不同，包括 Cloudflare Workers Static Assets、独立 Caddy/Nginx 静态站）：静态域只托管 Web `dist/`，不提供 API 中转；浏览器第一次打开登录/注册页时默认探测同源失败属于正常现象，需在页面「服务器地址」填写并确认 Ktor 地址（或通过 `VITE_MIUSK_SERVER_URL` 提供构建时默认值）。服务端必须通过 CORS 允许该 Web 来源及所需请求头；默认 `MIUSK_CORS_ALLOWED_HOSTS=*` 可放行无凭据的探测和 Bearer 请求，但建议显式列出可信来源以收紧权限。Bearer 鉴权不依赖 Cookie，无需开启 `MIUSK_CORS_ALLOW_CREDENTIALS`；若确实要启用跨源 Cookie，必须使用明确来源并设置 `MIUSK_CORS_ALLOW_CREDENTIALS=true`，不能配合 `*`。浏览器会因 CORS 预检或响应头缺失把探测报为 `network-error`，调用方应提示部署者检查 CORS 配置，不得当作兼容或默默改用代理回退。
+- **Cloudflare Workers Static Assets**：根目录 `wrangler.jsonc` 仅配置静态 `assets`（目录 `apps/web/dist`、`not_found_handling: single-page-application`），不提供 Worker 脚本或 API 代理；`public/.assetsignore` 会排除 `*.br`/`*.gz` 等预压缩 sidecar、source map、环境文件、密钥和数据库等敏感内容。部署前自行确认仅上传静态 `dist/`；本地需用 Node.js 运行 Wrangler（Bun 运行时下 `--local` 转发会返回 503）：`npx wrangler dev --config wrangler.jsonc --local --live-reload=false --persist-to <tmp> --ip 127.0.0.1 --port <port>`，再用 `bash scripts/browser-smoke.sh --web-url http://127.0.0.1:<port> --skip-build` 做真实浏览器跨源/深链验收。该静态域下的 `/api/*` 不会代理到 Ktor，必须由浏览器选择后端地址。
 - **HTTPS 与混合内容**：HTTPS 页面访问 `http://` 局域网服务器受浏览器混合内容与私有网络访问策略限制，常见浏览器会拦截并在探测中表现为 `network-error`（不同浏览器/上下文可能放行回环地址或要求权限提示，不能假定必然可用）。要求可靠访问时，应通过浏览器信任证书的 HTTPS 反向代理暴露服务器，或在 Electron 内使用受控本地代理；不得把页面或请求静默降级到 HTTP，自签名证书也需由浏览器/设备显式信任。
 - **局域网访问**：直接运行后端时 `MIUSK_HOST` 默认 `0.0.0.0`（已监听所有网卡）；Docker Compose 中容器内仍监听 `0.0.0.0`，但宿主机端口由 `MIUSK_BACKEND_BIND` 控制，默认只映射 `127.0.0.1`，需局域网访问时显式改为 `0.0.0.0`。同时放通防火墙，并使用其他设备可达的 IP/主机名与匹配证书的地址。不要把只在服务器本机有效的 `localhost` 配给远程客户端；失败按 `network-error` 提示检查绑定、网络、浏览器策略与证书。
+- **部署限制**：同一标签页刷新可恢复有效会话，换设备或清除站点存储后需重新登录；多个 Ktor 实例间播放票据不共享，需粘性会话或由客户端重新申请；反向代理/CDN 需自行脱敏 `/api/v1/playback/` 路径并避免缓存私有音频/票据（Caddy 配置已禁用访问日志并过滤运行时日志中的 URI/凭据）。
 
 ## 直连媒体、扫描 SSE 与播放票据
 
@@ -184,7 +190,7 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 - 票据存储不持久化，单进程有效；重启后旧票据立即失效，多实例/负载均衡部署若请求可能落到其他实例，需要粘性会话或由客户端重新申请，未实现跨实例共享存储。
 - 日志脱敏：服务端 `CallLogging` 将 `/api/v1/playback/{ticket}` 统一记录为 `/api/v1/playback/<redacted>`，票据不写入应用日志；客户端也不记录票据。但票据位于 URL 路径，反向代理、CDN、浏览器历史或崩溃转储仍可能各自记录，部署时应对该路径配置脱敏，并避免把票据放入查询串、分享链接或长期缓存。
 - 已发流边界：过期或吊销只阻止后续连接与 Range 请求；已经开始发送的响应字节、客户端/中间代理已缓存或已缓冲在媒体元素中的内容不会被追回。票据用于限制媒体 URL 的暴露时间与授权范围，不是 DRM，也不能替代 TLS。
-- 现有 BFF、原生 JWT/刷新令牌与 OpenSubsonic 协议路径不变；票据逻辑仅在原生曲库路由中新增，不参与 OpenSubsonic 鉴权。
+- 原生 JWT/刷新令牌与 OpenSubsonic 协议路径不变；票据逻辑仅在原生曲库路由中新增，不参与 OpenSubsonic 鉴权。
 
 ## 曲库引用
 
@@ -219,7 +225,8 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
 - `PORT` / `MIUSK_HOST`：后端监听端口与地址。Compose 用 `MIUSK_PORT` 设置宿主机映射端口
 - `MIUSK_MUSIC_DIR`、`MIUSK_DATA_DIR`、`MIUSK_PLUGINS_DIR`、`MIUSK_CACHE_DIR`：数据目录
-- `MIUSK_CORS_ALLOWED_HOSTS`、`MIUSK_CORS_ALLOW_CREDENTIALS`：CORS 规则
+- `MIUSK_WEB_DIR`：可选的 Web 构建 `dist/` 目录；留空关闭同源静态托管并保留原 API-only `GET /`
+- `MIUSK_CORS_ALLOWED_HOSTS`、`MIUSK_CORS_ALLOW_CREDENTIALS`：CORS 规则（独立静态域首次连接必需）
 - `MIUSK_OPENAPI_ENABLED`：是否暴露 `/openapi` 与 `/swagger`
 - `MIUSK_AUTH_ALLOW_REGISTRATION`：初始化后是否继续开放注册；发布 Compose 默认 `false`
 - `MIUSK_SCAN_CONCURRENCY`、`MIUSK_SCAN_BATCH_SIZE`、`MIUSK_SCAN_MISSING_GRACE_HOURS`：扫描并发数、入库批量和缺失文件清理宽限期
@@ -227,12 +234,26 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 - `MIUSK_VERSION`：发布镜像标签与 Compose 默认固定版本，以发布附件为准
 - `MIUSK_WEB_BIND`、`MIUSK_WEB_PORT`：Web 宿主机绑定地址与端口（默认 `127.0.0.1:3000`）
 - `MIUSK_BACKEND_BIND`、`MIUSK_PORT`：发布 Compose 后端宿主机绑定地址与端口（默认 `127.0.0.1:8080`）
-- `MIUSK_API_URL`：Web 服务端访问后端的地址；Compose 内为 `http://miusk:8080`
-- `MIUSK_COOKIE_SECURE`：Web Cookie 的 `Secure` 属性，`auto` 按请求协议或 `X-Forwarded-Proto` 判定
+- `MIUSK_API_UPSTREAM`：Web Caddy 反代目标；Compose 内为 `miusk:8080`
+- `MIUSK_WEB_TRUSTED_PROXIES`：Web Caddy 信任的外部反代 IP（逗号分隔，严格取最右已验证 `X-Forwarded-For`）；`MIUSK_TRUSTED_PROXIES` 设置后端信任的 Web 容器 IP
+- `VITE_MIUSK_SERVER_URL`：构建/开发时默认后端地址，未设置时浏览器默认探测同源并可在登录页切换
+
+## 真实浏览器验收
+
+同源与跨源部署可使用仓库内的隔离浏览器脚本（临时 Ktor、临时数据/音频，不读取真实数据、不输出凭据；临时目录使用 `TMPDIR`）：
+
+```bash
+bash scripts/browser-smoke.sh                      # 构建并验证 Ktor MIUSK_WEB_DIR 同源托管
+bash scripts/browser-smoke.sh --skip-build         # 复用已有 dist 与 Fat JAR
+bash scripts/browser-smoke.sh --cross-origin       # 独立静态源 + Ktor 跨源 CORS
+bash scripts/browser-smoke.sh --web-url http://127.0.0.1:8787 --skip-build
+```
+
+脚本验证静态资源/深链、首次连接与服务器选择、刷新恢复会话、登出后刷新仍保持登出、扫描进度流、元数据编辑、WAV 写回及票据音频播放；`--web-url` 只接受本机回环 HTTP(S) 根源（可对接 Wrangler 本地 dev）。固定 `MIUSK_BROWSER_SMOKE_BACKEND_PORT` 若已被占用会在启动前拒绝。CI 的 `verify.yml` 与 release `verify` 任务复用同源 smoke，不重复构建。
 
 ## 原生与 OpenSubsonic 音频播放
 
-`GET` 或 `HEAD /api/v1/tracks/{id}/stream`、`/rest/stream` 和 `/rest/stream.view` 默认发送原文件，支持 HTTP Range。客户端确认无法解码或用户主动选择后，再传入转码参数。Web 同源代理 `/api/tracks/{id}/stream` 转发相同参数与音频响应头。类型见 `AudioStreamQuery` 和 `AudioDeliveryHeaders`。
+`GET` 或 `HEAD /api/v1/tracks/{id}/stream`、`/rest/stream` 和 `/rest/stream.view` 默认发送原文件，支持 HTTP Range。客户端确认无法解码或用户主动选择后，再传入转码参数。浏览器经 `@miusk/api-client` 或播放票据直接请求 `/api/v1/...`；Caddy/同源反代会原样转发参数、Range、SSE 与响应头。类型见 `AudioStreamQuery` 和 `AudioDeliveryHeaders`。
 
 | 参数 | 行为 |
 | --- | --- |

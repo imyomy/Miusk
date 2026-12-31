@@ -1,4 +1,4 @@
-# Optional override for 1 GiB backend / 384 MiB web hosts.
+# Optional override for 1 GiB backend / 128 MiB web containers.
 # Usage (release or local compose, from the directory containing docker-compose.yml):
 #   docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
 services:
@@ -10,7 +10,7 @@ services:
       MIUSK_TRANSCODE_CONCURRENCY: "1"
       MIUSK_SCAN_CONCURRENCY: "2"
   miusk-web:
-    mem_limit: 384m
-    memswap_limit: 384m
+    mem_limit: 128m
+    memswap_limit: 128m
     environment:
-      NODE_OPTIONS: "--max-old-space-size=192"
+      GOMEMLIMIT: "96MiB"
