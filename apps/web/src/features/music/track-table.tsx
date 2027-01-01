@@ -5,7 +5,10 @@ import { hasPermission } from '@miusk/shared'
 import { useRouteContext } from '@tanstack/react-router'
 import type { TrackResponse } from '@miusk/shared'
 import DeleteOutlineIcon from '~icons/material-symbols/delete-outline-rounded'
+import EditIcon from '~icons/material-symbols/edit-rounded'
 import GraphicEqIcon from '~icons/material-symbols/graphic-eq-rounded'
+import ImageOutlineIcon from '~icons/material-symbols/image-outline-rounded'
+import LyricsOutlineIcon from '~icons/material-symbols/lyrics-outline-rounded'
 import MoreHorizIcon from '~icons/material-symbols/more-horiz'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
@@ -13,6 +16,8 @@ import PlaylistAddIcon from '~icons/material-symbols/playlist-add-rounded'
 import QueueAddIcon from '~icons/material-symbols/add-to-queue-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
 import InfoIcon from '~icons/material-symbols/info-outline-rounded'
+import SellOutlineIcon from '~icons/material-symbols/sell-outline-rounded'
+import TravelExploreIcon from '~icons/material-symbols/travel-explore-outline-rounded'
 import { Badge } from '@/components/ui/badge'
 import { hasOpenOverlay } from '@/lib/focus'
 import { Button } from '@/components/ui/button'
@@ -74,6 +79,12 @@ interface TrackTableProps {
 function isSelectAll(event: KeyboardEvent) {
   return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
     !event.defaultPrevented && !event.isComposing && event.key.toLowerCase() === 'a'
+}
+
+const batchKindIcons = {
+  tags: <SellOutlineIcon aria-hidden="true" />,
+  lyrics: <LyricsOutlineIcon aria-hidden="true" />,
+  artworkId: <ImageOutlineIcon aria-hidden="true" />,
 }
 
 export function TrackTable({
@@ -340,6 +351,7 @@ export function TrackTable({
                   <MenuPopup align="end">
                     {(Object.keys(batchKinds) as BatchKind[]).map((kind) => (
                       <MenuItem key={kind} onClick={() => openBatchMatch(kind)}>
+                        {batchKindIcons[kind]}
                         批量匹配{batchKinds[kind]}
                       </MenuItem>
                     ))}
@@ -600,7 +612,7 @@ export function TrackTable({
                 )}
               </TableCell>
               </ContextMenuTrigger>
-              <ContextMenuPopup className="w-56">
+              <ContextMenuPopup>
                 {collectionContext ? (
                   <>
                     <ContextMenuGroup>
@@ -614,16 +626,21 @@ export function TrackTable({
                           disabled={chosenCount > 500 || editResolving}
                           onClick={() => void openTagEditor()}
                         >
+                          <EditIcon aria-hidden="true" />
                           编辑标签
                         </ContextMenuItem>
                         <ContextMenuSub>
-                          <ContextMenuSubTrigger>在线匹配</ContextMenuSubTrigger>
+                          <ContextMenuSubTrigger>
+                            <TravelExploreIcon aria-hidden="true" />
+                            在线匹配
+                          </ContextMenuSubTrigger>
                           <ContextMenuSubPopup>
                             {(Object.keys(batchKinds) as BatchKind[]).map((kind) => (
                               <ContextMenuItem
                                 key={kind}
                                 onClick={() => openBatchMatch(kind)}
                               >
+                                {batchKindIcons[kind]}
                                 批量匹配{batchKinds[kind]}
                               </ContextMenuItem>
                             ))}
@@ -644,7 +661,11 @@ export function TrackTable({
                       查看详情
                     </ContextMenuItem>
                     <ContextMenuItem onClick={play}>
-                      <PlayIcon aria-hidden="true" />
+                      {isCurrentPlaying ? (
+                        <PauseIcon aria-hidden="true" />
+                      ) : (
+                        <PlayIcon aria-hidden="true" />
+                      )}
                       {isCurrentPlaying ? '暂停' : '播放'}
                     </ContextMenuItem>
                     <ContextMenuSeparator />

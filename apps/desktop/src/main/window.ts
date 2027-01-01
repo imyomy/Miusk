@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen, shell } from 'electron'
 import { join } from 'node:path'
 import type { DesktopThemeMode } from '@miusk/shared'
 import { ipc } from '../shared/ipc'
@@ -86,11 +86,18 @@ export function createWindow(origin: string, saved: WindowBounds | null) {
   contents.on('will-redirect', (event, url) => {
     if (!trustedUrl(url, origin)) event.preventDefault()
   })
-  contents.on('context-menu', (_, { isEditable, selectionText }) => {
-    if (!isEditable && !selectionText) return
-    Menu.buildFromTemplate(isEditable
-      ? [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }]
-      : [{ role: 'copy' }]).popup({ window: win })
+  contents.on('context-menu', (_, { x, y, isEditable, selectionText, editFlags }) => {
+    if (!isEditable && !selectionText.trim()) return
+    contents.send(ipc.editMenu, {
+      x,
+      y,
+      isEditable,
+      selectionText,
+      canCut: editFlags.canCut,
+      canCopy: editFlags.canCopy,
+      canPaste: editFlags.canPaste,
+      canSelectAll: editFlags.canSelectAll,
+    })
   })
   win.on('app-command', (_, command) => {
     if (command === 'browser-backward' || command === 'browser-forward') {

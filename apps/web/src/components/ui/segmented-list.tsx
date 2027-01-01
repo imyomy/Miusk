@@ -52,6 +52,8 @@ export interface SegmentedListItemProps extends RowContentProps {
   /** 右侧的状态文字或控件，例如 ConnectedButtonGroup。 */
   trailing?: React.ReactNode;
   className?: string;
+  /** 附加到外层 li 的属性，例如 ContextMenuTrigger 的 render 传入的 props。 */
+  itemProps?: React.ComponentProps<'li'>
 }
 
 /** 静态行，或右侧自带控件的行。 */
@@ -61,9 +63,10 @@ export function SegmentedListItem({
   description,
   trailing,
   className,
+  itemProps,
 }: SegmentedListItemProps): React.ReactElement {
   return (
-    <li data-slot="segmented-list-item">
+    <li {...itemProps} data-slot="segmented-list-item">
       <div className={cn(rowClassName, "flex-wrap sm:flex-nowrap", className)}>
         <RowIcon icon={icon} />
         {/* 窄屏下保留最小宽度，放不下时右侧控件换到下一行，而不是把标题挤成竖排 */}
@@ -97,6 +100,7 @@ export function SegmentedListActionItem({
   trailing,
   selected = false,
   className,
+  itemProps,
   render,
   ...props
 }: SegmentedListActionItemProps): React.ReactElement {
@@ -121,7 +125,7 @@ export function SegmentedListActionItem({
   });
 
   return (
-    <li data-slot="segmented-list-item">
+    <li {...itemProps} data-slot="segmented-list-item">
       <div
         className={cn(
           rowClassName,

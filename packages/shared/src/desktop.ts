@@ -33,6 +33,19 @@ export interface DesktopWindowState {
   isFullScreen: boolean
 }
 
+export type DesktopEditAction = 'cut' | 'copy' | 'paste' | 'selectAll'
+
+export interface DesktopEditContextMenuRequest {
+  x: number
+  y: number
+  isEditable: boolean
+  selectionText: string
+  canCut: boolean
+  canCopy: boolean
+  canPaste: boolean
+  canSelectAll: boolean
+}
+
 export interface MiuskDesktopBridge {
   readonly platform: DesktopPlatform
   readonly appVersion: string
@@ -51,6 +64,10 @@ export interface MiuskDesktopBridge {
   playback: {
     updateState(state: DesktopPlaybackState): void
     onCommand(listener: (command: DesktopPlaybackCommand) => void): () => void
+  }
+  contextMenu: {
+    onEditMenu(listener: (request: DesktopEditContextMenuRequest) => void): () => void
+    performEdit(action: DesktopEditAction): void
   }
   settings: {
     get(): Promise<DesktopSettings>

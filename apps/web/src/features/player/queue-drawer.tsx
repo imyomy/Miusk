@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CloseIcon from '~icons/material-symbols/close-rounded'
 import LocateIcon from '~icons/material-symbols/my-location-rounded'
+import PauseIcon from '~icons/material-symbols/pause-rounded'
+import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import RepeatIcon from '~icons/material-symbols/repeat-rounded'
 import RepeatOneIcon from '~icons/material-symbols/repeat-one-rounded'
 import SearchIcon from '~icons/material-symbols/search-rounded'
@@ -10,6 +12,15 @@ import {
   ConnectedButtonGroup,
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   Drawer, DrawerDescription, DrawerFooter, DrawerHeader,
   DrawerPanel, DrawerPopup, DrawerTitle,
@@ -37,6 +48,7 @@ export function QueueDrawer({ open, onOpenChange }: {
     jumpToIndex,
     removeFromQueue,
     clearQueue,
+    togglePlay,
     isPlaying,
   } = usePlayer()
   const compact = useMediaQuery('(max-height: 500px)')
@@ -231,31 +243,62 @@ export function QueueDrawer({ open, onOpenChange }: {
               const item = queue[index]
               const active = index === currentIndex
               return (
-                <SegmentedListActionItem
-                  key={index + ':' + item.id}
-                  aria-current={active ? 'true' : undefined}
-                  selected={active}
-                  onClick={() => jumpToIndex(index)}
-                  className="gap-3 pe-2 [&>span:first-child]:size-9 [&_.flex-1>span]:w-full [&_button[data-slot=segmented-list-action]]:w-full"
-                  icon={<ArtworkImage artworkId={item.artworkId} thumbnail className="size-9 shrink-0 rounded-[10px]" kind="track" />}
-                  title={<span className="block truncate">{item.title}</span>}
-                  description={<span className="block truncate text-xs">{item.displayArtist}</span>}
-                  trailing={
-                    <>
-                      <span className="text-xs tabular-nums">
-                        {active ? (isPlaying ? '播放中' : '已暂停') : index + 1}
-                      </span>
-                      <Button
-                        aria-label={`移除「${item.title}」`}
-                        onClick={() => removeFromQueue(index)}
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <CloseIcon />
-                      </Button>
-                    </>
-                  }
-                />
+                <ContextMenu key={index + ':' + item.id}>
+                  <ContextMenuTrigger
+                    render={(props) => (
+                      <SegmentedListActionItem
+                        itemProps={props}
+                        aria-current={active ? 'true' : undefined}
+                        selected={active}
+                        onClick={() => jumpToIndex(index)}
+                        className="gap-3 pe-2 [&>span:first-child]:size-9 [&_.flex-1>span]:w-full [&_button[data-slot=segmented-list-action]]:w-full"
+                        icon={<ArtworkImage artworkId={item.artworkId} thumbnail className="size-9 shrink-0 rounded-[10px]" kind="track" />}
+                        title={<span className="block truncate">{item.title}</span>}
+                        description={<span className="block truncate text-xs">{item.displayArtist}</span>}
+                        trailing={
+                          <>
+                            <span className="text-xs tabular-nums">
+                              {active ? (isPlaying ? '播放中' : '已暂停') : index + 1}
+                            </span>
+                            <Button
+                              aria-label={`移除「${item.title}」`}
+                              onClick={() => removeFromQueue(index)}
+                              size="icon-sm"
+                              variant="ghost"
+                            >
+                              <CloseIcon />
+                            </Button>
+                          </>
+                        }
+                      />
+                    )}
+                  />
+                  <ContextMenuPopup>
+                    <ContextMenuGroup>
+                      <ContextMenuGroupLabel className="max-w-full truncate">
+                        {item.title}
+                      </ContextMenuGroupLabel>
+                    </ContextMenuGroup>
+                    <ContextMenuItem
+                      onClick={() => (active ? togglePlay() : jumpToIndex(index))}
+                    >
+                      {active && isPlaying ? (
+                        <PauseIcon aria-hidden="true" />
+                      ) : (
+                        <PlayIcon aria-hidden="true" />
+                      )}
+                      {active && isPlaying ? '暂停' : '播放'}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      onClick={() => removeFromQueue(index)}
+                      variant="destructive"
+                    >
+                      <CloseIcon aria-hidden="true" />
+                      从队列移除
+                    </ContextMenuItem>
+                  </ContextMenuPopup>
+                </ContextMenu>
               )
             })}
           </SegmentedList>

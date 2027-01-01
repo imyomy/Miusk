@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { UserProfileResponse } from '@miusk/shared'
+import InfoIcon from '~icons/material-symbols/info-outline-rounded'
+import LyricsIcon from '~icons/material-symbols/lyrics-rounded'
 import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
 import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
 import SkipNextIcon from '~icons/material-symbols/skip-next-rounded'
 import SkipPreviousIcon from '~icons/material-symbols/skip-previous-rounded'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { ArtworkImage } from '@/features/music/artwork'
 import { FavoriteButton } from '@/features/music/favorite-button'
@@ -161,95 +172,133 @@ export function GlobalPlayerBar({ user }: GlobalPlayerBarProps) {
           className="pointer-events-auto flex touch-pinch-zoom select-none items-center gap-1 overflow-hidden overscroll-y-contain rounded-(--player-r) bg-popover p-(--player-p) text-popover-foreground shadow-lg/12 ring-1 ring-border/60 [--player-p:8px] [--player-r:24px] dark:shadow-xl/40"
           role="region"
         >
-          <div
-            aria-description="左右滑动切换曲目"
-            className="relative min-w-0 flex-1 overflow-hidden rounded-[calc(var(--player-r)-var(--player-p))]"
-            onClickCapture={handleClickCapture}
-            onDragStart={(event) => event.preventDefault()}
-            onPointerCancel={(event) => finishSwipe(event, true)}
-            onPointerDown={handlePointerDown}
-            onPointerLeave={(event) => {
-              if (!event.currentTarget.hasPointerCapture(event.pointerId)) finishSwipe(event, true)
-            }}
-            onLostPointerCapture={(event) => {
-              if (event.target === event.currentTarget) finishSwipe(event, true)
-            }}
-            onPointerMove={handlePointerMove}
-            onPointerUp={(event) => finishSwipe(event, false)}
-          >
-            {isDragging && (
-              <div
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute inset-0 flex items-center px-2 text-muted-foreground transition-colors',
-                  dragOffset > 0 ? 'justify-start' : 'justify-end',
-                  swipeReady && 'text-primary',
-                )}
-              >
-                {dragOffset > 0 ? (
-                  <SkipPreviousIcon className="size-5" />
-                ) : (
-                  <SkipNextIcon className="size-5" />
-                )}
-              </div>
-            )}
-
-            <div
-              className={cn(
-                'relative flex min-w-0 items-center gap-2.5',
-                !isDragging &&
-                  'transition-[transform,opacity] duration-250 ease-spring motion-reduce:transition-none',
-              )}
-              style={{
-                opacity: isDragging
-                  ? Math.max(0.6, 1 - Math.abs(dragOffset) / (SWIPE_MAX_OFFSET * 2))
-                  : 1,
-                transform: `translate3d(${dragOffset}px, 0, 0)`,
-              }}
-            >
-              <button
-                aria-label="显示歌词"
-                className="shrink-0 cursor-pointer rounded-[calc(var(--player-r)-var(--player-p))] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                draggable={false}
-                onClick={() => setActiveDrawer('lyrics')}
-                title="显示歌词"
-                type="button"
-              >
-                <ArtworkImage
-                  artworkId={currentTrack.artworkId}
-                  className="size-11 rounded-[calc(var(--player-r)-var(--player-p))]"
-                  thumbnail
-                  kind="track"
-                />
-              </button>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <div className="flex min-w-0 items-center gap-0.5">
-                  <button
-                    className="min-w-0 truncate text-start font-semibold text-foreground text-[15px] leading-tight outline-none hover:underline focus-visible:underline"
-                    onClick={() => openTrackDetail(currentTrack.id)}
-                    title={currentTrack.title}
-                    type="button"
-                  >
-                    {currentTrack.title}
-                  </button>
-                  <FavoriteButton
-                    className="-my-0.5 shrink-0"
-                    entityId={currentTrack.id}
-                    entityType="TRACK"
-                    label={currentTrack.title}
-                    meta={{ track: currentTrack }}
-                    size="icon-xs"
+            <ContextMenu>
+              <ContextMenuTrigger
+                render={
+                  <div
+                    aria-description="左右滑动切换曲目"
+                    className="relative min-w-0 flex-1 overflow-hidden rounded-[calc(var(--player-r)-var(--player-p))]"
+                    onClickCapture={handleClickCapture}
+                    onDragStart={(event) => event.preventDefault()}
+                    onPointerCancel={(event) => finishSwipe(event, true)}
+                    onPointerDown={handlePointerDown}
+                    onPointerLeave={(event) => {
+                      if (!event.currentTarget.hasPointerCapture(event.pointerId)) finishSwipe(event, true)
+                    }}
+                    onLostPointerCapture={(event) => {
+                      if (event.target === event.currentTarget) finishSwipe(event, true)
+                    }}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={(event) => finishSwipe(event, false)}
                   />
-                </div>
-                <span
-                  className="truncate text-muted-foreground text-xs leading-tight"
-                  title={currentTrack.displayArtist}
+                }
+              >
+              {isDragging && (
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute inset-0 flex items-center px-2 text-muted-foreground transition-colors',
+                    dragOffset > 0 ? 'justify-start' : 'justify-end',
+                    swipeReady && 'text-primary',
+                  )}
                 >
-                  {currentTrack.displayArtist}
-                </span>
+                  {dragOffset > 0 ? (
+                    <SkipPreviousIcon className="size-5" />
+                  ) : (
+                    <SkipNextIcon className="size-5" />
+                  )}
+                </div>
+              )}
+
+              <div
+                className={cn(
+                  'relative flex min-w-0 items-center gap-2.5',
+                  !isDragging &&
+                    'transition-[transform,opacity] duration-250 ease-spring motion-reduce:transition-none',
+                )}
+                style={{
+                  opacity: isDragging
+                    ? Math.max(0.6, 1 - Math.abs(dragOffset) / (SWIPE_MAX_OFFSET * 2))
+                    : 1,
+                  transform: `translate3d(${dragOffset}px, 0, 0)`,
+                }}
+              >
+                <button
+                  aria-label="显示歌词"
+                  className="shrink-0 cursor-pointer rounded-[calc(var(--player-r)-var(--player-p))] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  draggable={false}
+                  onClick={() => setActiveDrawer('lyrics')}
+                  title="显示歌词"
+                  type="button"
+                >
+                  <ArtworkImage
+                    artworkId={currentTrack.artworkId}
+                    className="size-11 rounded-[calc(var(--player-r)-var(--player-p))]"
+                    thumbnail
+                    kind="track"
+                  />
+                </button>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 items-center gap-0.5">
+                    <button
+                      className="min-w-0 truncate text-start font-semibold text-foreground text-[15px] leading-tight outline-none hover:underline focus-visible:underline"
+                      onClick={() => openTrackDetail(currentTrack.id)}
+                      title={currentTrack.title}
+                      type="button"
+                    >
+                      {currentTrack.title}
+                    </button>
+                    <FavoriteButton
+                      className="-my-0.5 shrink-0"
+                      entityId={currentTrack.id}
+                      entityType="TRACK"
+                      label={currentTrack.title}
+                      meta={{ track: currentTrack }}
+                      size="icon-xs"
+                    />
+                  </div>
+                  <span
+                    className="truncate text-muted-foreground text-xs leading-tight"
+                    title={currentTrack.displayArtist}
+                  >
+                    {currentTrack.displayArtist}
+                  </span>
+                </div>
               </div>
-            </div>
-          </div>
+              </ContextMenuTrigger>
+            <ContextMenuPopup>
+              <ContextMenuGroup>
+                <ContextMenuGroupLabel className="max-w-full truncate">
+                  {currentTrack.title}
+                </ContextMenuGroupLabel>
+              </ContextMenuGroup>
+              <ContextMenuItem onClick={togglePlay}>
+                {isPlaying ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}
+                {isPlaying ? '暂停' : '播放'}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={prev}>
+                <SkipPreviousIcon aria-hidden="true" />
+                上一首
+              </ContextMenuItem>
+              <ContextMenuItem onClick={next}>
+                <SkipNextIcon aria-hidden="true" />
+                下一首
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => setActiveDrawer('lyrics')}>
+                <LyricsIcon aria-hidden="true" />
+                显示歌词
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => setActiveDrawer('queue')}>
+                <QueueMusicIcon aria-hidden="true" />
+                播放队列
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => openTrackDetail(currentTrack.id)}>
+                <InfoIcon aria-hidden="true" />
+                查看详情
+              </ContextMenuItem>
+            </ContextMenuPopup>
+            </ContextMenu>
 
           <div className="ms-auto flex shrink-0 items-center justify-end gap-1 [&_svg:not([class*='size-'])]:size-5">
             <VolumeControl />

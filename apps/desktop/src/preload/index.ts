@@ -34,6 +34,10 @@ const bridge: MiuskDesktopBridge = {
       ipcRenderer.send(ipc.playback, { hasTrack, isPlaying, title, artist, canPrev, canNext }),
     onCommand: listener => subscribe(ipc.command, listener),
   },
+  contextMenu: {
+    onEditMenu: listener => subscribe(ipc.editMenu, listener),
+    performEdit: action => ipcRenderer.send(ipc.editAction, action),
+  },
   settings: {
     get: () => ipcRenderer.invoke(ipc.settings),
     update: patch => ipcRenderer.invoke(ipc.update, patch),

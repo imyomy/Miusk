@@ -1,14 +1,28 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import type {
   PlayedAlbumResponse,
   PlayedTrackResponse,
   TrackResponse,
 } from '@miusk/shared'
+import AlbumOutlineIcon from '~icons/material-symbols/album-outline-rounded'
+import QueueAddIcon from '~icons/material-symbols/add-to-queue-rounded'
 import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
+import InfoIcon from '~icons/material-symbols/info-outline-rounded'
+import PauseIcon from '~icons/material-symbols/pause-rounded'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
+import QueueMusicIcon from '~icons/material-symbols/queue-music-rounded'
 import { AlbumIcon, TrackIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   ConnectedButtonGroup,
   ConnectedButtonGroupItem,
@@ -194,6 +208,8 @@ function PlayedTrackList({
   mode: ListeningMode
   onSelectTrack: (trackId: string, queue: TrackResponse[]) => void
 }) {
+  const { currentTrack, isPlaying, playTrack, togglePlay, enqueueNext, appendToQueue } = usePlayer()
+
   if (items.length === 0) {
     return (
       <div className="rounded-[20px] bg-card">
@@ -215,42 +231,82 @@ function PlayedTrackList({
     <SegmentedList>
       {items.map((item) => {
         const { track } = item
+        const isCurrentPlaying = currentTrack?.id === track.id && isPlaying
         return (
-          <SegmentedListItem
-            className="group"
-            key={track.id}
-            title={
-              <PlayedTrackTitle
-                albumTitle={item.albumTitle}
-                onSelectTrack={onSelectTrack}
-                queue={queue}
-                track={track}
-              />
-            }
-            trailing={
-              <span className="flex items-center gap-2.5 whitespace-nowrap text-xs tabular-nums">
-                {mode === 'frequent' ? (
-                  <>
-                    <span className="font-medium text-foreground">
-                      {item.playCount.toLocaleString('zh-CN')} 次
+          <ContextMenu key={track.id}>
+            <ContextMenuTrigger
+              render={(props) => (
+                <SegmentedListItem
+                  className="group"
+                  itemProps={props}
+                  title={
+                    <PlayedTrackTitle
+                      albumTitle={item.albumTitle}
+                      onSelectTrack={onSelectTrack}
+                      queue={queue}
+                      track={track}
+                    />
+                  }
+                  trailing={
+                    <span className="flex items-center gap-2.5 whitespace-nowrap text-xs tabular-nums">
+                      {mode === 'frequent' ? (
+                        <>
+                          <span className="font-medium text-foreground">
+                            {item.playCount.toLocaleString('zh-CN')} 次
+                          </span>
+                          <span className="hidden text-muted-foreground sm:inline">
+                            {formatTrackDuration(track.durationMs)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-muted-foreground">
+                            {formatShortDateTime(item.lastPlayedAt)}
+                          </span>
+                          <span className="hidden text-muted-foreground sm:inline">
+                            {formatTrackDuration(track.durationMs)}
+                          </span>
+                        </>
+                      )}
                     </span>
-                    <span className="hidden text-muted-foreground sm:inline">
-                      {formatTrackDuration(track.durationMs)}
-                    </span>
-                  </>
+                  }
+                />
+              )}
+            />
+            <ContextMenuPopup>
+              <ContextMenuGroup>
+                <ContextMenuGroupLabel className="max-w-full truncate">
+                  {track.title}
+                </ContextMenuGroupLabel>
+              </ContextMenuGroup>
+              <ContextMenuItem onClick={() => onSelectTrack(track.id, queue)}>
+                <InfoIcon aria-hidden="true" />
+                查看详情
+              </ContextMenuItem>
+              <ContextMenuItem
+                onClick={() => {
+                  if (isCurrentPlaying) togglePlay()
+                  else playTrack(track, queue)
+                }}
+              >
+                {isCurrentPlaying ? (
+                  <PauseIcon aria-hidden="true" />
                 ) : (
-                  <>
-                    <span className="text-muted-foreground">
-                      {formatShortDateTime(item.lastPlayedAt)}
-                    </span>
-                    <span className="hidden text-muted-foreground sm:inline">
-                      {formatTrackDuration(track.durationMs)}
-                    </span>
-                  </>
+                  <PlayIcon aria-hidden="true" />
                 )}
-              </span>
-            }
-          />
+                {isCurrentPlaying ? '暂停' : '播放'}
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => enqueueNext(track)}>
+                <QueueMusicIcon aria-hidden="true" />
+                下一首播放
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => appendToQueue(track)}>
+                <QueueAddIcon aria-hidden="true" />
+                加入队列
+              </ContextMenuItem>
+            </ContextMenuPopup>
+          </ContextMenu>
         )
       })}
     </SegmentedList>
@@ -296,14 +352,11 @@ function PlayedAlbumCard({
   mode: ListeningMode
 }) {
   const { album } = item
+  const router = useRouter()
   const { playQueue } = usePlayer()
   const [loadingPlay, setLoadingPlay] = useState(false)
 
-  const handleQuickPlay = async (
-    event: React.MouseEvent<HTMLButtonElement>,
-  ) => {
-    event.preventDefault()
-    event.stopPropagation()
+  const quickPlay = async () => {
     if (loadingPlay) return
     setLoadingPlay(true)
     try {
@@ -325,57 +378,91 @@ function PlayedAlbumCard({
     }
   }
 
+  const handleQuickPlay = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    void quickPlay()
+  }
+
   const statText =
     mode === 'frequent'
       ? `${item.playCount.toLocaleString('zh-CN')} 次播放`
       : formatShortDateTime(item.lastPlayedAt)
 
   return (
-    <div className="group flex flex-col gap-2 rounded-[20px] bg-card p-2.5 transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]">
-      <div className="relative aspect-square w-full overflow-hidden rounded-[14px]">
-        <Link
-          aria-label={`查看专辑「${album.title}」`}
-          className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          params={{ albumId: album.id }}
-          to="/albums/$albumId"
-        >
-          <ArtworkImage
-            artworkId={album.artworkId}
-            className="size-full rounded-[14px]"
-            kind="album"
-          />
-        </Link>
-        <Button
-          aria-label={`播放专辑「${album.title}」`}
-          className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
-          loading={loadingPlay}
-          onClick={handleQuickPlay}
-          size="icon-sm"
-          type="button"
-        >
-          <PlayIcon aria-hidden="true" />
-        </Button>
-      </div>
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          <div className="group flex flex-col gap-2 rounded-[20px] bg-card p-2.5 transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]" />
+        }
+      >
+        <div className="relative aspect-square w-full overflow-hidden rounded-[14px]">
+          <Link
+            aria-label={`查看专辑「${album.title}」`}
+            className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            params={{ albumId: album.id }}
+            to="/albums/$albumId"
+          >
+            <ArtworkImage
+              artworkId={album.artworkId}
+              className="size-full rounded-[14px]"
+              kind="album"
+            />
+          </Link>
+          <Button
+            aria-label={`播放专辑「${album.title}」`}
+            className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+            loading={loadingPlay}
+            onClick={handleQuickPlay}
+            size="icon-sm"
+            type="button"
+          >
+            <PlayIcon aria-hidden="true" />
+          </Button>
+        </div>
 
-      <div className="flex min-w-0 flex-col gap-0.5 px-1 pb-0.5">
-        <Link
-          className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
-          params={{ albumId: album.id }}
-          title={album.title}
-          to="/albums/$albumId"
+        <div className="flex min-w-0 flex-col gap-0.5 px-1 pb-0.5">
+          <Link
+            className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
+            params={{ albumId: album.id }}
+            title={album.title}
+            to="/albums/$albumId"
+          >
+            {album.title}
+          </Link>
+          <span
+            className="truncate text-muted-foreground text-xs"
+            title={album.displayArtist}
+          >
+            {album.displayArtist}
+          </span>
+          <span className="truncate text-muted-foreground/85 text-xs tabular-nums">
+            {statText}
+          </span>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuPopup>
+        <ContextMenuGroup>
+          <ContextMenuGroupLabel className="max-w-full truncate">
+            {album.title}
+          </ContextMenuGroupLabel>
+        </ContextMenuGroup>
+        <ContextMenuItem onClick={quickPlay}>
+          <PlayIcon aria-hidden="true" />
+          播放专辑
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() =>
+            void router.navigate({
+              to: '/albums/$albumId',
+              params: { albumId: album.id },
+            })
+          }
         >
-          {album.title}
-        </Link>
-        <span
-          className="truncate text-muted-foreground text-xs"
-          title={album.displayArtist}
-        >
-          {album.displayArtist}
-        </span>
-        <span className="truncate text-muted-foreground/85 text-xs tabular-nums">
-          {statText}
-        </span>
-      </div>
-    </div>
+          <AlbumOutlineIcon aria-hidden="true" />
+          查看专辑
+        </ContextMenuItem>
+      </ContextMenuPopup>
+    </ContextMenu>
   )
 }

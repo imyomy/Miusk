@@ -86,6 +86,21 @@ async function main(): Promise<void> {
     if ((await page.locator('[role="alert"]').count()) > 0) {
       throw new Error('Unexpected alert on desktop first launch before server selection')
     }
+    // Verify editable input right-click uses custom Miusk menu with icons instead of OS native menu
+    const serverInput = page.locator('#auth-server-url')
+    await serverInput.click()
+    await serverInput.click({ button: 'right' })
+    const editMenu = page.locator('[data-slot="menu-popup"]')
+    await editMenu.waitFor({ state: 'visible' })
+    const editItems = editMenu.locator('[data-slot="menu-item"]')
+    const editItemCount = await editItems.count()
+    const editIconCount = await editItems.locator('svg').count()
+    if (editItemCount < 4 || editIconCount < editItemCount) {
+      throw new Error(`Expected custom edit context menu items with icons, got items=${editItemCount}, icons=${editIconCount}`)
+    }
+    await maybeScreenshot(page, '05-edit-context-menu')
+    await page.keyboard.press('Escape')
+    await editMenu.waitFor({ state: 'hidden' })
     await maybeScreenshot(page, '01-login-first-launch')
     console.log('[desktop-smoke] first launch verified (miusk://app, sandboxed, frameless controls)')
 
@@ -180,6 +195,41 @@ async function main(): Promise<void> {
       throw new Error(`Library scan failed in Electron:\n${bodyText}`)
     }
     console.log('[desktop-smoke] SSE library scan completed')
+
+    await page.locator('a[href="/tracks"]').first().click()
+    await page.waitForURL('**/tracks*')
+    await page.getByText('Desktop Smoke Song').first().waitFor({ state: 'visible' })
+
+    // Verify track row right-click menu: compact width, icons on every item
+    await page.locator('tbody [data-slot="table-row"]').first().click({ button: 'right' })
+    const trackMenu = page.locator('[data-slot="context-menu-popup"]')
+    await trackMenu.waitFor({ state: 'visible' })
+    const trackBox = await trackMenu.boundingBox()
+    const trackMenuItems = trackMenu.locator('[data-slot="context-menu-item"]')
+    const trackItemCount = await trackMenuItems.count()
+    const trackIconCount = await trackMenuItems.locator('svg').count()
+    if (!trackBox || trackBox.width > 210 || trackItemCount < 5 || trackIconCount < trackItemCount) {
+      throw new Error(`Unexpected track context menu geometry/icons: width=${trackBox?.width}, items=${trackItemCount}, icons=${trackIconCount}`)
+    }
+    await maybeScreenshot(page, '06-track-context-menu')
+    await page.keyboard.press('Escape')
+    await trackMenu.waitFor({ state: 'hidden' })
+
+    // Verify album card right-click menu on /albums
+    await page.locator('a[href="/albums"]').first().click()
+    await page.waitForURL('**/albums*')
+    const albumCard = page.locator('[data-album-id]').first()
+    await albumCard.waitFor({ state: 'visible' })
+    await albumCard.click({ button: 'right' })
+    const albumMenu = page.locator('[data-slot="context-menu-popup"]')
+    await albumMenu.waitFor({ state: 'visible' })
+    const albumItems = albumMenu.locator('[data-slot="context-menu-item"]')
+    if ((await albumItems.count()) < 3 || (await albumItems.locator('svg').count()) < (await albumItems.count())) {
+      throw new Error('Expected album context menu items with icons')
+    }
+    await maybeScreenshot(page, '07-album-context-menu')
+    await page.keyboard.press('Escape')
+    await albumMenu.waitFor({ state: 'hidden' })
 
     await page.locator('a[href="/tracks"]').first().click()
     await page.waitForURL('**/tracks*')

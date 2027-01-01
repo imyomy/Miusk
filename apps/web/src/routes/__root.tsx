@@ -12,6 +12,7 @@ import { getDesktopBridge } from '@/lib/desktop'
 import { DesktopWindowContext } from '@/components/layout/desktop-window-controls'
 import { FullPageError, NotFoundPage } from '@/components/layout/route-fallbacks'
 import { PwaRegistration } from '@/components/layout/pwa-registration'
+import { DesktopEditContextMenu } from '@/components/layout/desktop-edit-context-menu'
 import { SessionSync } from '@/components/layout/session-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from '@/lib/theme'
@@ -75,6 +76,7 @@ function RootShell({ children }: { children: ReactNode }) {
           <TooltipProvider>
             <PwaRegistration />
             <SessionSync />
+            <DesktopEditContextMenu />
             <HeadContent />
             <DesktopWindowContext value={windowState}>{children}</DesktopWindowContext>
           </TooltipProvider>

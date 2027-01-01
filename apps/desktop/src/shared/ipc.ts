@@ -15,4 +15,6 @@ export const ipc = {
   close: 'window:close',
   state: 'window:state',
   navigate: 'window:navigate',
+  editMenu: 'context-menu:edit',
+  editAction: 'context-menu:action',
 } as const

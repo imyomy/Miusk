@@ -37,6 +37,13 @@ import {
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
 import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
+import {
   Dialog,
   DialogClose,
   DialogDescription,
@@ -511,175 +518,243 @@ export function LibrarySourcesSection({
                 </div>
               )
 
-              return (
-                <TableRow key={lib.id}>
-                  <TableCell>
-                    {primaryAction ? (
-                      <TableRowAction onClick={primaryAction}>
-                        {nameBlock}
-                      </TableRowAction>
-                    ) : (
-                      nameBlock
-                    )}
-                  </TableCell>
-                  <TableCell className="text-sm tabular-nums">
-                    {lib.trackCount.toLocaleString('zh-CN')}
-                  </TableCell>
-                  <TableCell>
-                    {isScanning ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs">
-                        <span
-                          aria-hidden="true"
-                          className="size-1.5 animate-pulse rounded-full bg-primary"
-                        />
-                        <span className="font-medium text-primary">
-                          {activeScan
-                            ? formatScanPhase(activeScan.phase)
-                            : '扫描中'}
-                          {scanPercent !== null ? ` ${scanPercent}%` : ''}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'size-1.5 rounded-full',
-                            lib.isEnabled
-                              ? 'bg-success'
-                              : 'bg-muted-foreground/45',
-                          )}
-                        />
-                        <span
-                          className={
-                            lib.isEnabled
-                              ? 'text-foreground'
-                              : 'text-muted-foreground'
-                          }
+              const contextMenuItems = (
+                <>
+                  {canScan && (
+                    <>
+                      <ContextMenuItem
+                        disabled={isScanning || isStarting}
+                        onClick={() => handleStartScan(lib, 'INCREMENTAL')}
+                      >
+                        <PlayArrowIcon aria-hidden="true" />
+                        增量扫描
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={isScanning || isStarting}
+                        onClick={() => handleStartScan(lib, 'FULL')}
+                      >
+                        <SyncIcon aria-hidden="true" />
+                        全量重扫
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={isScanning || isStarting}
+                        onClick={() => openTargetScanDialog(lib)}
+                      >
+                        <FolderOpenIcon aria-hidden="true" />
+                        扫描指定子目录…
+                      </ContextMenuItem>
+                      {isScanning && (
+                        <ContextMenuItem
+                          disabled={isCancelling}
+                          onClick={() => onStopScan(lib.id)}
+                          variant="destructive"
                         >
-                          {lib.isEnabled ? '已启用' : '已停用'}
-                        </span>
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-muted-foreground text-xs tabular-nums lg:table-cell">
-                    <span className="xl:hidden">
-                      {lib.lastScannedAt
-                        ? formatShortDateTime(lib.lastScannedAt)
-                        : '从未扫描'}
-                    </span>
-                    <span className="max-xl:hidden">
-                      {formatDateTime(lib.lastScannedAt, '从未扫描')}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-end">
-                    <TableRowControls>
-                      {canScan &&
-                        (isScanning ? (
-                          <Button
-                            loading={isCancelling}
-                            onClick={() => onStopScan(lib.id)}
-                            size="xs"
-                            type="button"
-                            variant="destructive-outline"
-                          >
-                            <StopIcon aria-hidden="true" />
-                            停止
-                          </Button>
-                        ) : (
-                          <Button
-                            loading={isStarting}
-                            onClick={() => handleStartScan(lib, 'INCREMENTAL')}
-                            size="xs"
-                            type="button"
-                            variant="secondary"
-                          >
-                            <PlayArrowIcon aria-hidden="true" />
-                            扫描
-                          </Button>
-                        ))}
+                          <StopIcon aria-hidden="true" />
+                          停止扫描
+                        </ContextMenuItem>
+                      )}
+                    </>
+                  )}
+                  {canScan && canAdmin && <ContextMenuSeparator />}
+                  {canAdmin && (
+                    <>
+                      <ContextMenuItem onClick={() => openEditDialog(lib)}>
+                        <PencilIcon aria-hidden="true" />
+                        编辑曲库
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={isToggling}
+                        onClick={() => handleToggleEnabled(lib)}
+                      >
+                        <PowerIcon aria-hidden="true" />
+                        {lib.isEnabled ? '停用曲库' : '启用曲库'}
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        disabled={isScanning}
+                        onClick={() => openDeleteDialog(lib)}
+                        variant="destructive"
+                      >
+                        <Trash2Icon aria-hidden="true" />
+                        删除曲库
+                      </ContextMenuItem>
+                    </>
+                  )}
+                </>
+              )
 
-                      <Menu>
-                        <MenuTrigger
-                          render={
+              return (
+                <ContextMenu disabled={!canScan && !canAdmin} key={lib.id}>
+                <ContextMenuTrigger render={<TableRow />}>
+                    <TableCell>
+                      {primaryAction ? (
+                        <TableRowAction onClick={primaryAction}>
+                          {nameBlock}
+                        </TableRowAction>
+                      ) : (
+                        nameBlock
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums">
+                      {lib.trackCount.toLocaleString('zh-CN')}
+                    </TableCell>
+                    <TableCell>
+                      {isScanning ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs">
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 animate-pulse rounded-full bg-primary"
+                          />
+                          <span className="font-medium text-primary">
+                            {activeScan
+                              ? formatScanPhase(activeScan.phase)
+                              : '扫描中'}
+                            {scanPercent !== null ? ` ${scanPercent}%` : ''}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              lib.isEnabled
+                                ? 'bg-success'
+                                : 'bg-muted-foreground/45',
+                            )}
+                          />
+                          <span
+                            className={
+                              lib.isEnabled
+                                ? 'text-foreground'
+                                : 'text-muted-foreground'
+                            }
+                          >
+                            {lib.isEnabled ? '已启用' : '已停用'}
+                          </span>
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-muted-foreground text-xs tabular-nums lg:table-cell">
+                      <span className="xl:hidden">
+                        {lib.lastScannedAt
+                          ? formatShortDateTime(lib.lastScannedAt)
+                          : '从未扫描'}
+                      </span>
+                      <span className="max-xl:hidden">
+                        {formatDateTime(lib.lastScannedAt, '从未扫描')}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-end">
+                      <TableRowControls>
+                        {canScan &&
+                          (isScanning ? (
                             <Button
-                              aria-label={`操作 ${lib.name}`}
-                              size="icon-sm"
+                              loading={isCancelling}
+                              onClick={() => onStopScan(lib.id)}
+                              size="xs"
                               type="button"
-                              variant="ghost"
-                            />
-                          }
-                        >
-                          <EllipsisIcon aria-hidden="true" />
-                        </MenuTrigger>
-                        <MenuPopup align="end">
-                          {canScan && (
-                            <>
-                              <MenuItem
-                                disabled={isScanning || isStarting}
-                                onClick={() =>
-                                  handleStartScan(lib, 'INCREMENTAL')
-                                }
-                              >
-                                <PlayArrowIcon aria-hidden="true" />
-                                增量扫描
-                              </MenuItem>
-                              <MenuItem
-                                disabled={isScanning || isStarting}
-                                onClick={() => handleStartScan(lib, 'FULL')}
-                              >
-                                <SyncIcon aria-hidden="true" />
-                                全量重扫
-                              </MenuItem>
-                              <MenuItem
-                                disabled={isScanning || isStarting}
-                                onClick={() => openTargetScanDialog(lib)}
-                              >
-                                <FolderOpenIcon aria-hidden="true" />
-                                扫描指定子目录…
-                              </MenuItem>
-                              {isScanning && (
+                              variant="destructive-outline"
+                            >
+                              <StopIcon aria-hidden="true" />
+                              停止
+                            </Button>
+                          ) : (
+                            <Button
+                              loading={isStarting}
+                              onClick={() => handleStartScan(lib, 'INCREMENTAL')}
+                              size="xs"
+                              type="button"
+                              variant="secondary"
+                            >
+                              <PlayArrowIcon aria-hidden="true" />
+                              扫描
+                            </Button>
+                          ))}
+
+                        <Menu>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                aria-label={`操作 ${lib.name}`}
+                                size="icon-sm"
+                                type="button"
+                                variant="ghost"
+                              />
+                            }
+                          >
+                            <EllipsisIcon aria-hidden="true" />
+                          </MenuTrigger>
+                          <MenuPopup align="end">
+                            {canScan && (
+                              <>
                                 <MenuItem
-                                  disabled={isCancelling}
-                                  onClick={() => onStopScan(lib.id)}
+                                  disabled={isScanning || isStarting}
+                                  onClick={() =>
+                                    handleStartScan(lib, 'INCREMENTAL')
+                                  }
+                                >
+                                  <PlayArrowIcon aria-hidden="true" />
+                                  增量扫描
+                                </MenuItem>
+                                <MenuItem
+                                  disabled={isScanning || isStarting}
+                                  onClick={() => handleStartScan(lib, 'FULL')}
+                                >
+                                  <SyncIcon aria-hidden="true" />
+                                  全量重扫
+                                </MenuItem>
+                                <MenuItem
+                                  disabled={isScanning || isStarting}
+                                  onClick={() => openTargetScanDialog(lib)}
+                                >
+                                  <FolderOpenIcon aria-hidden="true" />
+                                  扫描指定子目录…
+                                </MenuItem>
+                                {isScanning && (
+                                  <MenuItem
+                                    disabled={isCancelling}
+                                    onClick={() => onStopScan(lib.id)}
+                                    variant="destructive"
+                                  >
+                                    <StopIcon aria-hidden="true" />
+                                    停止扫描
+                                  </MenuItem>
+                                )}
+                              </>
+                            )}
+                            {canScan && canAdmin && <MenuSeparator />}
+                            {canAdmin && (
+                              <>
+                                <MenuItem onClick={() => openEditDialog(lib)}>
+                                  <PencilIcon aria-hidden="true" />
+                                  编辑曲库
+                                </MenuItem>
+                                <MenuItem
+                                  disabled={isToggling}
+                                  onClick={() => handleToggleEnabled(lib)}
+                                >
+                                  <PowerIcon aria-hidden="true" />
+                                  {lib.isEnabled ? '停用曲库' : '启用曲库'}
+                                </MenuItem>
+                                <MenuSeparator />
+                                <MenuItem
+                                  disabled={isScanning}
+                                  onClick={() => openDeleteDialog(lib)}
                                   variant="destructive"
                                 >
-                                  <StopIcon aria-hidden="true" />
-                                  停止扫描
+                                  <Trash2Icon aria-hidden="true" />
+                                  删除曲库
                                 </MenuItem>
-                              )}
-                            </>
-                          )}
-                          {canScan && canAdmin && <MenuSeparator />}
-                          {canAdmin && (
-                            <>
-                              <MenuItem onClick={() => openEditDialog(lib)}>
-                                <PencilIcon aria-hidden="true" />
-                                编辑曲库
-                              </MenuItem>
-                              <MenuItem
-                                disabled={isToggling}
-                                onClick={() => handleToggleEnabled(lib)}
-                              >
-                                <PowerIcon aria-hidden="true" />
-                                {lib.isEnabled ? '停用曲库' : '启用曲库'}
-                              </MenuItem>
-                              <MenuSeparator />
-                              <MenuItem
-                                disabled={isScanning}
-                                onClick={() => openDeleteDialog(lib)}
-                                variant="destructive"
-                              >
-                                <Trash2Icon aria-hidden="true" />
-                                删除曲库
-                              </MenuItem>
-                            </>
-                          )}
-                        </MenuPopup>
-                      </Menu>
-                    </TableRowControls>
-                  </TableCell>
-                </TableRow>
+                              </>
+                            )}
+                          </MenuPopup>
+                        </Menu>
+                      </TableRowControls>
+                    </TableCell>
+                </ContextMenuTrigger>
+                <ContextMenuPopup>{contextMenuItems}</ContextMenuPopup>
+                </ContextMenu>
               )
             })}
           </TableBody>

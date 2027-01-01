@@ -145,6 +145,13 @@ function start() {
       || ![state.hasTrack, state.isPlaying, state.canPrev, state.canNext].every(v => typeof v === 'boolean')) return
     updatePlayback(state)
   })
+  ipcMain.on(ipc.editAction, (event, action) => {
+    if (!trusted(event)) return
+    if (action === 'cut') contents.cut()
+    else if (action === 'copy') contents.copy()
+    else if (action === 'paste') contents.paste()
+    else if (action === 'selectAll') contents.selectAll()
+  })
 
   function saveBounds() {
     try {

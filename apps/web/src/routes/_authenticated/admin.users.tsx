@@ -31,6 +31,13 @@ import {
   ConnectedButtonGroupItem,
 } from '@/components/ui/button-group'
 import {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
+import {
   Dialog,
   DialogClose,
   DialogDescription,
@@ -443,104 +450,125 @@ function AdminUsersPage() {
             </TableHeader>
             <TableBody>
               {filteredUsers.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>
-                    <TableRowAction onClick={() => openEditDialog(item)}>
-                      <div className="flex items-center gap-2.5">
-                        <UserAvatar user={item} />
-                        <div className="flex min-w-0 max-w-28 flex-col leading-tight sm:max-w-40 xl:max-w-48">
-                          <span
-                            className="truncate font-medium text-sm"
-                            title={item.displayName}
-                          >
-                            {item.displayName}
-                          </span>
-                          <span
-                            className="truncate text-muted-foreground text-xs"
-                            title={`@${item.username}`}
-                          >
-                            @{item.username}
-                          </span>
+                <ContextMenu key={item.id}>
+                <ContextMenuTrigger render={<TableRow />}>
+                    <TableCell>
+                      <TableRowAction onClick={() => openEditDialog(item)}>
+                        <div className="flex items-center gap-2.5">
+                          <UserAvatar user={item} />
+                          <div className="flex min-w-0 max-w-28 flex-col leading-tight sm:max-w-40 xl:max-w-48">
+                            <span
+                              className="truncate font-medium text-sm"
+                              title={item.displayName}
+                            >
+                              {item.displayName}
+                            </span>
+                            <span
+                              className="truncate text-muted-foreground text-xs"
+                              title={`@${item.username}`}
+                            >
+                              @{item.username}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </TableRowAction>
-                  </TableCell>
-                  <TableCell className="hidden text-muted-foreground text-sm lg:table-cell">
-                    <span
-                      className="block max-w-48 truncate leading-normal xl:max-w-64"
-                      title={item.email ?? undefined}
-                    >
-                      {item.email ?? '—'}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    <Badge
-                      variant={item.role === 'ADMIN' ? 'info' : 'secondary'}
-                    >
-                      {formatRoleLabel(item.role)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-1.5 text-xs">
+                      </TableRowAction>
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground text-sm lg:table-cell">
                       <span
-                        aria-hidden="true"
-                        className={cn(
-                          'size-1.5 rounded-full',
-                          item.isActive ? 'bg-success' : 'bg-destructive',
-                        )}
-                      />
-                      <span
-                        className={
-                          item.isActive
-                            ? 'text-foreground'
-                            : 'text-muted-foreground'
-                        }
+                        className="block max-w-48 truncate leading-normal xl:max-w-64"
+                        title={item.email ?? undefined}
                       >
-                        {item.isActive ? '已启用' : '已禁用'}
+                        {item.email ?? '—'}
                       </span>
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden whitespace-nowrap text-muted-foreground text-xs tabular-nums xl:table-cell">
-                    {formatDateTime(item.lastLoginAt, '从未登录')}
-                  </TableCell>
-                  <TableCell className="text-end">
-                    <TableRowControls>
-                      <Menu>
-                        <MenuTrigger
-                          render={
-                            <Button
-                              aria-label={`操作 ${item.username}`}
-                              size="icon-sm"
-                              type="button"
-                              variant="ghost"
-                            />
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell">
+                      <Badge
+                        variant={item.role === 'ADMIN' ? 'info' : 'secondary'}
+                      >
+                        {formatRoleLabel(item.role)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1.5 text-xs">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'size-1.5 rounded-full',
+                            item.isActive ? 'bg-success' : 'bg-destructive',
+                          )}
+                        />
+                        <span
+                          className={
+                            item.isActive
+                              ? 'text-foreground'
+                              : 'text-muted-foreground'
                           }
                         >
-                          <EllipsisIcon aria-hidden="true" />
-                        </MenuTrigger>
-                        <MenuPopup align="end">
-                          <MenuItem onClick={() => openEditDialog(item)}>
-                            <PencilIcon aria-hidden="true" />
-                            编辑资料与权限
-                          </MenuItem>
-                          <MenuItem onClick={() => openResetDialog(item)}>
-                            <KeyRoundIcon aria-hidden="true" />
-                            重置密码
-                          </MenuItem>
-                          <MenuSeparator />
-                          <MenuItem
-                            disabled={item.id === currentUser.id}
-                            onClick={() => openDeleteDialog(item)}
-                            variant="destructive"
+                          {item.isActive ? '已启用' : '已禁用'}
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden whitespace-nowrap text-muted-foreground text-xs tabular-nums xl:table-cell">
+                      {formatDateTime(item.lastLoginAt, '从未登录')}
+                    </TableCell>
+                    <TableCell className="text-end">
+                      <TableRowControls>
+                        <Menu>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                aria-label={`操作 ${item.username}`}
+                                size="icon-sm"
+                                type="button"
+                                variant="ghost"
+                              />
+                            }
                           >
-                            <Trash2Icon aria-hidden="true" />
-                            删除用户
-                          </MenuItem>
-                        </MenuPopup>
-                      </Menu>
-                    </TableRowControls>
-                  </TableCell>
-                </TableRow>
+                            <EllipsisIcon aria-hidden="true" />
+                          </MenuTrigger>
+                          <MenuPopup align="end">
+                            <MenuItem onClick={() => openEditDialog(item)}>
+                              <PencilIcon aria-hidden="true" />
+                              编辑资料与权限
+                            </MenuItem>
+                            <MenuItem onClick={() => openResetDialog(item)}>
+                              <KeyRoundIcon aria-hidden="true" />
+                              重置密码
+                            </MenuItem>
+                            <MenuSeparator />
+                            <MenuItem
+                              disabled={item.id === currentUser.id}
+                              onClick={() => openDeleteDialog(item)}
+                              variant="destructive"
+                            >
+                              <Trash2Icon aria-hidden="true" />
+                              删除用户
+                            </MenuItem>
+                          </MenuPopup>
+                        </Menu>
+                      </TableRowControls>
+                    </TableCell>
+                </ContextMenuTrigger>
+                <ContextMenuPopup>
+                    <ContextMenuItem onClick={() => openEditDialog(item)}>
+                      <PencilIcon aria-hidden="true" />
+                      编辑资料与权限
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={() => openResetDialog(item)}>
+                      <KeyRoundIcon aria-hidden="true" />
+                      重置密码
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      disabled={item.id === currentUser.id}
+                      onClick={() => openDeleteDialog(item)}
+                      variant="destructive"
+                    >
+                      <Trash2Icon aria-hidden="true" />
+                      删除用户
+                    </ContextMenuItem>
+                </ContextMenuPopup>
+                </ContextMenu>
               ))}
             </TableBody>
           </Table>

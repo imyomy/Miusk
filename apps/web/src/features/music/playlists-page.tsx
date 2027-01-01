@@ -12,6 +12,7 @@ import FavoriteOutlineIcon from '~icons/material-symbols/favorite-outline-rounde
 import LockOutlineIcon from '~icons/material-symbols/lock-outline'
 import MoreHorizIcon from '~icons/material-symbols/more-horiz'
 import PlayIcon from '~icons/material-symbols/play-arrow-rounded'
+import PlaylistPlayIcon from '~icons/material-symbols/playlist-play-rounded'
 import PublicIcon from '~icons/material-symbols/public'
 import { PlaylistIcon } from '@/components/icons'
 import {
@@ -43,6 +44,15 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@/components/ui/menu'
+import {
+  ContextMenu,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import { toastManager } from '@/components/ui/toast'
 import { usePlayer } from '@/features/player/player-context'
 import { formatTotalDuration } from '@/lib/format'
@@ -115,12 +125,7 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
     setDeleteOpen(true)
   }
 
-  const handleQuickPlay = async (
-    event: React.MouseEvent<HTMLButtonElement>,
-    playlist: PlaylistResponse,
-  ) => {
-    event.preventDefault()
-    event.stopPropagation()
+  const quickPlay = async (playlist: PlaylistResponse) => {
     if (loadingPlayId) return
     setLoadingPlayId(playlist.id)
     try {
@@ -140,6 +145,15 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
     } finally {
       setLoadingPlayId(null)
     }
+  }
+
+  const handleQuickPlay = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    playlist: PlaylistResponse,
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    void quickPlay(playlist)
   }
 
   const handleConfirmDelete = async () => {
@@ -227,111 +241,155 @@ export function PlaylistsPage({ playlists, tab, user }: PlaylistsPageProps) {
               const canManage =
                 playlist.ownerUserId === user.id || user.role === 'ADMIN'
               return (
-                <div
-                  className="group flex flex-col gap-2.5 rounded-[20px] bg-card p-2.5 transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]"
-                  key={playlist.id}
-                >
-                  <div className="relative aspect-square w-full overflow-hidden rounded-[14px]">
-                    <Link
-                      aria-label={`打开歌单「${playlist.name}」`}
-                      className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                      params={{ playlistId: playlist.id }}
-                      to="/playlists/$playlistId"
-                    >
-                      <ArtworkImage
-                        artworkId={playlist.coverArtId}
-                        className="size-full rounded-[14px]"
-                        kind="playlist"
-                        size={384}
-                      />
-                    </Link>
-
-                    <Button
-                      aria-label={`播放歌单「${playlist.name}」`}
-                      className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
-                      disabled={playlist.songCount === 0}
-                      loading={loadingPlayId === playlist.id}
-                      onClick={(event) => handleQuickPlay(event, playlist)}
-                      size="icon-sm"
-                      type="button"
-                    >
-                      <PlayIcon aria-hidden="true" />
-                    </Button>
-                  </div>
-
-                  <div className="flex min-w-0 items-start justify-between gap-2 px-1 pb-0.5">
-                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <ContextMenu key={playlist.id}>
+                  <ContextMenuTrigger
+                    render={
+                      <div className="group flex flex-col gap-2.5 rounded-[20px] bg-card p-2.5 transition-[background-color,border-radius] duration-250 ease-spring hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]" />
+                    }
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden rounded-[14px]">
                       <Link
-                        className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
+                        aria-label={`打开歌单「${playlist.name}」`}
+                        className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                         params={{ playlistId: playlist.id }}
-                        title={playlist.name}
                         to="/playlists/$playlistId"
                       >
-                        {playlist.name}
+                        <ArtworkImage
+                          artworkId={playlist.coverArtId}
+                          className="size-full rounded-[14px]"
+                          kind="playlist"
+                          size={384}
+                        />
                       </Link>
-                      <div className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs tabular-nums">
-                        <span>{playlist.songCount} 首</span>
-                        {playlist.totalDurationMs > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {formatTotalDuration(playlist.totalDurationMs)}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <Badge size="sm" variant="secondary">
-                          {playlist.isPublic ? (
-                            <PublicIcon aria-hidden="true" className="size-3" />
-                          ) : (
-                            <LockOutlineIcon
-                              aria-hidden="true"
-                              className="size-3"
-                            />
-                          )}
-                          {playlist.isPublic ? '公开' : '私密'}
-                        </Badge>
-                        {!canManage && (
-                          <span className="truncate text-muted-foreground text-xs">
-                            {playlist.ownerUsername}
-                          </span>
-                        )}
-                      </div>
+
+                      <Button
+                        aria-label={`播放歌单「${playlist.name}」`}
+                        className="absolute end-2 bottom-2 shadow-lg/20 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto transition-[opacity,translate,border-radius] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+                        disabled={playlist.songCount === 0}
+                        loading={loadingPlayId === playlist.id}
+                        onClick={(event) => handleQuickPlay(event, playlist)}
+                        size="icon-sm"
+                        type="button"
+                      >
+                        <PlayIcon aria-hidden="true" />
+                      </Button>
                     </div>
 
-                    {canManage && (
-                      <Menu>
-                        <MenuTrigger
-                          render={
-                            <Button
-                              aria-label={`「${playlist.name}」更多操作`}
-                              size="icon-xs"
-                              type="button"
-                              variant="ghost"
-                            />
-                          }
+                    <div className="flex min-w-0 items-start justify-between gap-2 px-1 pb-0.5">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <Link
+                          className="truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:underline"
+                          params={{ playlistId: playlist.id }}
+                          title={playlist.name}
+                          to="/playlists/$playlistId"
                         >
-                          <MoreHorizIcon aria-hidden="true" />
-                        </MenuTrigger>
-                        <MenuPopup align="end">
-                          <MenuItem onClick={() => openEditDialog(playlist)}>
-                            <EditOutlineIcon aria-hidden="true" />
-                            编辑歌单
-                          </MenuItem>
-                          <MenuSeparator />
-                          <MenuItem
-                            onClick={() => openDeleteDialog(playlist)}
-                            variant="destructive"
+                          {playlist.name}
+                        </Link>
+                        <div className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs tabular-nums">
+                          <span>{playlist.songCount} 首</span>
+                          {playlist.totalDurationMs > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {formatTotalDuration(playlist.totalDurationMs)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <Badge size="sm" variant="secondary">
+                            {playlist.isPublic ? (
+                              <PublicIcon aria-hidden="true" className="size-3" />
+                            ) : (
+                              <LockOutlineIcon
+                                aria-hidden="true"
+                                className="size-3"
+                              />
+                            )}
+                            {playlist.isPublic ? '公开' : '私密'}
+                          </Badge>
+                          {!canManage && (
+                            <span className="truncate text-muted-foreground text-xs">
+                              {playlist.ownerUsername}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {canManage && (
+                        <Menu>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                aria-label={`「${playlist.name}」更多操作`}
+                                size="icon-xs"
+                                type="button"
+                                variant="ghost"
+                              />
+                            }
                           >
-                            <DeleteOutlineIcon aria-hidden="true" />
-                            删除歌单
-                          </MenuItem>
-                        </MenuPopup>
-                      </Menu>
+                            <MoreHorizIcon aria-hidden="true" />
+                          </MenuTrigger>
+                          <MenuPopup align="end">
+                            <MenuItem onClick={() => openEditDialog(playlist)}>
+                              <EditOutlineIcon aria-hidden="true" />
+                              编辑歌单
+                            </MenuItem>
+                            <MenuSeparator />
+                            <MenuItem
+                              onClick={() => openDeleteDialog(playlist)}
+                              variant="destructive"
+                            >
+                              <DeleteOutlineIcon aria-hidden="true" />
+                              删除歌单
+                            </MenuItem>
+                          </MenuPopup>
+                        </Menu>
+                      )}
+                    </div>
+                  </ContextMenuTrigger>
+                  <ContextMenuPopup>
+                    <ContextMenuGroup>
+                      <ContextMenuGroupLabel className="max-w-full truncate">
+                        {playlist.name}
+                      </ContextMenuGroupLabel>
+                    </ContextMenuGroup>
+                    <ContextMenuItem
+                      disabled={playlist.songCount === 0}
+                      onClick={() => void quickPlay(playlist)}
+                    >
+                      <PlayIcon aria-hidden="true" />
+                      播放歌单
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        void navigate({
+                          to: '/playlists/$playlistId',
+                          params: { playlistId: playlist.id },
+                        })
+                      }
+                    >
+                      <PlaylistPlayIcon aria-hidden="true" />
+                      打开歌单
+                    </ContextMenuItem>
+                    {canManage && (
+                      <>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onClick={() => openEditDialog(playlist)}>
+                          <EditOutlineIcon aria-hidden="true" />
+                          编辑歌单
+                        </ContextMenuItem>
+                        <ContextMenuItem
+                          onClick={() => openDeleteDialog(playlist)}
+                          variant="destructive"
+                        >
+                          <DeleteOutlineIcon aria-hidden="true" />
+                          删除歌单
+                        </ContextMenuItem>
+                      </>
                     )}
-                  </div>
-                </div>
+                  </ContextMenuPopup>
+                </ContextMenu>
               )
             })}
           </div>
