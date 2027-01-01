@@ -55,6 +55,7 @@ Service Worker 只预缓存应用壳和静态资源（`/assets/`、`index.html`�
     --persist-to /tmp/miusk-wrangler-state --ip 127.0.0.1 --port 8787
   bash scripts/browser-smoke.sh --web-url http://127.0.0.1:8787 --skip-build
   ```
+- **Vercel**：根仓库 `vercel.json` 以纯静态方式托管同一份 `dist/`，构建时跳过预压缩（不生成 `.br`/`.gz`）并移除 `.assetsignore`；仅 SPA 路由回退 `index.html`，`/api`、`/rest` 等后端路径不代理，连接与跨源 CORS 要求同上。
 - 任意静态服务器均可托管 `dist/`：把 SPA 路由回退到 `index.html`，为 `/assets/` 设置长期不可变缓存，为 `sw.js`、`offline.html`、`manifest.webmanifest` 与 `index.html` 设置 `no-cache`，并对预压缩 `.br`/`.gz` 设置对应 `Content-Encoding`；不要把服务端秘密、`.env` 或构建缓存放入静态目录。
 
 ## 环境变量

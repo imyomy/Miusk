@@ -60,6 +60,7 @@ Miusk/
 ├── build.gradle.kts / settings.gradle.kts / gradle/libs.versions.toml
 ├── Dockerfile / Dockerfile.web / docker-compose.yml / .dockerignore / .env.example
 ├── wrangler.jsonc                       # Cloudflare Workers Static Assets 纯静态配置
+├── vercel.json                          # Vercel 纯静态 SPA 托管配置（无 API 代理）
 ├── scripts/browser-smoke.sh             # 隔离真实浏览器验收脚本
 ├── scripts/desktop-smoke.sh             # 隔离真实 Electron 桌面端验收脚本
 ├── deploy/release/                      # 发布 Compose、低内存覆盖与备份脚本
@@ -82,7 +83,7 @@ Miusk/
    - Bearer 访问令牌只保存在内存；Web 将轮换后的刷新令牌存入当前标签页的 `sessionStorage`，绑定服务器、账号和会话，用于刷新页面后恢复登录。桌面端不写 `sessionStorage`，而是由主进程经 `safeStorage` 异步加密写入 `session.json`（禁止明文落盘，无安全密钥环时仅保留在内存并提示用户）。服务器地址与设备 ID 保存在 `localStorage`；播放器队列与进度按服务器和账号另行留存。`api-client` 不直接读写浏览器存储。
    - 桌面端（`apps/desktop`）复用 `apps/web/dist` 与 `@miusk/api-client`，生产打包通过特权自定义协议 `miusk://app` 提供静态页面（强制忽略 `MIUSK_DESKTOP_DEV_URL`），并由主进程在探测兼容后仅对当前服务器的 `/api/v<major>/` 前缀做受控 CORS 适配；桌面 Bridge 契约统一维护在 `packages/shared/src/desktop.ts`。
    - 登录/注册页与静态域首次连接：默认探测同源，未配置时浏览器需在登录页填写并确认后端地址；`VITE_MIUSK_SERVER_URL` 只提供构建时默认值。跨源需配置后端 `MIUSK_CORS_ALLOWED_HOSTS`，HTTPS 页面不能直接访问 HTTP 局域网服务器。
-   - 自托管 Web 镜像使用 Caddy 提供静态资源与 SPA 深链，并将同源 `/api/*` 透明反代到 Ktor；后端也可通过显式 `MIUSK_WEB_DIR` 可选托管同一份 `dist/`（默认关闭，保留 API-only `GET /`）。Cloudflare Workers 仅使用 Static Assets（`wrangler.jsonc`，无 API 中转），静态资源通过 `.assetsignore` 排除预压缩 sidecar 与敏感文件。
+   - 自托管 Web 镜像使用 Caddy 提供静态资源与 SPA 深链，并将同源 `/api/*` 透明反代到 Ktor；后端也可通过显式 `MIUSK_WEB_DIR` 可选托管同一份 `dist/`（默认关闭，保留 API-only `GET /`）。Cloudflare Workers 仅使用 Static Assets（`wrangler.jsonc`，无 API 中转），静态资源通过 `.assetsignore` 排除预压缩 sidecar 与敏感文件。Vercel 使用根目录 `vercel.json` 纯静态托管 `apps/web/dist`（跳过预压缩并移除 `.assetsignore`，仅 SPA 路由回退 `index.html`，同样无 API 代理）。
    - SSE 扫描进度、直连音频 Range、图片 Blob 与播放票据均由浏览器通过 `@miusk/api-client` 直接请求 Ktor；不要再添加 BFF/raw API route 代理层。
 2. **音频标签引擎**：`miusk-tagger/` 为自研纯 Kotlin 零运行时依赖库，支持 MP3、FLAC、MP4/M4A、Ogg（Vorbis、Opus、FLAC）、AAC（ADTS）、WAV（含 RF64/BW64）与 DSF 的解析，支持标准 FLAC、MP3 与 RIFF WAV 的校验、备份与原子写回；已具备独立 Gradle 配置并按 Git Submodule 方式维护。
 3. **音乐库与扫描**：`page.yomy.library` 负责本地曲库扫描、封面与歌词、元数据编辑与字段锁、SQLite FTS5 `trigram` 检索（1–2 字短词回退 `LIKE`）。收藏、歌单和播放记录在 `page.yomy.collection`，OpenSubsonic 路由在 `page.yomy.subsonic`。

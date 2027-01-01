@@ -97,6 +97,7 @@ dist-ssr/
 .tanstack/
 .nitro/
 .output/
+.vercel/
 .vinxi/
 .parcel-cache/
 .eslintcache
@@ -154,3 +155,4 @@ coverage/
 # ------------------------------------------------------------------------------
 docker-compose.override.yml
 compose.override.yml
+.vercel

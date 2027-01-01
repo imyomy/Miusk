@@ -98,9 +98,11 @@ test('Caddyfile proxies only /api, serves health, precompressed assets and SPA d
 test('Workers Static Assets config stays assets-only with SPA fallback and ignored sidecars/secrets', async () => {
   const raw = await readFile(new URL('../../../wrangler.jsonc', import.meta.url), 'utf8')
   const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, '')) as {
+    name?: string
     main?: string
     assets?: { directory?: string; not_found_handling?: string }
   }
+  expect(config.name).toBe('miusk')
   expect(config.main).toBeUndefined()
   expect(config.assets?.directory).toBe('./apps/web/dist')
   expect(config.assets?.not_found_handling).toBe('single-page-application')
@@ -109,6 +111,41 @@ test('Workers Static Assets config stays assets-only with SPA fallback and ignor
   for (const pattern of ['*.br', '*.gz', '*.map', '.env', '.env.*', '*.pem', '*.key', '*.db']) {
     expect(ignore.split(/\r?\n/)).toContain(pattern)
   }
+})
+
+test('vercel.json hosts the static SPA without API proxying and with cache headers', async () => {
+  const config = JSON.parse(await readFile(new URL('../../../vercel.json', import.meta.url), 'utf8')) as {
+    framework?: string | null
+    installCommand?: string
+    buildCommand?: string
+    outputDirectory?: string
+    rewrites?: { source?: string; destination?: string }[]
+    headers?: { source: string; headers: { key: string; value: string }[] }[]
+  }
+  expect(config.framework).toBeNull()
+  expect(config.installCommand).toBe('bun install --frozen-lockfile --filter @miusk/web')
+  expect(config.buildCommand).toBe('bun --filter @miusk/web build:vite && rm -f apps/web/dist/.assetsignore')
+  expect(config.outputDirectory).toBe('apps/web/dist')
+
+  // The only rewrite is the SPA fallback: it never captures backend paths or root-level static files.
+  const [rewrite] = config.rewrites ?? []
+  expect(rewrite?.destination).toBe('/index.html')
+  const spaRoute = new RegExp(`^${rewrite?.source}$`)
+  for (const path of ['/', '/tracks', '/albums/abc-123', '/albums/track.v1']) {
+    expect(spaRoute.test(path)).toBe(true)
+  }
+  for (const path of [
+    '/api', '/api/info', '/rest/ping', '/health', '/openapi', '/swagger',
+    '/assets/missing.js', '/missing.css',
+  ]) {
+    expect(spaRoute.test(path)).toBe(false)
+  }
+
+  const cacheControl = (source: string) =>
+    config.headers?.find((rule) => rule.source === source)?.headers.find((h) => h.key === 'Cache-Control')?.value
+  expect(cacheControl('/assets/(.*)')).toBe('public, max-age=31536000, immutable')
+  expect(cacheControl('/(favicon\\.ico|favicon\\.svg|apple-touch-icon\\.png|icon-.*\\.png)')).toBe('public, max-age=3600')
+  expect(cacheControl('/(index\\.html|sw\\.js|offline\\.html|manifest\\.webmanifest)')).toBe('no-cache')
 })
 
 const caddy = Bun.which('caddy')

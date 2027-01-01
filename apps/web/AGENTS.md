@@ -108,7 +108,7 @@ apps/web/
    - 新增曲库、扫描、刮削、歌单、插件、播放器等业务模块优先按域聚拢在 `src/features/<domain>/`，`routes/` 保持薄壳。
    - 图片（缩略图/原图、头像、匹配封面、MediaSession）统一经 `api/media.ts` 的 `getImageUrlStore(client)` 租约获取 Blob URL，并在 effect cleanup 中释放。租约同步返回，`url` 为异步结果，未完成的请求在最后一个租约释放时取消，已加载的 Blob URL 与 `204` 空头像结果在当前会话内通过有限容量 LRU 复用，并在登出/切号/切换服务器时同步撤销。
    - Service Worker 只缓存静态资源与离线回退；受保护数据、播放票据、音频与 `/api/` 一律不缓存。
-   - 可使用 Caddy（`Caddyfile`，`/api/*` 透明反代）、Ktor `MIUSK_WEB_DIR` 或 Cloudflare Workers Static Assets（根 `wrangler.jsonc`）托管同一份 `dist/`；Workers 仅静态托管不中转 API，`public/.assetsignore` 保证不发布预压缩 sidecar 与敏感文件。
+   - 可使用 Caddy（`Caddyfile`，`/api/*` 透明反代）、Ktor `MIUSK_WEB_DIR` 或 Cloudflare Workers Static Assets（根 `wrangler.jsonc`）托管同一份 `dist/`；Workers 仅静态托管不中转 API，`public/.assetsignore` 保证不发布预压缩 sidecar 与敏感文件。根 `vercel.json` 同样纯静态托管 `dist/`（构建时跳过预压缩并移除 `.assetsignore`，仅 SPA 路由回退 `index.html`），不代理 `/api`。
    - 播放器状态由 `features/player/player-context.tsx` 管理。队列可重复收录同一曲目，恢复时用队列索引区分。持久化由 `player-storage.ts` 与 `playback-writer.ts` 处理，恢复、媒体事件和自动切歌都不能抢走其他标签页的写入权。
 4. **TypeScript 严格规则**：
    - `tsconfig.json` 开启了 `verbatimModuleSyntax: true`、`noUnusedLocals: true`、`noUnusedParameters: true`；纯类型导入必须使用 `import type`。
