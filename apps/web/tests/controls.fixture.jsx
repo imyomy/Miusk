@@ -104,17 +104,17 @@ async function runSpace() {
       <button id="start-space" type="button" onClick={() => player.playQueue([a, b])}>start</button>
     </PlayerProvider>,
   )
-  await wait(50)
+  await waitUntil(() => player, 'space player missing')
   flushSync(() => player.playQueue([a, b]))
-  await wait(50)
+  await waitUntil(() => player.isPlaying, 'space playback did not start')
   const media = document.querySelector('audio')
   check(!media.paused, 'initial playback missing paused=' + media.paused + ' plays=' + plays)
   const before = plays
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
-  await wait()
+  await waitUntil(() => !player.isPlaying, 'space pause did not settle')
   check(media.paused && plays === before, 'space did not pause')
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
-  await wait()
+  await waitUntil(() => player.isPlaying, 'space resume did not settle')
   check(!media.paused && plays === before + 1, 'space did not play')
   const count = plays
   document.querySelector('#space-input').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
@@ -171,18 +171,17 @@ async function runSlider() {
       </div>
     </PlayerProvider>,
   )
-  await wait(50)
+  await waitUntil(() => player, 'slider player missing')
   flushSync(() => player.playQueue([a]))
-  await wait(50)
+  await waitUntil(() => player.isPlaying, 'slider playback did not start')
   const media = document.querySelector('audio')
   media.dispatchEvent(new Event('loadedmetadata'))
   media.currentTime = 10
   flushSync(() => media.dispatchEvent(new Event('timeupdate')))
-  await wait()
+  await waitUntil(() => shownSeconds() === 10, 'slider initial value ' + shownSeconds())
   const thumb = document.querySelector('[data-slot="slider-thumb"]')
   const control = document.querySelector('[data-slot="slider-control"]')
   check(thumb && control, 'slider missing')
-  check(shownSeconds() === 10, 'slider initial value ' + shownSeconds())
   const rect = control.getBoundingClientRect()
   check(rect.width > 0, 'slider has no width')
   const pointer = (type, ratio, buttons) => control.dispatchEvent(new PointerEvent(type, {
@@ -686,6 +685,7 @@ async function run() {
     ['lyrics-slow', runLyricsSlow],
   ]) {
     try {
+      player = undefined
       root = createRoot(container)
       const result = await fn()
       if (result !== 'ok') throw new Error(result)

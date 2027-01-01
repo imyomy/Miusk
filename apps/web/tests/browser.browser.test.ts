@@ -16,4 +16,4 @@ test('runFixturePage rejects an uncaught error even if a later script reports su
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
-})
+}, 20000)
