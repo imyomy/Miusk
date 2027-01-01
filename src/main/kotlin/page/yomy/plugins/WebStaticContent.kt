@@ -12,6 +12,7 @@ import io.ktor.http.withCharset
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.http.content.LocalFileContent
+import io.ktor.server.http.content.suppressCompression
 import io.ktor.server.plugins.NotFoundException
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
@@ -66,6 +67,8 @@ internal class WebStaticContent(webDir: String) {
     }
 
     private suspend fun serveFile(call: ApplicationCall, file: Path) {
+        // 静态文件只走预压缩侧车，无侧车时原样返回，不做动态 gzip。
+        call.suppressCompression()
         val relativePath = root.relativize(file).joinToString("/")
         val contentType = contentTypeFor(relativePath)
         val sourceAttrs = readRegularFileAttributes(file) ?: notFound()
@@ -90,10 +93,14 @@ internal class WebStaticContent(webDir: String) {
         val etag = "W/\"${size.toString(16)}-${lastModifiedMs.toString(16)}${encoding?.let { "-$it" }.orEmpty()}\""
 
         call.response.header(HttpHeaders.CacheControl, cacheControlFor(relativePath))
-        call.response.header(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
         call.response.header(HttpHeaders.ETag, etag)
         call.response.header(HttpHeaders.LastModified, GMTDate(lastModifiedMs).toHttpDate())
         encoding?.let { call.response.header(HttpHeaders.ContentEncoding, it) }
+        // 选中侧车或类型可压缩时，响应随 Accept-Encoding 变化；304 与 HEAD 没有响应体可供 VaryAcceptEncoding 判断，
+        // 因此在这里统一设置。图片等不可压缩类型不带 Vary。
+        if (encoding != null || contentType.isCompressible()) {
+            call.response.header(HttpHeaders.Vary, HttpHeaders.AcceptEncoding)
+        }
 
         if (matchesIfNoneMatch(call.request.headers[HttpHeaders.IfNoneMatch], etag)) {
             call.respond(HttpStatusCode.NotModified)
