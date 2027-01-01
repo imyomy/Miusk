@@ -101,7 +101,7 @@ async function main() {
     const request = window.__ticketRequests[index]
     request.resolve({
       trackId: request.trackId,
-      url: 'data:audio/wav;base64,UklGRg==',
+      url: 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==',
       expiresAt,
     })
   }
@@ -196,7 +196,7 @@ async function main() {
   check(window.__toasts.length === 1, 'stale error toasted the new track')
   resolveTicket(4)
   await wait()
-  check(media.getAttribute('src') === 'data:audio/wav;base64,UklGRg==', 'new audio source missing')
+  check(media.getAttribute('src') === 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==', 'new audio source missing')
   check(plays === 2, 'new track did not start once: ' + plays)
   flushSync(() => media.dispatchEvent(new Event('loadedmetadata')))
   flushSync(() => media.dispatchEvent(new Event('playing')))
@@ -232,7 +232,7 @@ async function main() {
     restoreTickets.push(trackId)
     return {
       trackId,
-      url: 'data:audio/wav;base64,UklGRg==',
+      url: 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==',
       expiresAt: Date.now() + 120000,
     }
   }
@@ -253,7 +253,7 @@ async function main() {
   // A session change stops a resumed player immediately.
   window.__ticketClient.media.createPlaybackTicket = async (trackId) => ({
     trackId,
-    url: 'data:audio/wav;base64,UklGRg==',
+    url: 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==',
     expiresAt: Date.now() + 120000,
   })
   const secondRoot = createRoot(document.body.appendChild(document.createElement('main')))
@@ -273,7 +273,7 @@ async function main() {
   flushSync(() => secondMedia.dispatchEvent(new Event('loadedmetadata')))
   check(plays === playsBeforeStop && secondMedia.currentTime === 0 && player.currentTime === 0,
     'late ticket resumed playback or restored a seek after stop')
-  check(secondMedia.getAttribute('src') === 'data:audio/wav;base64,UklGRg==', 'second track did not start')
+  check(secondMedia.getAttribute('src') === 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==', 'second track did not start')
   const pausesBeforeSession = window.__pauses
   flushSync(() => secondRoot.render(
     <PlayerProvider key="u3" serverUrl="https://music.example" userId="u3">

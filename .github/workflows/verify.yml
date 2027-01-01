@@ -35,6 +35,10 @@ jobs:
           bun run build:web
           apps/web/node_modules/.bin/tsc -p packages/shared/tsconfig.json
           bun run typecheck:web
+      - name: Typecheck and test desktop
+        run: |
+          bun run typecheck:desktop
+          bun run test:desktop
       - name: Test Web, media writeback, player and lyrics
         run: |
           if ! chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser); then

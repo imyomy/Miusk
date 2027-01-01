@@ -38,6 +38,7 @@ export function DesktopEditContextMenu() {
     if (!contextMenu) return
     const close = () => setMenu(null)
     const onContextMenu = (event: MouseEvent) => {
+      setMenu(null)
       lastContextMenu.current = { clientX: event.clientX, clientY: event.clientY, ts: performance.now() }
     }
     const unsubscribe = contextMenu.onEditMenu((request) => {
@@ -48,8 +49,8 @@ export function DesktopEditContextMenu() {
         ...request,
         clientX: fresh ? recent.clientX : request.x,
         clientY: fresh ? recent.clientY : request.y,
-        target: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-        selection: captureSelection(),
+        target: request.isEditable && document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        selection: request.isEditable ? captureSelection() : null,
       })
     })
     window.addEventListener('contextmenu', onContextMenu, true)

@@ -47,6 +47,11 @@ Object.defineProperty(HTMLMediaElement.prototype, 'readyState', {
   configurable: true,
   get() { return this.__readyState ?? 4 },
 })
+Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+  configurable: true,
+  get() { return this.__currentTime ?? 0 },
+  set(value) { this.__currentTime = Number(value) || 0 },
+})
 HTMLMediaElement.prototype.play = async function () {
   this.__paused = false
   plays++

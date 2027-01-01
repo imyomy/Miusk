@@ -22,7 +22,7 @@ test('player transitions and delayed lyrics binding in Chromium', async () => {
               export const toastManager = { add() {} }
               const ticketClient = {
                 collection: { submitPlayBatch: async (payload) => { for (const event of payload.events) window.playEvents.push({ source: payload.source, expectedUserId: payload.expectedUserId, ...event }); return { accepted: payload.events.length, skipped: 0 } } },
-                media: { createPlaybackTicket: async (trackId) => ({ trackId, url: 'data:audio/wav;base64,UklGRg==', expiresAt: Date.now() + 120000 }), requestArtwork: async () => new Response(null, { status: 404 }), requestAvatar: async () => new Response(null, { status: 404 }), requestMatchCover: async () => new Response(null, { status: 404 }) },
+                media: { createPlaybackTicket: async (trackId) => ({ trackId, url: 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==', expiresAt: Date.now() + 120000 }), requestArtwork: async () => new Response(null, { status: 404 }), requestAvatar: async () => new Response(null, { status: 404 }), requestMatchCover: async () => new Response(null, { status: 404 }) },
               }
               export const getApiClient = async () => ticketClient
               export const formatApiError = (error) => error instanceof Error && error.message ? error.message : '操作失败'

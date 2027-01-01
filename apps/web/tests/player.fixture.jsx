@@ -9,6 +9,11 @@ let player
 let plays = 0
 HTMLMediaElement.prototype.play = async () => { plays++ }
 HTMLMediaElement.prototype.load = () => {}
+Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+  configurable: true,
+  get() { return this.__currentTime ?? 0 },
+  set(value) { this.__currentTime = Number(value) || 0 },
+})
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 function Probe() {
