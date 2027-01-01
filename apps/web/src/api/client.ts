@@ -58,7 +58,7 @@ export async function ensureConnection(): Promise<ApiConnection> {
   throw new MiuskApiError({
     status: 503,
     code: 'BACKEND_UNAVAILABLE',
-    message: '服务器连接已中断',
+    message: snapshot.status === 'idle' ? '请先连接服务器' : '服务器连接已中断',
   })
 }
 

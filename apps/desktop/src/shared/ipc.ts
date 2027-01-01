@@ -1,0 +1,18 @@
+export const ipc = {
+  probe: 'server:probe',
+  reset: 'server:reset',
+  load: 'session:load',
+  save: 'session:save',
+  clear: 'session:clear',
+  theme: 'theme:sync',
+  playback: 'playback:update',
+  command: 'playback:command',
+  settings: 'settings:get',
+  update: 'settings:update',
+  window: 'window:get',
+  minimize: 'window:minimize',
+  toggleMaximize: 'window:toggle-maximize',
+  close: 'window:close',
+  state: 'window:state',
+  navigate: 'window:navigate',
+} as const

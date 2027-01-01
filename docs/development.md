@@ -28,6 +28,24 @@ bun run dev:web
 
 也可由 Ktor 自身可选托管构建产物：先执行 `bun run build:web`，再以 `MIUSK_WEB_DIR=apps/web/dist` 启动后端并访问 `http://localhost:8080`。未设置 `MIUSK_WEB_DIR` 时 `GET /` 保持原 `Miusk Server` 响应，不改变 API-only 行为；`MIUSK_WEB_DIR` 必须指向独立的 `dist` 目录（含 `index.html`），不要指向仓库根目录或数据目录。
 
+### 桌面客户端（Electron）
+
+`@miusk/desktop` 位于 `apps/desktop`，直接复用 `apps/web/dist` 与 `@miusk/api-client`。在仓库根目录运行：
+
+```bash
+bun run dev:desktop        # 启动内置 Vite 并拉起 Electron（可用 MIUSK_DESKTOP_DEV_URL 指向外部开发服）
+bun run build:desktop      # 构建 Web 静态产物并打包主进程/Preload 到 apps/desktop/dist/
+bun run typecheck:desktop  # 桌面端类型检查
+bun run test:desktop       # 桌面端单元测试
+bun run pack:desktop       # 生成未压缩目录包（--dir）
+bun run dist:desktop       # 按当前平台生成安装包（输出到 apps/desktop/release/）
+```
+
+- 生产打包通过特权自定义协议 `miusk://app` 加载内置页面，并强制忽略 `MIUSK_DESKTOP_DEV_URL`；主进程在确认服务器版本兼容后，仅对当前服务器的 `/api/v<major>/` 前缀开放受控 CORS 适配，切换或重置服务器时立即撤销。
+- 刷新令牌不写入 `sessionStorage`，而是由主进程通过 Electron `safeStorage` 异步加密保存至 `userData/session.json`（权限 `0o600`），禁止明文落盘；无可用加密后端或 Linux 回退到 `basic_text` 时仅保存在进程内存并提示用户重启后重新登录。
+- Linux 下若未显式传入 `--password-store`，且当前桌面环境不在 Chromium 原生白名单内（例如 `niri`、`Hyprland`、`Sway`、`i3`），主进程会在启动时检查当前活跃的 D-Bus session 服务并按 `org.freedesktop.secrets`（`gnome-libsecret`）> `org.kde.kwalletd6`（`kwallet6`）> `org.kde.kwalletd5`（`kwallet5`）自动选择安全后端；需要覆盖时可直接传 `--password-store=<backend>`。
+- 桌面端可选环境变量：`MIUSK_SERVER_URL`（默认服务器地址）、`MIUSK_DESKTOP_DEV_URL`（仅开发态生效）、`MIUSK_DESKTOP_USER_DATA_DIR`（覆写数据目录）、`MIUSK_DESKTOP_DISABLE_TRAY=1`（禁用托盘）、`ELECTRON_OZONE_PLATFORM_HINT`（覆盖 Linux Ozone 平台提示）。更多细节见 [apps/desktop/AGENTS.md](../apps/desktop/AGENTS.md)。
+
 ## Docker 部署与本地构建
 
 根目录 `docker-compose.yml` 保留本地构建流程，会分别用 `Dockerfile` 和 `Dockerfile.web` 构建后端与 Web 生产镜像。后端 JSON/OpenSubsonic/SSE/Range 与 Web 的 Caddy 静态服务/同源 `/api/*` 反代在两个独立容器中运行，均以非 root 用户 `miusk` 启动。浏览器只访问 Web 容器并直连同一容器的 `/api/*`（由 Caddy 透明转发到 Ktor），不再经过 Node/SSR/BFF。音乐目录固定只读挂载，SQLite、封面原件、插件和缓存落在持久化目录。
@@ -167,7 +185,7 @@ Web 管理后台是纯静态 Vite SPA，全部业务请求由浏览器经 `@mius
 - **同源部署**（Ktor 自身通过 `MIUSK_WEB_DIR` 托管 `dist/`，或 Caddy/Nginx/反向代理把静态 Web 与 `/api/*` 放在同一源）：无跨源限制，探测、媒体 Range、封面与 SSE 都可同源直连；这是自托管验收的首选路径。Ktor 托管默认关闭，显式 `MIUSK_WEB_DIR` 才启用，且不服务 `/api`、`/rest`、`/health`、`/openapi`、非 GET 或缺失静态资源的 HTML 回退。
 - **独立/跨源静态部署**（静态域与 Ktor 源不同，包括 Cloudflare Workers Static Assets、独立 Caddy/Nginx 静态站）：静态域只托管 Web `dist/`，不提供 API 中转；浏览器第一次打开登录/注册页时默认探测同源失败属于正常现象，需在页面「服务器地址」填写并确认 Ktor 地址（或通过 `VITE_MIUSK_SERVER_URL` 提供构建时默认值）。服务端必须通过 CORS 允许该 Web 来源及所需请求头；默认 `MIUSK_CORS_ALLOWED_HOSTS=*` 可放行无凭据的探测和 Bearer 请求，但建议显式列出可信来源以收紧权限。Bearer 鉴权不依赖 Cookie，无需开启 `MIUSK_CORS_ALLOW_CREDENTIALS`；若确实要启用跨源 Cookie，必须使用明确来源并设置 `MIUSK_CORS_ALLOW_CREDENTIALS=true`，不能配合 `*`。浏览器会因 CORS 预检或响应头缺失把探测报为 `network-error`，调用方应提示部署者检查 CORS 配置，不得当作兼容或默默改用代理回退。
 - **Cloudflare Workers Static Assets**：根目录 `wrangler.jsonc` 仅配置静态 `assets`（目录 `apps/web/dist`、`not_found_handling: single-page-application`），不提供 Worker 脚本或 API 代理；`public/.assetsignore` 会排除 `*.br`/`*.gz` 等预压缩 sidecar、source map、环境文件、密钥和数据库等敏感内容。部署前自行确认仅上传静态 `dist/`；本地需用 Node.js 运行 Wrangler（Bun 运行时下 `--local` 转发会返回 503）：`npx wrangler dev --config wrangler.jsonc --local --live-reload=false --persist-to <tmp> --ip 127.0.0.1 --port <port>`，再用 `bash scripts/browser-smoke.sh --web-url http://127.0.0.1:<port> --skip-build` 做真实浏览器跨源/深链验收。该静态域下的 `/api/*` 不会代理到 Ktor，必须由浏览器选择后端地址。
-- **HTTPS 与混合内容**：HTTPS 页面访问 `http://` 局域网服务器受浏览器混合内容与私有网络访问策略限制，常见浏览器会拦截并在探测中表现为 `network-error`（不同浏览器/上下文可能放行回环地址或要求权限提示，不能假定必然可用）。要求可靠访问时，应通过浏览器信任证书的 HTTPS 反向代理暴露服务器，或在 Electron 内使用受控本地代理；不得把页面或请求静默降级到 HTTP，自签名证书也需由浏览器/设备显式信任。
+- **HTTPS 与混合内容**：HTTPS 页面访问 `http://` 局域网服务器受浏览器混合内容与私有网络访问策略限制，常见浏览器会拦截并在探测中表现为 `network-error`（不同浏览器/上下文可能放行回环地址或要求权限提示，不能假定必然可用）。要求可靠访问时，应通过浏览器信任证书的 HTTPS 反向代理暴露服务器，或直接使用 Electron 桌面端（`miusk://app` 配合主进程受控 CORS 适配）；不得把页面或请求静默降级到 HTTP，自签名证书也需由浏览器/设备显式信任。
 - **局域网访问**：直接运行后端时 `MIUSK_HOST` 默认 `0.0.0.0`（已监听所有网卡）；Docker Compose 中容器内仍监听 `0.0.0.0`，但宿主机端口由 `MIUSK_BACKEND_BIND` 控制，默认只映射 `127.0.0.1`，需局域网访问时显式改为 `0.0.0.0`。同时放通防火墙，并使用其他设备可达的 IP/主机名与匹配证书的地址。不要把只在服务器本机有效的 `localhost` 配给远程客户端；失败按 `network-error` 提示检查绑定、网络、浏览器策略与证书。
 - **部署限制**：同一标签页刷新可恢复有效会话，换设备或清除站点存储后需重新登录；多个 Ktor 实例间播放票据不共享，需粘性会话或由客户端重新申请；反向代理/CDN 需自行脱敏 `/api/v1/playback/` 路径并避免缓存私有音频/票据（Caddy 配置已禁用访问日志并过滤运行时日志中的 URI/凭据）。
 
@@ -264,6 +282,18 @@ bash scripts/browser-smoke.sh --web-url http://127.0.0.1:8787 --skip-build
 ```
 
 脚本通过 Playwright 启动 Chromium，运行前需执行 `bunx playwright install chromium`，或通过 `CHROME_BIN` 指定系统 Chrome/Chromium 可执行文件。验证内容涵盖静态资源/深链、首次连接与服务器选择、刷新恢复会话、登出后刷新仍保持登出、扫描进度流、元数据编辑、WAV 写回及票据音频播放；`--web-url` 只接受本机回环 HTTP(S) 根源（可对接 Wrangler 本地 dev）。固定 `MIUSK_BROWSER_SMOKE_BACKEND_PORT` 若已被占用会在启动前拒绝。CI 的 `verify.yml` 与 release `verify` 任务复用同源 smoke，不重复构建。
+
+### 真实桌面端验收（Electron）
+
+桌面客户端可使用隔离的真实 Electron 验收脚本（启动严格 CORS 的临时 Ktor 服务器与临时 `userData`）：
+
+```bash
+bash scripts/desktop-smoke.sh                                          # 构建并执行完整桌面端验收
+bash scripts/desktop-smoke.sh --skip-build                             # 复用已有 apps/desktop/dist 与 Fat JAR
+SMOKE_PASSWORD_STORE=basic bash scripts/desktop-smoke.sh --skip-build  # 验证无安全密钥环时的仅内存回退
+```
+
+脚本覆盖 `miusk://app` 沙箱启动、严格 CORS 下的服务器探测与连接、管理员注册、原生前进/后退导航、加密会话跨重启恢复（或 `basic_text` 下仅内存会话）、SSE 扫描、元数据编辑、真实音频播放与 Linux MPRIS 元数据推送、播放上报 `NATIVE` 来源与设备标识、快捷键、桌面设置持久化、登出清理及损坏会话文件提示恢复。
 
 ## 原生与 OpenSubsonic 音频播放
 

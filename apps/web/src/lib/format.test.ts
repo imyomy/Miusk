@@ -14,7 +14,17 @@ import {
   formatLyricsSource,
   formatSampleRate,
   getDsdRateLabel,
+  parseDeviceLabel,
 } from './format'
+
+describe('desktop device labels', () => {
+  test('prefers the desktop client over Chromium and handles unknown platforms', () => {
+    const ua = 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Electron/38 MiuskDesktop/1'
+    expect(parseDeviceLabel(ua)).toEqual({ title: 'Windows · Miusk 桌面端', subtitle: ua })
+    expect(parseDeviceLabel('MiuskDesktop/1').title).toBe('Miusk 桌面端')
+    expect(parseDeviceLabel('Linux Chrome/140.0').title).toBe('Linux · Chrome')
+  })
+})
 
 describe('audio container & codec formatters', () => {
   test('formats container and codec labels cleanly without enum underscores', () => {

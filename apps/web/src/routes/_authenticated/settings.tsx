@@ -1,5 +1,7 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { AppearanceSection } from '@/components/settings/appearance-section'
+import { DesktopSection } from '@/components/settings/desktop-section'
+import { isDesktopApp } from '@/lib/desktop'
 import { PasswordSection } from '@/components/settings/password-section'
 import { ProfileSection } from '@/components/settings/profile-section'
 import { SessionsSection } from '@/components/settings/sessions-section'
@@ -81,7 +83,12 @@ function SettingsPage() {
         </ConnectedButtonGroupItem>
       </ConnectedButtonGroup>
 
-      {activeTab === 'general' && <AppearanceSection />}
+      {activeTab === 'general' && (
+        <div className="flex flex-col gap-10">
+          <AppearanceSection />
+          {isDesktopApp() && <DesktopSection />}
+        </div>
+      )}
 
       {activeTab === 'account' && (
         <div className="flex flex-col gap-10">

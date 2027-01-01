@@ -1,11 +1,71 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import ArrowBackIcon from '~icons/material-symbols/arrow-back-rounded'
+import ArrowForwardIcon from '~icons/material-symbols/arrow-forward-rounded'
 import ChevronRightIcon from '~icons/material-symbols/chevron-right-rounded'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { DesktopWindowControls } from './desktop-window-controls'
+import { getDesktopPlatform, isDesktopApp } from '@/lib/desktop'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { hasSearchValues, useBrowseSession } from '@/hooks/task-history'
+
+function DesktopHistoryButtons() {
+  const { history } = useRouter()
+  const mac = getDesktopPlatform() === 'darwin'
+  const navigation = window.navigation
+  const [available, setAvailable] = useState(() => ({
+    back: navigation?.canGoBack ?? history.location.state.__TSR_index > 0,
+    forward: navigation?.canGoForward ?? history.location.state.__TSR_index < history.length - 1,
+  }))
+
+  useEffect(() => {
+    if (!navigation) {
+      return history.subscribe(({ location, action }) => {
+        const index = location.state.__TSR_index
+        setAvailable({ back: index > 0, forward: action.type !== 'PUSH' && index < history.length - 1 })
+      })
+    }
+    const sync = () => setAvailable({
+      back: navigation.canGoBack,
+      forward: navigation.canGoForward,
+    })
+    navigation.addEventListener('currententrychange', sync)
+    sync()
+    return () => navigation.removeEventListener('currententrychange', sync)
+  }, [history, navigation])
+
+  return (
+    <div className="desktop-no-drag flex shrink-0 items-center">
+      {(['back', 'forward'] as const).map((direction) => {
+        const back = direction === 'back'
+        const label = back ? '后退' : '前进'
+        const shortcut = mac ? (back ? '⌘[' : '⌘]') : (back ? 'Alt+←' : 'Alt+→')
+        const Icon = back ? ArrowBackIcon : ArrowForwardIcon
+        return (
+          <Tooltip key={direction}>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label={label}
+                  disabled={!available[direction]}
+                  onClick={() => history[direction]()}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              <Icon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{label} ({shortcut})</TooltipPopup>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
 
 export interface TopBarParent {
   label: string
@@ -56,11 +116,12 @@ export function TopBar({ title, parent, children }: TopBarProps) {
   }
 
   return (
-    <header className="sticky top-0 z-10 shrink-0 border-b bg-background/90 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
+    <header className="desktop-drag sticky top-0 z-10 shrink-0 border-b bg-background/90 pt-[calc(env(safe-area-inset-top,0px)+var(--desktop-titlebar-top,0px))] backdrop-blur-md">
       {/* 与正文同宽，标题和内容左对齐 */}
-      <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-2 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-2 [--topbar-px:1rem] sm:[--topbar-px:1.5rem] lg:[--topbar-px:2rem] ps-(--topbar-px) pe-[max(var(--topbar-px),calc(var(--desktop-titlebar-right,0px)-max(0px,(100%-80rem)/2)))]">
         <SidebarTrigger className="md:hidden" />
         <Separator className="me-1 h-4 md:hidden" orientation="vertical" />
+        {isDesktopApp() && <DesktopHistoryButtons />}
         {parent && (
           <>
             <Button
@@ -90,6 +151,7 @@ export function TopBar({ title, parent, children }: TopBarProps) {
           {title}
         </h1>
         <div className="ms-auto flex items-center gap-1.5">{children}</div>
+        <DesktopWindowControls className="absolute right-4" separator />
       </div>
     </header>
   )

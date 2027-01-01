@@ -91,7 +91,8 @@ export function parseDeviceLabel(userAgent: string | null | undefined): {
   }
 
   let browser = '浏览器'
-  if (/Edg\//.test(ua)) browser = 'Edge'
+  if (/MiuskDesktop/i.test(ua)) browser = 'Miusk 桌面端'
+  else if (/Edg\//.test(ua)) browser = 'Edge'
   else if (/OPR\/|Opera/.test(ua)) browser = 'Opera'
   else if (/Firefox\//.test(ua)) browser = 'Firefox'
   else if (/Chrome\//.test(ua) && !/Edg\//.test(ua)) browser = 'Chrome'

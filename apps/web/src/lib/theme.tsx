@@ -1,3 +1,4 @@
+import { getDesktopBridge } from './desktop'
 import {
   createContext,
   useCallback,
@@ -97,7 +98,7 @@ function applyThemeClass(resolved: ResolvedTheme): void {
   }
 }
 
-function persistMonetVars(config: MonetConfig, resolved: ResolvedTheme): void {
+function persistMonetVars(config: MonetConfig, resolved: ResolvedTheme): string {
   const fallbackBg = resolved === 'dark' ? DEFAULT_DARK_BG : DEFAULT_LIGHT_BG
   if (!config.enabled) {
     applyMonetCssVars(null)
@@ -109,7 +110,7 @@ function persistMonetVars(config: MonetConfig, resolved: ResolvedTheme): void {
     } catch {
       // ignore storage access errors
     }
-    return
+    return fallbackBg
   }
 
   const lightVars = generateMonetCssVars(config, false)
@@ -121,7 +122,8 @@ function persistMonetVars(config: MonetConfig, resolved: ResolvedTheme): void {
     body: lightVars['--primary'],
     eyes: lightVars['--primary-foreground'],
   })
-  applyThemeColor(activeVars['--background'] || fallbackBg)
+  const background = activeVars['--background'] || fallbackBg
+  applyThemeColor(background)
   try {
     window.localStorage.setItem(MONET_CONFIG_STORAGE_KEY, JSON.stringify(config))
     window.localStorage.setItem(
@@ -131,6 +133,7 @@ function persistMonetVars(config: MonetConfig, resolved: ResolvedTheme): void {
   } catch {
     // ignore storage access errors
   }
+  return background
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -167,8 +170,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return
     applyThemeClass(resolvedTheme)
-    persistMonetVars(monet, resolvedTheme)
-  }, [hydrated, resolvedTheme, monet])
+    const backgroundColor = persistMonetVars(monet, resolvedTheme)
+    getDesktopBridge()?.theme.sync({ mode: theme, resolved: resolvedTheme, backgroundColor })
+  }, [hydrated, theme, resolvedTheme, monet])
 
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode)

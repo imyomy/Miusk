@@ -5,35 +5,24 @@ import type { PlayerContextValue } from './player-context'
 interface Options extends Pick<PlayerContextValue, 'currentTrack' | 'isPlaying' | 'togglePlay' | 'prev' | 'next' | 'seek'> {
   audioRef: RefObject<HTMLAudioElement | null>
   cancelAutoplay: () => boolean
+  resetPosition: () => void
 }
 
 export function useMediaSession({
-  currentTrack, isPlaying, audioRef, togglePlay, prev, next, seek, cancelAutoplay,
+  currentTrack, isPlaying, audioRef, togglePlay, prev, next, seek, cancelAutoplay, resetPosition,
 }: Options) {
-  const clearMediaSession = useCallback(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
-    const session = navigator.mediaSession
-    session.metadata = null
-    session.playbackState = 'none'
-    try {
-      session.setPositionState?.()
-    } catch {
-      // Ignore unsupported position state resets.
-    }
-  }, [])
+  const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
 
   const syncPositionState = useCallback(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
+    if (!ms) return
     const audio = audioRef.current
     if (!audio) return
     const total = Number.isFinite(audio.duration) && audio.duration > 0
       ? audio.duration
       : 0
-    if (total <= 0 || !navigator.mediaSession.setPositionState) return
+    if (total <= 0 || !ms.setPositionState) return
     try {
-      navigator.mediaSession.setPositionState({
+      ms.setPositionState({
         duration: total,
         playbackRate: audio.playbackRate > 0 ? audio.playbackRate : 1,
         position: Math.min(Math.max(audio.currentTime || 0, 0), total),
@@ -41,36 +30,45 @@ export function useMediaSession({
     } catch {
       // Ignore invalid position state errors.
     }
-  }, [audioRef])
+  }, [audioRef, ms])
 
   // 切歌、清空队列或登出后，系统播放器不能继续展示上一首的进度和封面。
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
-    return () => clearMediaSession()
-  }, [currentTrack?.id, clearMediaSession])
+    if (!ms || !currentTrack?.id) return
+    return () => {
+      ms.metadata = null
+      ms.playbackState = 'none'
+      try {
+        ms.setPositionState?.()
+      } catch {
+        // Ignore unsupported position state resets.
+      }
+    }
+  }, [currentTrack?.id, ms])
 
   const { url: artworkUrl } = useImage(
-    currentTrack?.artworkId && typeof navigator !== 'undefined' && 'mediaSession' in navigator
-      ? { kind: 'artwork', id: currentTrack.artworkId, size: null }
+    ms && currentTrack?.artworkId
+      ? { kind: 'artwork', id: currentTrack.artworkId, size: 384 }
       : null,
   )
 
-  // Media Session API integration.
+  // Late artwork updates must not clear metadata or detach controls.
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
-    const ms = navigator.mediaSession
-    if (!currentTrack) return
+    if (!ms || !currentTrack) return
     try {
       ms.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.displayArtist,
-        artwork: artworkUrl ? [{ src: artworkUrl }] : [],
+        album: currentTrack.albumTitle ?? '',
+        artwork: artworkUrl ? [{ src: artworkUrl, sizes: '384x384' }] : [],
       })
     } catch {
       // Ignore unsupported metadata.
     }
+  }, [ms, currentTrack, artworkUrl])
+
+  useEffect(() => {
+    if (!ms || !currentTrack) return
     const SEEK_STEP_SECONDS = 10
     const safeSetAction = (
       action: MediaSessionAction,
@@ -88,6 +86,16 @@ export function useMediaSession({
     safeSetAction('pause', () => {
       cancelAutoplay()
       audioRef.current?.pause()
+    })
+    safeSetAction('stop', () => {
+      cancelAutoplay()
+      const audio = audioRef.current
+      if (audio) {
+        audio.pause()
+        audio.currentTime = 0
+      }
+      resetPosition()
+      syncPositionState()
     })
     safeSetAction('previoustrack', () => prev())
     safeSetAction('nexttrack', () => next())
@@ -113,20 +121,18 @@ export function useMediaSession({
     return () => {
       safeSetAction('play', null)
       safeSetAction('pause', null)
+      safeSetAction('stop', null)
       safeSetAction('previoustrack', null)
       safeSetAction('nexttrack', null)
       safeSetAction('seekbackward', null)
       safeSetAction('seekforward', null)
       safeSetAction('seekto', null)
     }
-  }, [audioRef, currentTrack, artworkUrl, togglePlay, prev, next, seek, syncPositionState, cancelAutoplay])
+  }, [ms, audioRef, currentTrack, togglePlay, prev, next, seek, syncPositionState, cancelAutoplay, resetPosition])
 
   // Sync playback state & periodic position calibration (1s while playing).
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return
-    }
-    const ms = navigator.mediaSession
+    if (!ms) return
     if (!currentTrack) {
       ms.playbackState = 'none'
       return
@@ -136,7 +142,7 @@ export function useMediaSession({
     if (!isPlaying) return
     const timer = window.setInterval(syncPositionState, 1000)
     return () => window.clearInterval(timer)
-  }, [currentTrack, isPlaying, syncPositionState])
+  }, [ms, currentTrack, isPlaying, syncPositionState])
 
   return syncPositionState
 }

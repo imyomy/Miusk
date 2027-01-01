@@ -19,7 +19,9 @@ export function hasOpenOverlay(): boolean {
     if (
       overlay.hasAttribute('hidden') ||
       overlay.hasAttribute('data-closed') ||
-      overlay.getAttribute('aria-hidden') === 'true'
+      overlay.getAttribute('aria-hidden') === 'true' ||
+      overlay.getAttribute('aria-modal') === 'false' ||
+      overlay.closest('[data-slot="toast-viewport"], [data-slot="toast-viewport-anchored"]')
     ) continue
     if (overlay.getClientRects().length > 0) return true
   }

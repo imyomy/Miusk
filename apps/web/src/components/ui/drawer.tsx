@@ -144,7 +144,10 @@ export function DrawerViewport({
         position === "left" && "flex justify-start",
         position === "right" && "flex justify-end",
         variant === "inset" && "px-(--inset) sm:[--inset:--spacing(4)]",
-        variant === "inset" && position !== "bottom" && "pt-(--inset)",
+        position !== "bottom" &&
+          (variant === "inset"
+            ? "pt-[calc(var(--inset)+var(--desktop-overlay-top,0px))]"
+            : "pt-[var(--desktop-overlay-top,0px)]"),
         variant === "inset" && position !== "top" && "pb-(--inset)",
         variant === "inset" && position === "bottom" && "sm:after:hidden",
         className,
@@ -215,14 +218,14 @@ export function DrawerPopup({
               "data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)))_scale(var(--scale))] rtl:data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)))_scale(var(--scale))] origin-left rtl:origin-right",
             className,
             (position === "left" || position === "right") &&
-              "pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]",
+              "pb-[env(safe-area-inset-bottom,0px)]",
+            (position === "left" || position === "top") &&
+              "pt-[calc(env(safe-area-inset-top,0px)+var(--desktop-titlebar-top,0px))]",
             position === "left" &&
               "ps-[env(safe-area-inset-left,0px)]",
             position === "right" &&
-              "pe-[env(safe-area-inset-right,0px)]",
-            position === "top" &&
-              "pt-[env(safe-area-inset-top,0px)] ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)]",
-            position === "bottom" &&
+              "pt-[env(safe-area-inset-top,0px)] pe-[env(safe-area-inset-right,0px)]",
+            (position === "top" || position === "bottom") &&
               "ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)]",
           )}
           data-slot="drawer-popup"
@@ -239,7 +242,9 @@ export function DrawerPopup({
                       "absolute z-1",
                       position === "bottom"
                         ? "top-3.5"
-                        : "top-[calc(env(safe-area-inset-top,0px)+0.875rem)]",
+                        : position === "right"
+                          ? "top-[calc(env(safe-area-inset-top,0px)+0.875rem)]"
+                          : "top-[calc(env(safe-area-inset-top,0px)+var(--desktop-titlebar-top,0px)+0.875rem)]",
                       position === "left"
                         ? "end-3.5"
                         : "end-[calc(env(safe-area-inset-right,0px)+0.875rem)]",

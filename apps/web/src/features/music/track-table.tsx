@@ -288,7 +288,7 @@ export function TrackTable({
       render={<div className="@container" style={{ overflow: 'visible' }} />}
       variant="segmented"
     >
-      <TableHeader className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-10 bg-background">
+      <TableHeader className="sticky top-[calc(4rem+env(safe-area-inset-top,0px)+var(--desktop-titlebar-top,0px))] z-10 bg-background">
         <TableRow>
           <TableHead className="w-14!">
             {selected ? (

@@ -143,15 +143,11 @@ class CollectionService(
         val tracksById = catalogRepository
             .getTracksByIds(page.items.map { it.trackId })
             .associateBy { it.id }
-        val albumIds = tracksById.values.mapNotNull { it.albumId }.distinct()
-        val albumTitlesById = catalogRepository
-            .getAlbumsByIds(albumIds)
-            .associate { it.id to it.title }
         val items = page.items.mapNotNull { entry ->
             val track = tracksById[entry.trackId] ?: return@mapNotNull null
             PlayedTrackResponse(
                 track = track.toResponse(),
-                albumTitle = track.albumId?.let { albumTitlesById[it] },
+                albumTitle = track.albumTitle,
                 playCount = entry.playCount,
                 lastPlayedAt = entry.lastPlayedAt,
             )

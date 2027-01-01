@@ -182,6 +182,7 @@ data class TrackRecord(
     val title: String,
     val sortTitle: String,
     val albumId: String?,
+    val albumTitle: String?,
     val displayArtist: String,
     val displayAlbumArtist: String?,
     val trackNumber: Int?,

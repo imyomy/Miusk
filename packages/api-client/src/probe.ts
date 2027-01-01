@@ -1,4 +1,5 @@
-import type { ServerInfoResponse } from '@miusk/shared'
+import type { ProbeServerResult, ProbeUnsupportedReason, ServerInfoResponse } from '@miusk/shared'
+export type { ProbeServerResult, ProbeUnsupportedReason } from '@miusk/shared'
 
 export const NATIVE_API_MAJOR_VERSIONS = [1] as const
 
@@ -18,38 +19,6 @@ export interface ProbeServerOptions {
   timeoutMs?: number
   fetch?: ProbeFetch
 }
-
-export type ProbeUnsupportedReason =
-  | 'missing-probe'
-  | 'not-miusk'
-  | 'redirect'
-  | 'invalid-response'
-
-export type ProbeServerResult =
-  | {
-      status: 'compatible'
-      baseUrl: string
-      apiMajorVersion: number
-      info: ServerInfoResponse
-    }
-  | {
-      status: 'incompatible'
-      baseUrl: string
-      supportedClientMajorVersions: number[]
-      supportedServerMajorVersions: number[]
-      info: ServerInfoResponse
-    }
-  | {
-      status: 'unsupported'
-      baseUrl: string
-      reason: ProbeUnsupportedReason
-      httpStatus?: number
-    }
-  | {
-      status: 'network-error'
-      baseUrl: string
-      message: string
-    }
 
 export function normalizeServerBaseUrl(input: string): string {
   const raw = input.trim()

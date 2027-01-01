@@ -1,6 +1,9 @@
+import { isDesktopApp } from './desktop'
+
 export function registerPwa(
   onUpdateReady: (activate: () => void) => void,
 ): () => void {
+  if (isDesktopApp()) return () => {}
   if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) {
     return () => {}
   }

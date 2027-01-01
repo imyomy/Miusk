@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import type { AuthResponse, UserProfileResponse } from '@miusk/shared'
-import { getCurrentUser } from './auth'
+import { getAuthStatus, getCurrentUser } from './auth'
 import { getApiClient } from './client'
 import { getConnectionRuntime } from './runtime'
 
@@ -78,8 +78,14 @@ afterAll(() => {
   getConnectionRuntime().dispose()
 })
 
-test('unreachable server without a session resolves to null instead of failing the guard', async () => {
+test('unconfigured clients stay idle and let the login page request a server', async () => {
   await expect(getCurrentUser()).resolves.toBeNull()
+  await expect(getAuthStatus()).resolves.toEqual({
+    status: null,
+    backendUnavailable: true,
+    error: '请先连接服务器',
+  })
+  expect(getConnectionRuntime().getSnapshot().status).toBe('idle')
 })
 
 test('connected but unauthenticated client resolves to null without calling /me', async () => {

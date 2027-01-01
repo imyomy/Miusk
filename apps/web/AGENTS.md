@@ -68,12 +68,12 @@ apps/web/
     │   ├── color-picker.tsx     # 自维护取色器（ColorPicker / ColorSwatch）
     │   ├── icons/               # 自维护分段双色块定制图标（按 layout / navigation / appearance / media 分域）
     │   ├── ui/                  # 基础组件（coss 与自维护，清单见 component-style.md）
-    │   ├── layout/              # 应用壳层组件（auth-server / session-sync / app-sidebar / command-palette / top-bar / route-fallbacks 等）
-    │   └── settings/            # 设置页分区组件（appearance / profile / password / sessions / subsonic）
+    │   ├── layout/              # 应用壳层组件（auth-server / session-sync / app-sidebar / command-palette / top-bar / desktop-window-controls / route-fallbacks 等）
+    │   └── settings/            # 设置页分区组件（appearance / desktop / profile / password / sessions / subsonic）
     ├── features/                # dashboard / library / music / player / component-demo
     ├── sw.ts                    # Serwist，仅缓存静态资源；导航与 API 一律网络优先
     ├── hooks/                   # 媒体查询与可撤销操作
-    ├── lib/                     # utils / format / monet / color / theme / motion / request-env 等工具
+    ├── lib/                     # utils / format / monet / color / theme / motion / desktop / request-env 等工具
     ├── integrations/            # TanStack Query 与 motion 集成
     └── routes/
         ├── __root.tsx           # 根布局（HeadContent + QueryClientProvider + Theme/Toast/SessionSync）
@@ -97,7 +97,8 @@ apps/web/
 1. **连接与鉴权**：
    - 全部后端请求直接调用 `@miusk/api-client` 的 `MiuskClient`；不要在组件里直接 `fetch`，也不再为查询或提交叠加额外 BFF/Zod 包装层。
    - 路由 loader 统一用 `src/api/loader.ts` 的 `loadApi(currentPath, (client) => ...)`（自动处理 401/403 跳转与错误文案），失败交给错误页，**不要用 0 或空数组代替**；TanStack Query 与组件异步操作使用 `src/api/client.ts` 的 `getApiClient`、`callApi`、`toApiError`、`formatApiError`，响应式状态使用 `src/api/use-connection.ts` 的 `useApiClient` / `useConnectionSnapshot`。
-   - 服务器地址与会话恢复由 `api/runtime.ts` 统一管理并暴露包含 `userId` 与 `loss` 的单一可订阅快照：优先用户明确选择的地址，其次 `VITE_MIUSK_SERVER_URL`，否则同源。访问令牌只在内存；刷新令牌仅存于当前标签页的 `sessionStorage`（不写入 `localStorage`），且只发给完成探测的同一服务器；账号或服务器变更时同步清理图片 Blob URL。退出、会话失效或显式切换服务器时清除恢复记录；播放器队列与进度按服务器和用户另行持久化。
+   - 服务器地址与会话恢复由 `api/runtime.ts` 统一管理并暴露包含 `userId` 与 `loss` 的单一可订阅快照：优先用户明确选择的地址，其次 `VITE_MIUSK_SERVER_URL`（或桌面端 `defaultServerUrl`），否则浏览器同源（桌面端不自动探测 `miusk://app`）。访问令牌只在内存；浏览器将刷新令牌仅存于当前标签页的 `sessionStorage`（不写入 `localStorage`），桌面端则通过 `window.miuskDesktop.session` 交由主进程加密持久化（不写 `sessionStorage`），且只发给完成探测的同一服务器；账号或服务器变更时同步清理图片 Blob URL。退出、会话失效或显式切换服务器时清除恢复记录；播放器队列与进度按服务器和用户另行持久化。
+   - 桌面端集成通过 `src/lib/desktop.ts` 读取可选的 `window.miuskDesktop`（类型来自 `@miusk/shared`），Web 模式下无副作用。桌面态下自动同步窗口状态/主题、启用标题栏控制与设置页「桌面应用」分区、通过主进程 `probeServer` 建立受控 CORS 授权，并将播放历史 `source` 标记为 `NATIVE`。
    - 登录/注册页必须确认当前服务器后才允许提交凭据（`useAuthServerSelection` + `AuthServerField`）；静态域首次连接需在页面选择后端地址（默认同源探测失败是正常的），切换服务器成功清空密码字段，探测失败可修改地址恢复。跨源需后端允许 CORS；HTTPS 页面不能访问 HTTP 局域网服务器。
 2. **会话隔离与清理**：
    - 账号/服务器切换由 `components/layout/session-sync.tsx` 订阅 `api/runtime.ts` 快照，统一清除 Query 缓存与路由缓存（终态会话失效绕过编辑器导航拦截）；播放器以 `serverUrl:userId` 作为 key 重挂载，存储键由 `player-storage.ts` 按服务器与用户分区。

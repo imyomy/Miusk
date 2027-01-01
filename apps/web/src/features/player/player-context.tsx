@@ -3,17 +3,19 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
 import type { ReactNode } from 'react'
-import type { TrackResponse } from '@miusk/shared'
+import type { DesktopPlaybackCommand, TrackResponse } from '@miusk/shared'
 import { toastManager } from '@/components/ui/toast'
 import { useMediaSession } from './use-media-session'
 import { usePlaybackSource } from './use-playback-source'
 import { useApiClient } from '@/api/use-connection'
+import { getDesktopBridge, isDesktopApp } from '@/lib/desktop'
 import { hasOpenOverlay } from '@/lib/focus'
 import {
   DEFAULT_PLAY_MODE,
@@ -671,11 +673,52 @@ export function PlayerProvider({
     setQueue(updated)
   }, [queue, currentIndex, isPlaying, writer, clearQueue, replayCurrentTrack])
 
+  // A stop can arrive while a ticket or a restored seek is still pending.
+  const resetPosition = useCallback(() => {
+    pendingSeekRef.current = null
+    setCurrentTime(0)
+    persistCursorNow(0)
+  }, [persistCursorNow])
+
   const syncPositionState = useMediaSession({
-    currentTrack, isPlaying, audioRef, togglePlay, prev, next, seek, cancelAutoplay,
+    currentTrack, isPlaying, audioRef, togglePlay, prev, next, seek, cancelAutoplay, resetPosition,
   })
 
-  // Space toggles playback outside editable, interactive and open overlay surfaces.
+  const handleDesktopCommand = useEffectEvent((command: DesktopPlaybackCommand) => {
+    if (command === 'toggle-play') togglePlay()
+    if (command === 'next') next()
+    if (command === 'prev') prev()
+    if (command === 'volume-up') {
+      setVolumeState((value) => Math.min(1, value + 0.05))
+      setMuted(false)
+    }
+    if (command === 'volume-down') setVolumeState((value) => Math.max(0, value - 0.05))
+    if (command === 'toggle-mute') toggleMute()
+  })
+
+  useEffect(() => {
+    const playback = getDesktopBridge()?.playback
+    if (!playback) return
+    const unsubscribe = playback.onCommand((command) => handleDesktopCommand(command))
+    return () => {
+      unsubscribe()
+      playback.updateState({
+        hasTrack: false, isPlaying: false, title: '', artist: '', canPrev: false, canNext: false,
+      })
+    }
+  }, [])
+
+  const hasTrack = Boolean(currentTrack)
+  const title = currentTrack?.title ?? ''
+  const artist = currentTrack?.displayArtist ?? ''
+  useEffect(() => {
+    // Manual next and previous wrap in every playback mode.
+    getDesktopBridge()?.playback.updateState({
+      hasTrack, isPlaying, title, artist, canPrev: hasTrack, canNext: hasTrack,
+    })
+  }, [hasTrack, isPlaying, title, artist])
+
+  // Keep Space and M outside editable, interactive and open overlay surfaces.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -687,23 +730,26 @@ export function PlayerProvider({
         event.ctrlKey ||
         event.altKey
       ) return
-      if (event.code !== 'Space' && event.key !== ' ') return
+      const mute = event.key.toLowerCase() === 'm'
+      if (!mute && event.code !== 'Space' && event.key !== ' ') return
       const target = event.target
+      const blockedSelector = mute
+        ? 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
+        : 'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="button"], [role="menuitem"], [role="option"], [role="combobox"], [role="slider"], [role="switch"]'
       if (
         target instanceof Element &&
-        (target.closest(
-          'input, textarea, select, button, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="button"], [role="menuitem"], [role="option"], [role="combobox"], [role="slider"], [role="switch"]',
-        ) ||
+        (target.closest(blockedSelector) ||
           (target instanceof HTMLElement && target.isContentEditable))
       ) return
       if (hasOpenOverlay()) return
       if (!currentTrackIdRef.current) return
       event.preventDefault()
-      togglePlay()
+      if (mute) toggleMute()
+      else togglePlay()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [togglePlay])
+  }, [togglePlay, toggleMute])
 
   const handleTimeUpdate = () => {
     const audio = audioRef.current
@@ -733,7 +779,7 @@ export function PlayerProvider({
         persistCursorNow(now)
         void client?.collection
           ?.submitPlayBatch({
-            source: 'WEB',
+            source: isDesktopApp() ? 'NATIVE' : 'WEB',
             expectedUserId: userId,
             events: [
               {

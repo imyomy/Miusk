@@ -105,6 +105,12 @@ export function SidebarProvider({
         _setOpen(openState);
       }
 
+      try {
+        window.localStorage.setItem(SIDEBAR_COOKIE_NAME, String(openState));
+      } catch {
+        // Cookies may still work when storage is restricted.
+      }
+
       // This sets the cookie to keep the sidebar state (safe fallback for non-HTTPS LAN HTTP).
       let persisted = false;
       if (

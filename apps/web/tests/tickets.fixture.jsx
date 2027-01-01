@@ -56,11 +56,13 @@ async function main() {
   window.__ticketRequests = []
   window.__toasts = []
   window.__pauses = 0
+  const metadataWrites = []
   const mediaSession = {
-    metadata: null,
+    get metadata() { return metadataWrites.at(-1) ?? null },
+    set metadata(value) { metadataWrites.push(value) },
     playbackState: 'none',
     handlers: new Map(),
-    setPositionState() {},
+    setPositionState(state) { this.position = state?.position },
     setActionHandler(action, handler) {
       if (handler) this.handlers.set(action, handler)
       else this.handlers.delete(action)
@@ -78,12 +80,23 @@ async function main() {
       window.__ticketRequests.push({ trackId, resolve })
     })
   }
-  window.__ticketClient = { media: {
-    createPlaybackTicket,
-    requestArtwork: async () => new Response(null, { status: 404 }),
-    requestAvatar: async () => new Response(null, { status: 404 }),
-    requestMatchCover: async () => new Response(null, { status: 404 }),
-  } }
+  const cover = Promise.withResolvers()
+  const requests = []
+  window.__ticketClient = {
+    catalog: {
+      getAlbumDetail(id) {
+        requests.push('album:' + id)
+        return Promise.resolve({ album: { title: 'Unexpected fetch' } })
+      },
+    },
+    media: {
+      createPlaybackTicket,
+      requestArtwork(id, options) {
+        requests.push('cover:' + id + ':' + options.size)
+        return cover.promise
+      },
+    },
+  }
   const resolveTicket = (index, expiresAt = Date.now() + 120000) => {
     const request = window.__ticketRequests[index]
     request.resolve({
@@ -101,7 +114,7 @@ async function main() {
   ))
   await wait()
   const a = { id: 'a', durationMs: 100000, title: 'A', displayArtist: '', streamUrl: '', artworkId: null }
-  const b = { ...a, id: 'b' }
+  const b = { ...a, id: 'b', title: 'B', displayArtist: 'Artist', albumId: 'lp', albumTitle: 'Record', artworkId: 'art' }
   const media = document.querySelector('audio')
   check(media, 'audio element missing')
   Object.defineProperty(media, 'readyState', { configurable: true, value: 1 })
@@ -113,6 +126,22 @@ async function main() {
   flushSync(() => player.playTrack(b))
   await wait()
   check(window.__tickets.length === 2 && window.__tickets[1] === 'b', 'missing new track ticket')
+  // The album is available immediately, before the thumbnail arrives.
+  const initial = mediaSession.metadata
+  check(initial?.title === 'B' && initial.artist === 'Artist' && initial.album === 'Record', 'missing immediate metadata')
+  const writes = metadataWrites.length
+  const stop = mediaSession.handlers.get('stop')
+  check(requests.join() === 'cover:art:384', 'wrong metadata requests: ' + requests)
+  cover.resolve(new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', {
+    headers: { 'Content-Type': 'image/svg+xml' },
+  }))
+  for (let i = 0; i < 100 && !mediaSession.metadata?.artwork.length; i++) await wait(10)
+  const image = mediaSession.metadata?.artwork[0]
+  check(image?.src.startsWith('blob:') && image.sizes === '384x384', 'missing thumbnail metadata')
+  check(mediaSession.metadata?.album === 'Record', 'artwork update dropped album')
+  check(metadataWrites.slice(writes).every(value => value?.title === 'B'), 'metadata flashed empty')
+  check(stop && mediaSession.handlers.get('stop') === stop, 'enrichment replaced stop handler')
+
   resolveTicket(1, Date.now() - 1000) // expired immediately for the next step
   await wait()
   check(plays === 1, 'new track did not start once: ' + plays)
@@ -173,6 +202,14 @@ async function main() {
   flushSync(() => media.dispatchEvent(new Event('playing')))
   await wait()
 
+  Object.defineProperty(media, 'duration', { configurable: true, value: 100 })
+  media.currentTime = 25
+  const pausesBeforeStop = window.__pauses
+  flushSync(() => mediaSession.handlers.get('stop')())
+  check(window.__pauses > pausesBeforeStop && media.currentTime === 0 && mediaSession.position === 0,
+    'stop did not pause and reset system position')
+  check(!player.isPlaying && player.currentTime === 0, 'stop left stale player state')
+
   // Unmounting stops audio and clears system media state.
   const pausesBeforeUnmount = window.__pauses
   root.unmount()
@@ -228,8 +265,14 @@ async function main() {
   await wait()
   const secondMedia = document.querySelector('main audio')
   check(secondMedia, 'second audio element missing')
-  flushSync(() => player.playTrack(a))
+  const playsBeforeStop = plays
+  flushSync(() => player.playTrack(a, [a], 0, 35))
+  flushSync(() => mediaSession.handlers.get('stop')())
   await wait()
+  Object.defineProperty(secondMedia, 'readyState', { configurable: true, value: 1 })
+  flushSync(() => secondMedia.dispatchEvent(new Event('loadedmetadata')))
+  check(plays === playsBeforeStop && secondMedia.currentTime === 0 && player.currentTime === 0,
+    'late ticket resumed playback or restored a seek after stop')
   check(secondMedia.getAttribute('src') === 'data:audio/wav;base64,UklGRg==', 'second track did not start')
   const pausesBeforeSession = window.__pauses
   flushSync(() => secondRoot.render(

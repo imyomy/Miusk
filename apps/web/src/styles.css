@@ -6,6 +6,32 @@
 
 @custom-variant dark (&:is(.dark *));
 
+html[data-desktop-platform="darwin"]:not([data-desktop-fullscreen="true"]) {
+  --desktop-titlebar-top: 28px;
+}
+
+html[data-desktop-platform="win32"]:not([data-desktop-fullscreen="true"]) {
+  --desktop-titlebar-right: 144px;
+  --desktop-native-titlebar-right: 144px;
+  --desktop-overlay-top: 48px;
+}
+
+html[data-desktop-platform="linux"]:not([data-desktop-fullscreen="true"]) {
+  --desktop-titlebar-right: 136px;
+}
+
+html:is([data-desktop-platform="darwin"], [data-desktop-platform="win32"], [data-desktop-platform="linux"]) .desktop-drag {
+  -webkit-app-region: drag;
+
+  & :is(button, a, input, select, textarea, [role="button"], [role="combobox"]) {
+    -webkit-app-region: no-drag;
+  }
+}
+
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 html,
 body,
 #app {
@@ -311,7 +337,7 @@ body {
 
 .lyrics-expanded {
   --gutter: max(6vw, env(safe-area-inset-left), env(safe-area-inset-right));
-  padding-top: env(safe-area-inset-top);
+  padding-top: calc(env(safe-area-inset-top, 0px) + var(--desktop-titlebar-top, 0px));
   background-color: var(--background);
   background-image:
     radial-gradient(

@@ -43,12 +43,47 @@ function check(condition, message) {
 }
 
 async function main() {
+  let command
+  window.miuskDesktop = {
+    playback: {
+      onCommand(listener) {
+        command = listener
+        return () => { command = null }
+      },
+      updateState() {},
+    },
+  }
   render(false)
+  const pressM = target => flushSync(() => target.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }),
+  ))
+  pressM(document.body)
+  check(!player.muted, 'M without a track muted the player')
   const a = { id: 'a', durationMs: 20000, title: 'A', displayArtist: '', streamUrl: '' }
   const b = { ...a, id: 'b' }
   const media = document.querySelector('audio')
   flushSync(() => player.playTrack(b, [a, b], 1, 6))
   await settle()
+  const field = document.body.appendChild(document.createElement('input'))
+  pressM(field)
+  field.remove()
+  check(!player.muted, 'typing M muted the player')
+  pressM(document.body)
+  check(player.muted, 'M did not mute the loaded track')
+  flushSync(() => command('volume-up'))
+  check(!player.muted && Math.abs(player.volume - 0.9) < 1e-6, 'volume up did not unmute')
+  flushSync(() => {
+    for (let i = 0; i < 4; i++) command('volume-up')
+  })
+  check(player.volume === 1, 'volume exceeded maximum or lost repeated commands')
+  flushSync(() => command('toggle-mute'))
+  flushSync(() => command('volume-down'))
+  check(player.muted && player.volume === 0.95, 'volume down unmuted the player')
+  flushSync(() => {
+    for (let i = 0; i < 20; i++) command('volume-down')
+  })
+  check(player.volume === 0, 'volume below minimum')
+  flushSync(() => player.setVolume(0.85))
   Object.defineProperty(media, 'readyState', { configurable: true, value: 1 })
   flushSync(() => media.dispatchEvent(new Event('loadedmetadata')))
   check(media.currentTime === 6 && player.currentTime === 6, 'lyric seek lost on load')
@@ -67,6 +102,7 @@ async function main() {
   advance(12)
   check(window.playEvents.length === 1, 'duplicate listening event')
   const event = window.playEvents[0]
+  check(event.source === 'NATIVE', 'desktop listening event reported as web')
   check(event.expectedUserId === 'test' && event.trackId === 'b' && event.eventId && event.playedAtMs <= started &&
     event.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone &&
     event.listenedMs === undefined, 'invalid listening event')

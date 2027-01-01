@@ -149,6 +149,7 @@ class MetadataRoutesTest {
         for (item in entries + favorites.tracks.single() + recent.track) {
             assertEquals(track.id, item.id)
             assertEquals("Edited", item.title)
+            assertEquals("Album One", item.albumTitle)
             assertEquals("renamed.wav", item.relativePath)
         }
     }
@@ -175,6 +176,8 @@ class MetadataRoutesTest {
         assertEquals(track.id, get<SearchResponse>("search?q=year:2019-2021+Updated").tracks.single().id)
         val result = get<SearchResponse>("search?q=genre:Jazz+MOOD:Quiet+format:WAV")
         assertEquals(track.id, result.tracks.single().id)
+        assertEquals("Album One", track.albumTitle)
+        assertEquals(track.albumTitle, result.tracks.single().albumTitle)
         assertEquals("Album One", result.trackMetadata.getValue(track.id).albumTitle)
         assertEquals(listOf("genre", "custom.MOOD"), result.trackMetadata.getValue(track.id).matches.map { it.field })
         assertEquals(track.id, get<SearchResponse>("search?q=Relaxed").tracks.single().id)

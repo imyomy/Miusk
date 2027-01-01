@@ -182,6 +182,7 @@ export interface TrackResponse {
   title: string
   sortTitle: string
   albumId?: string | null
+  albumTitle?: string | null
   displayArtist: string
   displayAlbumArtist?: string | null
   trackNumber?: number | null

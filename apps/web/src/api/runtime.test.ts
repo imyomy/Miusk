@@ -8,6 +8,7 @@ import {
   readPersistedServerUrl,
   readRefreshSession,
   readServerDeviceId,
+  saveRefreshSession,
   type StorageLike,
 } from './storage'
 
@@ -690,5 +691,193 @@ describe('web API connection runtime', () => {
     }
     expect(readRefreshSession(tab.storage, origin)?.refreshToken).toBe('refresh-2')
     second.dispose()
+  })
+})
+
+describe('desktop connection runtime', () => {
+  const options = {
+    env: {},
+    origin: 'miusk://app',
+    isDesktop: true,
+    storage: null,
+    sessionStorage: null,
+  }
+  const saved = {
+    serverUrl: 'https://saved.example',
+    sessionId: 'session-1',
+    userId: 'user-1',
+    refreshToken: 'refresh-1',
+  }
+
+  test('first launch and returning to an unconfigured default stay idle without probing', async () => {
+    for (const config of [options, { ...options, origin: 'http://localhost' }, { ...options, isDesktop: false }]) {
+      const { fetchImpl, requested } = createProbeFetch()
+      const runtime = createConnectionRuntime({ ...config, fetch: fetchImpl })
+      const idle = { status: 'idle', connection: null, targetUrl: null, error: null }
+      expect(await runtime.initialize()).toEqual(idle)
+      expect(requested).toEqual([])
+      await runtime.selectServer(saved.serverUrl)
+      expect(await runtime.useDefaultServer()).toEqual(idle)
+      expect(requested).toEqual([saved.serverUrl + '/api/info'])
+      runtime.dispose()
+    }
+  })
+
+  test('automatically connects to the desktop default', async () => {
+    const { fetchImpl, requested } = createProbeFetch()
+    const runtime = createConnectionRuntime({
+      ...options, defaultServerUrl: '  https://music.example  ', fetch: fetchImpl,
+    })
+    expect((await runtime.initialize()).connection?.source).toBe('configured')
+    expect(requested).toEqual(['https://music.example/api/info'])
+    runtime.dispose()
+  })
+
+  test('desktop discards legacy tab credentials and uses only its own store', async () => {
+    const tab = createMemoryStorage()
+    saveRefreshSession(tab.storage, saved.serverUrl, saved)
+    let loaded = false
+    const runtime = createConnectionRuntime({
+      ...options,
+      sessionStorage: tab.storage,
+      desktopSession: {
+        async load() {
+          loaded = true
+          return null
+        },
+        async save() { return true },
+        async clear() {},
+      },
+      fetch: async (url) => json(url.endsWith('/info') ? serverInfo() : authResponse()),
+    })
+    expect((await runtime.initialize()).status).toBe('idle')
+    expect(loaded).toBe(true)
+    expect(readRefreshSession(tab.storage)).toBeNull()
+    runtime.dispose()
+  })
+
+  for (const action of ['logout', 'switch', 'invalid'] as const) {
+    test(`restores once and clears desktop credentials on ${action}`, async () => {
+      const tab = createMemoryStorage()
+      const writes: unknown[] = []
+      const requests: string[] = []
+      let loads = 0
+      const runtime = createConnectionRuntime({
+        ...options,
+        defaultServerUrl: 'https://other.example',
+        sessionStorage: action === 'switch' ? null : tab.storage,
+        desktopSession: {
+          async load() {
+            loads++
+            return { ...saved, serverUrl: saved.serverUrl + '/' }
+          },
+          async save(value) { writes.push(value); return true },
+          async clear() { writes.push(null) },
+        },
+        async fetch(url, init) {
+          if (url.endsWith('/info')) return json(serverInfo())
+          if (url.endsWith('/refresh')) {
+            requests.push(new URL(url).origin, JSON.parse(String(init?.body)).refreshToken)
+            if (action === 'invalid') return json({ code: 'INVALID_REFRESH_TOKEN' }, 401)
+            return json({ ...authResponse(), refreshToken: 'rotated' })
+          }
+          return json({ message: 'Logged out' })
+        },
+      })
+      const [result, concurrent] = await Promise.all([runtime.initialize(), runtime.initialize()])
+      expect(concurrent).toBe(result)
+      expect(loads).toBe(1)
+      expect(requests).toEqual([saved.serverUrl, saved.refreshToken])
+      expect(result.connection?.client.isAuthenticated).toBe(action !== 'invalid')
+      if (action !== 'invalid') {
+        expect(writes).toEqual([{ ...saved, refreshToken: 'rotated' }])
+        if (action === 'logout') {
+          expect(readRefreshSession(tab.storage)).toBeNull()
+          await runtime.logout()
+        } else {
+          await runtime.selectServer('https://other.example')
+        }
+      }
+      expect(writes.at(-1)).toBeNull()
+      expect(readRefreshSession(tab.storage)).toBeNull()
+      runtime.dispose()
+    })
+  }
+
+  test('logout waits for local removal and reports failure even after a save warning', async () => {
+    const removal = deferred<void>()
+    const warnings: string[] = []
+    const runtime = createConnectionRuntime({
+      ...options,
+      onSessionWarning: message => warnings.push(message),
+      desktopSession: {
+        async load() { return saved },
+        async save() { throw Error('disk full') },
+        async clear() {
+          await removal.promise
+          throw Error('read only')
+        },
+      },
+      async fetch(url) {
+        if (url.endsWith('/info')) return json(serverInfo())
+        if (url.endsWith('/refresh')) return json(authResponse())
+        return json({ message: 'offline' }, 503)
+      },
+    })
+    const { connection } = await runtime.initialize()
+    expect(connection?.client.isAuthenticated).toBe(true)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('无法安全保存')
+    let finished = false
+    const logout = runtime.logout().finally(() => { finished = true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(connection?.client.isAuthenticated).toBe(false)
+    expect(finished).toBe(false)
+    removal.resolve()
+    expect((await logout).remoteLogout).toBe('failed')
+    expect(warnings).toHaveLength(2)
+    expect(warnings[1]).toContain('无法清除')
+    runtime.dispose()
+  })
+
+  test('unreadable desktop credentials warn without blocking server initialization', async () => {
+    const warnings: string[] = []
+    const runtime = createConnectionRuntime({
+      ...options,
+      defaultServerUrl: saved.serverUrl,
+      onSessionWarning: message => warnings.push(message),
+      desktopSession: {
+        async load() { throw Error(saved.refreshToken) },
+        async save() { return true },
+        async clear() {},
+      },
+      fetch: createProbeFetch().fetchImpl,
+    })
+    const result = await runtime.initialize()
+    expect(result.connection?.client.isAuthenticated).toBe(false)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('无法读取')
+    expect(warnings[0]).not.toContain(saved.refreshToken)
+    runtime.dispose()
+  })
+
+  test('a late desktop load cannot override a manual server selection', async () => {
+    const loading = deferred<typeof saved>()
+    const { fetchImpl, requested } = createProbeFetch()
+    const runtime = createConnectionRuntime({
+      ...options,
+      desktopSession: {
+        load: () => loading.promise,
+        async save() { return true },
+        async clear() {},
+      },
+      fetch: fetchImpl,
+    })
+    const pending = runtime.initialize()
+    const selected = await runtime.selectServer('https://other.example')
+    loading.resolve(saved)
+    expect(await pending).toBe(selected)
+    expect(requested).toEqual(['https://other.example/api/info'])
+    runtime.dispose()
   })
 })

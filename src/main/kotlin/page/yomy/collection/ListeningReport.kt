@@ -17,6 +17,7 @@ import page.yomy.library.AlbumsTable
 import page.yomy.library.ArtistsTable
 import page.yomy.library.TrackArtistsTable
 import page.yomy.library.TracksTable
+import page.yomy.library.selectTrackRows
 import page.yomy.library.toAlbum
 import page.yomy.library.toArtist
 import page.yomy.library.toResponse
@@ -156,10 +157,10 @@ internal fun buildListeningReport(
     val topAlbums = albums.top(limit)
     val topArtists = artists.top(limit)
     val trackDetails = with(TracksTable) {
-        selectAll().where { (id inList topTracks.map { it.key }) and missingSince.isNull() }
+        selectTrackRows().where { (id inList topTracks.map { it.key }) and missingSince.isNull() }
             .associate { it[id] to it.toTrack().toResponse() }
     }
-    val albumIds = topAlbums.map { it.key } + trackDetails.values.mapNotNull { it.albumId }
+    val albumIds = topAlbums.map { it.key }
     val albumDetails = with(AlbumsTable) {
         selectAll().where { id inList albumIds }.associate { it[id] to it.toAlbum().toResponse() }
     }
@@ -180,7 +181,7 @@ internal fun buildListeningReport(
         buckets = granularity.buckets(start, end, days),
         topTracks = topTracks.map { (id, t) ->
             val track = trackDetails[id]
-            ListeningReportTrackEntry(id, track, albumDetails[track?.albumId]?.title, t.count, t.known, t.ms)
+            ListeningReportTrackEntry(id, track, track?.albumTitle, t.count, t.known, t.ms)
         },
         topAlbums = topAlbums.map { (id, t) ->
             ListeningReportAlbumEntry(albumDetails.getValue(id), t.count, t.known, t.ms)

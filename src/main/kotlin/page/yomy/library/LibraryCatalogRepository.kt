@@ -7,6 +7,7 @@ import page.yomy.db.DatabaseManager
 import page.yomy.library.metadata.*
 import page.yomy.library.scanner.ArtistNameSplitter
 import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.LikePattern
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.Random
@@ -478,7 +479,7 @@ class ExposedLibraryCatalogRepository(
 
 
     override suspend fun getTrackById(id: String): TrackRecord? = db.dbRead {
-        TracksTable.selectAll().where { TracksTable.id eq id }.firstOrNull()?.let { row ->
+        selectTrackRows().where { TracksTable.id eq id }.firstOrNull()?.let { row ->
             row.toTrack().copy(writebackStatus = row.writebackState().status)
         }
     }
@@ -492,7 +493,7 @@ class ExposedLibraryCatalogRepository(
     }
 
     override suspend fun getTracksByIds(ids: List<String>): List<TrackRecord> = loadByIds(ids, TrackRecord::id) { chunk ->
-        TracksTable.selectAll()
+        selectTrackRows()
             .where { (TracksTable.id inList chunk) and TracksTable.missingSince.isNull() }
             .map { it.toTrack() }
     }
@@ -716,7 +717,7 @@ class ExposedLibraryCatalogRepository(
         val trackIdsSubQuery = TrackArtistsTable
             .select(TrackArtistsTable.trackId)
             .where { TrackArtistsTable.artistId eq artistId }
-        TracksTable.selectAll()
+        selectTrackRows()
             .where { (TracksTable.id inSubQuery trackIdsSubQuery) and TracksTable.missingSince.isNull() }
             .orderBy(
                 TracksTable.year to SortOrder.DESC,
@@ -748,7 +749,8 @@ class ExposedLibraryCatalogRepository(
             else -> arrayOf(TracksTable.sortTitle to dir)
         }
 
-        val itemsQuery = if (whereOp != null) TracksTable.selectAll().where { whereOp } else TracksTable.selectAll()
+        val itemsQuery = selectTrackRows()
+        if (whereOp != null) itemsQuery.where { whereOp }
         val items = itemsQuery
             .orderBy(*orderPairs, TracksTable.id to SortOrder.ASC)
             .limit(filter.limit.coerceIn(1, 500))
@@ -913,12 +915,8 @@ class ExposedLibraryCatalogRepository(
         if (albumId != null) conditions += (TracksTable.albumId eq albumId)
         if (!includeMissing) conditions += TracksTable.missingSince.isNull()
 
-        val query = if (conditions.isEmpty()) {
-            TracksTable.selectAll()
-        } else {
-            val combined = conditions.reduce { acc, op -> acc and op }
-            TracksTable.selectAll().where { combined }
-        }
+        val query = selectTrackRows()
+        conditions.reduceOrNull { acc, op -> acc and op }?.let { combined -> query.where { combined } }
         query
             .orderBy(TracksTable.discNumber to SortOrder.ASC, TracksTable.trackNumber to SortOrder.ASC, TracksTable.title to SortOrder.ASC)
             .limit(limit.coerceIn(1, 500))
@@ -1144,6 +1142,10 @@ class ExposedLibraryCatalogRepository(
 
 }
 
+internal fun selectTrackRows() = TracksTable
+    .join(AlbumsTable, JoinType.LEFT, TracksTable.albumId, AlbumsTable.id)
+    .select(TracksTable.columns + AlbumsTable.title)
+
 internal fun ResultRow.toTrack(): TrackRecord = TrackRecord(
     id = this[TracksTable.id],
     libraryId = this[TracksTable.libraryId],
@@ -1159,6 +1161,7 @@ internal fun ResultRow.toTrack(): TrackRecord = TrackRecord(
     title = this[TracksTable.title],
     sortTitle = this[TracksTable.sortTitle],
     albumId = this[TracksTable.albumId],
+    albumTitle = getOrNull(AlbumsTable.title),
     displayArtist = this[TracksTable.displayArtist],
     displayAlbumArtist = this[TracksTable.displayAlbumArtist],
     trackNumber = this[TracksTable.trackNumber],

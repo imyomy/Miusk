@@ -1,7 +1,9 @@
-import type { ServerInfoResponse } from '@miusk/shared'
+import { getDesktopBridge } from '../lib/desktop'
+import type { DesktopStoredSession, MiuskDesktopBridge, ServerInfoResponse } from '@miusk/shared'
 import {
   InvalidServerUrlError,
   isInvalidSession,
+  normalizeServerBaseUrl,
   connectMiuskServer,
   type ConnectMiuskServerResult,
   type LogoutResult,
@@ -84,6 +86,10 @@ export type ConnectionSnapshot =
     }
 
 export interface ConnectionRuntimeOptions {
+  desktopSession?: MiuskDesktopBridge['session'] | null
+  onSessionWarning?: (message: string) => void
+  defaultServerUrl?: string | null
+  isDesktop?: boolean
   env?: { VITE_MIUSK_SERVER_URL?: string }
   storage?: StorageLike | null
   sessionStorage?: StorageLike | null
@@ -213,16 +219,31 @@ function describeProbeFailure(
 
 export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}): ConnectionRuntime {
   let snapshot: ConnectionSnapshot = IDLE_SNAPSHOT
-  let retryTarget: { url: string; source: ConnectionSource; persist: boolean; restore: boolean } | null = null
+  let retryTarget: {
+    url: string
+    source: ConnectionSource
+    persist: boolean
+    restore: DesktopStoredSession | null
+  } | null = null
   let generation = 0
   let disposed = false
   let pending: Promise<ConnectionSnapshot> | null = null
   const listeners = new Set<(snapshot: ConnectionSnapshot) => void>()
   const deviceIds = new Map<string, string>()
 
+  const desktop = getDesktopBridge()
+  const {
+    desktopSession = desktop?.session,
+    defaultServerUrl = desktop?.defaultServerUrl,
+    isDesktop = desktop !== null,
+  } = options
   const storage = () => (options.storage !== undefined ? options.storage : readDefaultStorage())
-  const tabStorage =
-    options.sessionStorage === undefined ? readTabStorage() : options.sessionStorage
+  const tab = options.sessionStorage === undefined ? readTabStorage() : options.sessionStorage
+  if (desktopSession) saveRefreshSession(tab, '', null)
+  const tabStorage = desktopSession ? null : tab
+  const warnSession = options.onSessionWarning ?? console.warn
+  let warnedAboutSave = false
+  let pendingClear: Promise<void> | undefined
   const ownership = createSessionOwnership(options.locks)
   const attachWindowLifecycle =
     options.sessionStorage === undefined && typeof window !== 'undefined'
@@ -269,32 +290,52 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
     connection.client.dispose()
   }
 
-  function defaultTarget(): { url: string; source: ConnectionSource } {
-    const configured = env().VITE_MIUSK_SERVER_URL?.trim()
+  function defaultTarget(): { url: string; source: ConnectionSource } | null {
+    const configured = env().VITE_MIUSK_SERVER_URL?.trim() || defaultServerUrl?.trim()
     if (configured) return { url: configured, source: 'configured' }
-    return { url: origin() ?? '', source: 'same-origin' }
+    const url = origin()
+    if (isDesktop || !url || !/^https?:\/\//i.test(url)) return null
+    return { url, source: 'same-origin' }
   }
 
-  function initialTarget(): { url: string; source: ConnectionSource } {
-    const saved = readRefreshSession(tabStorage)
-    if (saved) return { url: saved.serverUrl, source: 'selected' }
-    const selected = readPersistedServerUrl(storage())
-    if (selected) return { url: selected, source: 'selected' }
-    return defaultTarget()
+  function clearSession() {
+    saveRefreshSession(tabStorage, '', null)
+    pendingClear = desktopSession?.clear().catch(() => {
+      warnSession('无法清除本机登录凭据，重启后可能恢复原账号。请检查应用数据目录权限。')
+    })
+    return pendingClear
+  }
+
+  function resetToIdle() {
+    generation++
+    desktop?.resetServer()
+    pending = null
+    retryTarget = null
+    ownership.release()
+    disposeConnection(snapshot.connection)
+    setSnapshot(IDLE_SNAPSHOT)
+    return snapshot
+  }
+
+  function start(saved: DesktopStoredSession | null) {
+    const selected = saved?.serverUrl ?? readPersistedServerUrl(storage())
+    if (selected) return connect(selected, 'selected', false, saved)
+    const target = defaultTarget()
+    return target ? connect(target.url, target.source, false) : resetToIdle()
   }
 
   function connect(
     targetUrl: string,
     source: ConnectionSource,
     persist: boolean,
-    restore = false,
+    restore: DesktopStoredSession | null = null,
   ): Promise<ConnectionSnapshot> {
     retryTarget = { url: targetUrl, source, persist, restore }
     const attempt = ++generation
+    desktop?.resetServer()
     ownership.release()
     disposeConnection(snapshot.connection)
     const rawTarget = targetUrl.trim()
-    if (!restore) saveRefreshSession(tabStorage, rawTarget, null)
     setSnapshot({
       status: 'connecting',
       connection: null,
@@ -321,14 +362,24 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
       let serverUrl: string | undefined
       try {
         result = await connectMiuskServer(rawTarget, {
+          probe: desktop ? url => desktop.probeServer(normalizeServerBaseUrl(url)) : undefined,
           fetch: options.fetch,
           now: options.now,
           timeoutMs: options.probeTimeoutMs,
           onRefreshSessionChange(session, reason) {
             if (!current() || !serverUrl) return
-            saveRefreshSession(tabStorage, serverUrl, session)
-            if (session) void ownership.claim(serverUrl, session.sessionId)
-            else ownership.release()
+            if (session) {
+              saveRefreshSession(tabStorage, serverUrl, session)
+              void desktopSession?.save({ serverUrl, ...session }).catch(() => false).then(stored => {
+                if (!current() || stored || warnedAboutSave) return
+                warnedAboutSave = true
+                warnSession('无法安全保存登录状态，重启应用后请重新登录')
+              })
+              void ownership.claim(serverUrl, session.sessionId)
+            } else {
+              clearSession()
+              ownership.release()
+            }
             if (snapshot.status === 'ready') {
               const userId = session?.userId ?? null
               if (snapshot.userId !== userId) {
@@ -375,8 +426,8 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
       }
 
       serverUrl = result.probe.baseUrl
-      const saved = restore ? readRefreshSession(tabStorage, serverUrl) : null
-      if (saved) {
+      if (restore && normalizeServerBaseUrl(restore.serverUrl) === serverUrl) {
+        const saved = restore
         try {
           const available = await ownership.claim(serverUrl, saved.sessionId)
           if (current() && available) {
@@ -387,7 +438,7 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
         } catch (error) {
           if (current()) ownership.release()
           if (current() && isInvalidSession(error)) {
-            saveRefreshSession(tabStorage, serverUrl, null)
+            await clearSession()
           } else if (current()) {
             result.client.dispose()
             setSnapshot({
@@ -409,6 +460,7 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
         return snapshot
       }
 
+      retryTarget = null
       const connection: ApiConnection = {
         client: result.client,
         serverUrl: result.probe.baseUrl,
@@ -453,8 +505,22 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
       assertActive()
       if (snapshot.status === 'ready') return snapshot
       if (pending) return await pending
-      const target = initialTarget()
-      return await connect(target.url, target.source, false, true)
+      const tab = readRefreshSession(tabStorage)
+      if (tab || !desktopSession) return start(tab)
+      const attempt = generation
+      const loading = desktopSession.load().catch(() => {
+        if (!disposed && generation === attempt) warnSession('无法读取本机登录凭据，请重新登录')
+        return null
+      }).then((saved) => {
+        if (disposed || generation !== attempt) return snapshot
+        return start(saved)
+      })
+      pending = loading
+      try {
+        return await loading
+      } finally {
+        if (pending === loading) pending = null
+      }
     },
 
     async retry() {
@@ -466,20 +532,27 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
 
     async selectServer(serverUrl) {
       assertActive()
-      return await connect(serverUrl, 'selected', true)
+      const [, next] = await Promise.all([clearSession(), connect(serverUrl, 'selected', true)])
+      return next
     },
 
     async useDefaultServer() {
       assertActive()
       clearPersistedServerUrl(storage())
       const target = defaultTarget()
-      return await connect(target.url, target.source, false)
+      const [, next] = await Promise.all([
+        clearSession(),
+        target ? connect(target.url, target.source, false) : resetToIdle(),
+      ])
+      return next
     },
 
     async logout() {
       const connection = snapshot.connection
       if (!connection) return { remoteLogout: 'not-authenticated' }
-      return connection.client.logout()
+      // logout synchronously invalidates the session before starting remote revocation.
+      const [result] = await Promise.all([connection.client.logout(), pendingClear])
+      return result
     },
 
     getDeviceId() {
@@ -507,6 +580,7 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
     dispose() {
       if (disposed) return
       disposed = true
+      desktop?.resetServer()
       ownership.release()
       if (attachWindowLifecycle) {
         window.removeEventListener('pagehide', onPageHide)
@@ -527,6 +601,13 @@ export function createConnectionRuntime(options: ConnectionRuntimeOptions = {}):
 let defaultRuntime: ConnectionRuntime | null = null
 
 export function getConnectionRuntime(): ConnectionRuntime {
-  defaultRuntime ??= createConnectionRuntime()
+  defaultRuntime ??= createConnectionRuntime({
+    onSessionWarning(title) {
+      console.warn(title)
+      void import('../components/ui/toast').then(({ toastManager }) => {
+        toastManager.add({ type: 'warning', title })
+      })
+    },
+  })
   return defaultRuntime
 }

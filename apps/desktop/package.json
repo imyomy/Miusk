@@ -1,0 +1,28 @@
+{
+  "name": "@miusk/desktop",
+  "productName": "Miusk",
+  "version": "0.1.0",
+  "private": true,
+  "homepage": "https://github.com/imyomy/Miusk",
+  "author": "Miusk contributors",
+  "description": "Miusk Desktop Client (Electron)",
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "build:bundle": "bun scripts/build.mjs",
+    "build": "bun --filter @miusk/web build && bun scripts/build.mjs",
+    "dev": "bun scripts/dev.mjs",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "pack": "bun run build && electron-builder --config electron-builder.yml --dir",
+    "dist": "bun run build && electron-builder --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@miusk/api-client": "workspace:*",
+    "@miusk/shared": "workspace:*",
+    "@types/node": "^22.10.2",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "typescript": "^6.0.2"
+  }
+}

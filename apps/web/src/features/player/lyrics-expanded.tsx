@@ -287,7 +287,7 @@ export function LyricsExpanded({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Popup className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
+        <Dialog.Popup data-slot="dialog-popup" className="lyrics-expanded fixed inset-0 z-50 flex min-h-0 flex-col text-foreground outline-none">
           <Dialog.Title className="sr-only">
             {track?.title ?? '歌词'}
           </Dialog.Title>
@@ -297,7 +297,7 @@ export function LyricsExpanded({
 
           <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col">
             {layout !== 'gallery' && (
-              <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 pt-4 pb-2">
+              <header className="desktop-drag flex min-h-14 shrink-0 items-center justify-between gap-3 pe-[var(--desktop-native-titlebar-right,0px)] pt-4 pb-2">
                 <div className="min-w-0 flex-1">
                   {layout === 'stage' && track && (
                     <TrackIdentityCompact className="max-w-md" track={track} />
@@ -358,7 +358,8 @@ export function LyricsExpanded({
 
             {layout === 'gallery' && (
               <>
-                <div className="flex min-h-0 flex-1 flex-col pt-5 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-x-[clamp(3rem,5vw,5rem)]">
+                <div className="desktop-drag h-5 shrink-0" />
+                <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-x-[clamp(3rem,5vw,5rem)]">
                   <div className="hidden min-w-0 flex-col items-center justify-center lg:flex">
                     {track && (
                       <ArtworkShowcase emphasis="gallery" track={track} />

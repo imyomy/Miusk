@@ -74,7 +74,10 @@ export interface MiuskClientOptions {
   onRefreshSessionChange?: (session: RefreshSession | null, reason?: SessionLossReason) => void
 }
 
-export type ConnectMiuskServerOptions = ProbeServerOptions & MiuskClientOptions
+export type ConnectMiuskServerOptions = ProbeServerOptions & MiuskClientOptions & {
+  /** Desktop verifies the server in the process that grants network access. */
+  probe?: (url: string) => Promise<ProbeServerResult>
+}
 
 export type ConnectMiuskServerResult =
   | {
@@ -184,7 +187,7 @@ export class MiuskClient {
     serverUrl: string,
     options: ConnectMiuskServerOptions = {},
   ): Promise<ConnectMiuskServerResult> {
-    const probe = await probeServer(serverUrl, options)
+    const probe = options.probe ? await options.probe(serverUrl) : await probeServer(serverUrl, options)
     if (probe.status !== 'compatible') {
       return probe
     }

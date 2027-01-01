@@ -76,7 +76,7 @@ export function AppSidebar({ user, onLogout, isLoggingOut }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon" variant="inset">
       {/* 切换按钮固定在第一行最左侧，展开和收起时都不移动 */}
-      <SidebarHeader className="h-16 flex-row items-center overflow-hidden">
+      <SidebarHeader className="desktop-drag h-[calc(4rem+var(--desktop-titlebar-top,0px))] shrink-0 flex-row items-center overflow-hidden pt-[calc(0.5rem+var(--desktop-titlebar-top,0px))]">
         <SidebarTrigger className="max-md:hidden" />
         <Link
           className="flex min-w-0 items-center gap-2 rounded-lg px-1 font-heading font-semibold text-foreground text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"

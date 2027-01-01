@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { Suspense, lazy } from 'react'
 import type { ReactNode } from 'react'
 import { ThemeToggleIcon } from '@/components/icons'
+import { DesktopWindowControls } from './desktop-window-controls'
+import { isDesktopApp } from '@/lib/desktop'
 import { Logo } from '@/components/layout/logo'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,9 +38,9 @@ export function AuthStage({
     resolvedTheme === 'dark' ? '切换为浅色外观' : '切换为深色外观'
 
   return (
-    <main className="grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-2">
-      <div className="flex min-h-dvh min-w-0 flex-col ps-[calc(env(safe-area-inset-left,0px)+1.5rem)] pe-[calc(env(safe-area-inset-right,0px)+1.5rem)] pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:ps-[calc(env(safe-area-inset-left,0px)+2.5rem)] sm:pe-[calc(env(safe-area-inset-right,0px)+2.5rem)]">
-        <header className="flex items-center justify-between">
+    <main className="relative grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-2">
+      <div className="flex min-h-dvh min-w-0 flex-col [--auth-px:1.5rem] sm:[--auth-px:2.5rem] ps-[calc(env(safe-area-inset-left,0px)+var(--auth-px))] pe-[calc(env(safe-area-inset-right,0px)+var(--auth-px))] pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+        <header className="desktop-drag flex items-center justify-between max-lg:pe-[max(0px,calc(var(--desktop-titlebar-right,0px)-var(--auth-px)))] pt-[var(--desktop-titlebar-top,0px)]">
           <Link
             className="flex items-center gap-2 rounded-lg font-heading font-semibold text-base tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
             to="/"
@@ -96,7 +98,9 @@ export function AuthStage({
         <div aria-hidden="true" className="h-8" />
       </div>
 
+      <DesktopWindowControls className="absolute top-6 right-6 z-20 lg:fixed" />
       <div aria-hidden="true" className="hidden p-4 lg:flex">
+        {isDesktopApp() && <div className="desktop-drag fixed top-0 right-0 z-10 h-12 w-1/2" />}
         <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-[28px] bg-card p-8">
           <Suspense>
             <AuthShapes />

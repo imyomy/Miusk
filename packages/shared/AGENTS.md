@@ -2,7 +2,7 @@
 
 ## 定位
 
-`@miusk/shared` 是 Bun Workspaces 下的纯 TypeScript 共享契约包，供 `apps/web`通过 `"@miusk/shared": "workspace:*"` 引用。
+`@miusk/shared` 是 Bun Workspaces 下的纯 TypeScript 共享契约包，供 `apps/web`、`apps/desktop` 与 `packages/api-client` 通过 `"@miusk/shared": "workspace:*"` 引用。
 
 ## 目录结构
 
@@ -14,6 +14,8 @@ packages/shared/
     ├── index.ts         # 统一导出入口
     ├── library.ts       # 曲库、扫描事件、检索、歌词、元数据编辑与刮削策略
     ├── collection.ts    # 收藏、歌单、播放上报与播放统计
+    ├── server.ts        # 服务器探测响应与兼容状态类型
+    ├── desktop.ts       # Electron 桌面端 Bridge、窗口/播放状态、设置与加密会话类型
     └── auth.ts          # 权限/角色枚举、DTO 类型、RBAC 辅助函数、错误码与审计事件中文映射
 ```
 

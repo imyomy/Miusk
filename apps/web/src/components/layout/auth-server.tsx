@@ -1,3 +1,4 @@
+import { isDesktopApp } from '@/lib/desktop'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -8,8 +9,8 @@ import { useConnectionSnapshot } from '@/api/use-connection'
 
 function initialServerInput(targetUrl: string | null | undefined): string {
   if (targetUrl) return targetUrl
-  if (typeof window !== 'undefined') return window.location.origin
-  return ''
+  if (typeof window === 'undefined' || isDesktopApp()) return ''
+  return /^https?:$/.test(window.location.protocol) ? window.location.origin : ''
 }
 
 export function useAuthServerSelection(onConnected?: (authenticated: boolean) => void | Promise<void>) {
@@ -122,7 +123,7 @@ export function AuthServerField({
     expanded ||
     busy ||
     Boolean(error) ||
-    snapshot.status === 'error' ||
+    (!connectedUrl && snapshot.status !== 'connecting') ||
     (connectedUrl !== null && needsConfirmation)
 
   useEffect(() => {

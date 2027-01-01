@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runFixturePage } from './browser'
 
-test('playback tickets handle races, expiry renewal and bounded error retry', async () => {
+test('playback tickets, MediaSession metadata and stop stay in sync across track changes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'miusk-tickets-'))
   try {
     await Bun.build({
@@ -15,7 +15,7 @@ test('playback tickets handle races, expiry renewal and bounded error retry', as
         name: 'offline-tickets',
         setup(build) {
           build.onResolve({
-            filter: /^(@\/components\/ui\/toast|@\/api\/client|@\/api\/use-connection|@\/api\/media)$/,
+            filter: /^(@\/components\/ui\/toast|@\/api\/client|@\/api\/use-connection)$/,
           }, ({ path }) => ({ path, namespace: 'stub' }))
           build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
             contents: `
@@ -29,13 +29,6 @@ test('playback tickets handle races, expiry renewal and bounded error retry', as
                 targetUrl: 'https://music.example',
                 error: null,
               })
-              export const getImageUrlStore = () => ({
-                artwork: () => ({ url: Promise.resolve(''), release() {} }),
-                avatar: async () => ({ url: '', release() {} }),
-                matchCover: async () => ({ url: '', release() {} }),
-                releaseAll() {},
-              })
-              export const clearImageUrlStore = () => {}
             `,
             loader: 'js',
           }))
