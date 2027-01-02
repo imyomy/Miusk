@@ -6,6 +6,7 @@ import page.yomy.common.ConflictException
 import page.yomy.common.NotFoundApiException
 import page.yomy.db.DatabaseManager
 import page.yomy.library.*
+import page.yomy.tagger.CreditRole
 import kotlinx.serialization.json.*
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.*
@@ -23,6 +24,34 @@ private fun trackGenres(ids: List<String>): Map<String, List<String>> {
     return TrackGenresTable.innerJoin(GenresTable, { genreId }, { GenresTable.id })
         .select(TrackGenresTable.trackId, GenresTable.name).where { TrackGenresTable.trackId inList ids }
         .groupBy({ it[TrackGenresTable.trackId] }, { it[GenresTable.name] }).mapValues { it.value.sorted() }
+}
+
+private fun loadRows(ids: List<String>): Map<String, ResultRow> {
+    val rows = ids.chunked(500).flatMap { chunk ->
+        TracksTable.selectAll().where { TracksTable.id inList chunk }.toList()
+    }.associateBy { it[TracksTable.id] }
+    return ids.associateWith { rows[it] ?: throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND") }
+}
+
+private fun snapshots(rows: Map<String, ResultRow>): Map<String, TrackMetadata> = buildMap {
+    for (ids in rows.keys.chunked(500)) {
+        val genres = trackGenres(ids)
+        val artists = TrackArtistsTable.innerJoin(ArtistsTable, { artistId }, { ArtistsTable.id })
+            .select(TrackArtistsTable.trackId, ArtistsTable.name, ArtistsTable.profileOriginals)
+            .where { (TrackArtistsTable.trackId inList ids) and (TrackArtistsTable.role eq CreditRole.ARTIST.name) }
+            .orderBy(TrackArtistsTable.position)
+            .groupBy({ it[TrackArtistsTable.trackId] }, { it.tagArtistName() })
+        val albumIds = ids.mapNotNull { rows.getValue(it)[TracksTable.albumId] }.distinct()
+        val titles = if (albumIds.isEmpty()) emptyMap() else AlbumsTable
+            .select(AlbumsTable.id, AlbumsTable.title, AlbumsTable.profileOriginals)
+            .where { AlbumsTable.id inList albumIds }.associate { it[AlbumsTable.id] to it.tagAlbumTitle() }
+        for (id in ids) {
+            val row = rows.getValue(id)
+            val names = artists[id] ?: listOf(row[TracksTable.displayArtist]).filter(String::isNotBlank)
+            val values = row.metadataValues(names, titles[row[TracksTable.albumId]], genres[id].orEmpty())
+            put(id, MetadataState(row).response(values))
+        }
+    }
 }
 
 internal fun mergeScannedMetadata(
@@ -74,7 +103,7 @@ class MetadataService(
 
     internal suspend fun getBatch(ids: List<String>) = db.dbRead {
         if (ids.size !in 1..500) invalid("Invalid selection")
-        ids.associateWith { snapshot(load(it)) }
+        snapshots(loadRows(ids.distinct()))
     }
 
     suspend fun update(id: String, patch: MetadataPatch, actor: UserPrincipal) =
@@ -82,25 +111,29 @@ class MetadataService(
 
     internal suspend fun updateBatch(patches: Map<String, MetadataPatch>, actor: UserPrincipal) = db.dbWrite {
         if (patches.size !in 1..500) invalid("Invalid selection")
+        val ids = patches.keys.toList()
+        val rows = loadRows(ids)
+        for ((id, patch) in patches) {
+            if (patch.revision != rows.getValue(id)[TracksTable.metadataRevision]) {
+                throw ConflictException("Metadata changed", "METADATA_VERSION_CONFLICT")
+            }
+        }
+        val states = snapshots(rows)
         val albums = mutableSetOf<String>()
         val artists = mutableSetOf<String>()
         val genres = mutableSetOf<String>()
-        val results = patches.mapValues { (id, patch) ->
-            val row = load(id)
-            val state = snapshot(row)
-            if (patch.revision != state.revision) throw ConflictException("Metadata changed", "METADATA_VERSION_CONFLICT")
+        for ((id, patch) in patches) {
             val fields = patch.fields()
             if (patch.targetAlbumId != null && "albumTitle" !in patch.changes) invalid("Album title required")
-            val outcome = persist(row, state, patch)
+            val outcome = persist(rows.getValue(id), states.getValue(id), patch)
             albums += outcome.albumIds
             artists += outcome.artistIds
             genres += outcome.genreIds
             audit(actor, "METADATA_UPDATED", "$id fields=" + fields.joinToString())
-            outcome.metadata
         }
         refreshAffectedCatalog(this@MetadataService.db.isSqlite, albums, artists, genres)
         if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, patches.keys)
-        results
+        snapshots(loadRows(ids))
     }
 
     // Future scraper plugins submit candidates here. Locks and policy are checked at commit time.
@@ -113,7 +146,7 @@ class MetadataService(
         val outcome = persist(row, state, MetadataPatch(state.revision, JsonObject(allowed)), policy)
         refreshAffectedCatalog(this@MetadataService.db.isSqlite, outcome.albumIds, outcome.artistIds, outcome.genreIds)
         if (this@MetadataService.db.isSqlite) syncSearchIndex(SearchEntityType.TRACK, listOf(id))
-        outcome.metadata
+        snapshot(load(id))
     }
 
     // An explicit user confirmation has the same lock and restore semantics as a manual edit.
@@ -161,7 +194,6 @@ class MetadataService(
     }
 
     private data class PersistOutcome(
-        val metadata: TrackMetadata,
         val albumIds: Set<String>,
         val artistIds: Set<String>,
         val genreIds: Set<String>,
@@ -239,7 +271,7 @@ class MetadataService(
         ) {
             artistIds += trackArtistIds(id)
         }
-        return PersistOutcome(snapshot(load(id)), albumIds, artistIds, genreIds)
+        return PersistOutcome(albumIds, artistIds, genreIds)
     }
 
     internal fun audit(actor: UserPrincipal, event: String, detail: String) {

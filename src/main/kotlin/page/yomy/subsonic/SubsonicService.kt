@@ -1,7 +1,10 @@
 package page.yomy.subsonic
 
+import page.yomy.auth.Avatars
 import page.yomy.auth.Permission
 import page.yomy.auth.SubsonicPrincipal
+import page.yomy.auth.User
+import page.yomy.auth.UserPrincipal
 import page.yomy.auth.UserRepository
 import page.yomy.auth.UserRole
 import page.yomy.collection.AlbumPlayStat
@@ -12,6 +15,7 @@ import page.yomy.collection.FavoriteEntityType
 import page.yomy.collection.PlaylistRecord
 import page.yomy.collection.PlaylistSummary
 import page.yomy.collection.TrackPlayStat
+import page.yomy.common.ConflictException
 import page.yomy.common.NotFoundApiException
 import page.yomy.library.AlbumArtistCredit
 import page.yomy.library.AlbumQueryFilter
@@ -30,10 +34,12 @@ import page.yomy.library.LibrarySearchIndex
 import page.yomy.library.LibraryService
 import page.yomy.library.LyricsRecord
 import page.yomy.library.ResolvedAudioStream
+import page.yomy.library.ScanType
 import page.yomy.library.SearchEntityType
 import page.yomy.library.TrackArtistCredit
 import page.yomy.library.TrackQueryFilter
 import page.yomy.library.TrackRecord
+import page.yomy.library.TriggerScanRequest
 import page.yomy.library.scanner.AudioFileLockManager
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -46,6 +52,7 @@ class SubsonicService(
     private val libraryService: LibraryService,
     private val userRepository: UserRepository,
     private val collectionRepository: CollectionRepository,
+    private val nowPlayingStore: NowPlayingStore = NowPlayingStore(),
 ) {
     val fileLockManager: AudioFileLockManager
         get() = libraryService.fileLockManager
@@ -69,25 +76,71 @@ class SubsonicService(
         }
         val user = userRepository.findByUsername(targetUsername)
             ?: throw SubsonicApiException(70, "User not found")
-        val isAdmin = user.role == UserRole.ADMIN
-        val canEditMetadata = Permission.METADATA_EDIT in user.role.permissions
-        return SubsonicUser(
-            username = user.username,
-            email = user.email,
-            scrobblingEnabled = true,
-            adminRole = isAdmin,
-            settingsRole = isAdmin,
-            downloadRole = true,
-            uploadRole = false,
-            playlistRole = true,
-            coverArtRole = canEditMetadata,
-            commentRole = false,
-            podcastRole = false,
-            streamRole = true,
-            jukeboxRole = false,
-            shareRole = false,
-            videoConversionRole = false,
+        return user.toSubsonicUser()
+    }
+
+    suspend fun getUsers(principal: SubsonicPrincipal): List<SubsonicUser> {
+        if (principal.role != UserRole.ADMIN) {
+            throw SubsonicApiException(50, "User is not authorized to list users")
+        }
+        return userRepository.listAll().map { it.toSubsonicUser() }
+    }
+
+    suspend fun resolveAvatar(principal: SubsonicPrincipal, username: String): ResolvedAvatar {
+        val targetUsername = username.trim().takeIf { it.isNotEmpty() }
+            ?: throw SubsonicApiException(10, "Required parameter 'username' is missing")
+        if (!targetUsername.equals(principal.username, ignoreCase = true) && principal.role != UserRole.ADMIN) {
+            throw SubsonicApiException(50, "User is not authorized to access another user's avatar")
+        }
+        val user = userRepository.findByUsername(targetUsername)
+            ?: throw SubsonicApiException(70, "User not found")
+        val bytes = if (user.hasAvatar) {
+            userRepository.avatar(user.id)
+        } else {
+            user.email?.takeIf { it.isNotBlank() }?.let { Avatars.gravatar(it) }
+        }
+        if (bytes == null || bytes.isEmpty()) {
+            throw SubsonicApiException(70, "Avatar not found")
+        }
+        return ResolvedAvatar(bytes = bytes, mimeType = "image/jpeg")
+    }
+
+    suspend fun getScanStatus(): SubsonicScanStatus {
+        val allLibraries = libraryService.listLibraries().libraries
+        val enabledLibraries = allLibraries.filter { it.isEnabled }
+        val lastScanMs = allLibraries.mapNotNull { it.lastScannedAt }.maxOrNull()
+        return SubsonicScanStatus(
+            scanning = allLibraries.any { it.isScanning },
+            count = allLibraries.sumOf { it.trackCount },
+            folderCount = enabledLibraries.size,
+            lastScan = lastScanMs?.let { formatIsoUtc(it) },
         )
+    }
+
+    suspend fun startScan(principal: SubsonicPrincipal): SubsonicScanStatus {
+        if (principal.role != UserRole.ADMIN) {
+            throw SubsonicApiException(50, "User is not authorized to start a scan")
+        }
+        val userPrincipal = UserPrincipal(
+            userId = principal.userId,
+            username = principal.username,
+            role = principal.role,
+            permissions = principal.role.permissions,
+            sessionId = "subsonic",
+        )
+        val idleLibraries = libraryService.listLibraries().libraries.filter { it.isEnabled && !it.isScanning }
+        for (library in idleLibraries) {
+            try {
+                libraryService.triggerScan(
+                    libraryId = library.id,
+                    request = TriggerScanRequest(scanType = ScanType.INCREMENTAL),
+                    principal = userPrincipal,
+                )
+            } catch (_: ConflictException) {
+                // Another scan started concurrently for this library; report current status below.
+            }
+        }
+        return getScanStatus()
     }
 
     suspend fun getMusicFolders(): List<SubsonicMusicFolder> =
@@ -221,6 +274,116 @@ class SubsonicService(
         return hydrateAlbums(userId, albums)
     }
 
+    suspend fun getIndexes(userId: String, musicFolderId: String?): SubsonicIndexesPayload {
+        val folderFilter = musicFolderId?.takeIf { it.isNotBlank() }
+        val payload = getArtists(userId, folderFilter)
+        val libraries = libraryRepository.listAll(enabledOnly = true)
+            .let { list -> if (folderFilter != null) list.filter { it.id == folderFilter } else list }
+        val lastModified = libraries.maxOfOrNull { it.lastScannedAt ?: it.updatedAt } ?: System.currentTimeMillis()
+        return SubsonicIndexesPayload(
+            lastModified = lastModified,
+            ignoredArticles = payload.ignoredArticles,
+            indices = payload.indices,
+        )
+    }
+
+    suspend fun getMusicDirectory(userId: String, id: String): SubsonicDirectory {
+        val artist = catalogRepository.getArtistById(id)
+        if (artist != null) {
+            val albums = hydrateAlbums(userId, catalogRepository.listAlbumsByArtist(artist.id))
+            val children = albums.map { it.toDirectoryChild(parentArtistId = artist.id) }
+            return SubsonicDirectory(
+                id = artist.id,
+                parent = null,
+                name = artist.name,
+                children = children,
+            )
+        }
+
+        val album = catalogRepository.getAlbumById(id)
+        if (album != null) {
+            val detailedAlbum = getAlbum(userId, id)
+            return SubsonicDirectory(
+                id = detailedAlbum.id,
+                parent = detailedAlbum.artistId,
+                name = detailedAlbum.name,
+                children = detailedAlbum.songs.orEmpty(),
+            )
+        }
+
+        throw SubsonicApiException(70, "Directory not found")
+    }
+
+    suspend fun getArtistInfo2(artistId: String): SubsonicArtistInfo2 {
+        val artist = catalogRepository.getArtistById(artistId)
+            ?: throw SubsonicApiException(70, "Artist not found")
+        return SubsonicArtistInfo2(
+            biography = artist.biography?.trim()?.takeIf { it.isNotEmpty() },
+            musicBrainzId = artist.musicbrainzId?.trim()?.takeIf { it.isNotEmpty() },
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = null,
+            // No algorithmic recommendations per ROADMAP.
+            similarArtists = emptyList(),
+        )
+    }
+
+    suspend fun getAlbumInfo2(albumId: String): SubsonicAlbumInfo {
+        val album = catalogRepository.getAlbumById(albumId)
+            ?: throw SubsonicApiException(70, "Album not found")
+        return SubsonicAlbumInfo(
+            musicBrainzId = album.musicbrainzReleaseId?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    suspend fun getTopSongs(userId: String, artistName: String, count: Int): List<SubsonicChild> {
+        val trimmedName = artistName.trim()
+        if (trimmedName.isEmpty()) {
+            throw SubsonicApiException(10, "Required parameter 'artist' is missing")
+        }
+        val tracks = catalogRepository.topTracksByArtist(userId, trimmedName, count.coerceIn(1, 500))
+        return hydrateTracks(userId, tracks)
+    }
+
+    suspend fun getNowPlaying(userId: String): List<SubsonicNowPlayingEntry> {
+        val records = nowPlayingStore.listForUser(userId)
+        if (records.isEmpty()) return emptyList()
+        val tracks = catalogRepository.getTracksByIds(records.map { it.trackId }.distinct())
+        if (tracks.isEmpty()) return emptyList()
+        val hydratedById = hydrateTracks(userId, tracks).associateBy { it.id }
+        val nowMs = nowPlayingStore.currentTimeMs()
+        return records.mapNotNull { record ->
+            val song = hydratedById[record.trackId] ?: return@mapNotNull null
+            val minutesAgo = ((nowMs - record.updatedAtMs).coerceAtLeast(0L) / 60_000L).toInt()
+            val playerId = (record.playerName.hashCode() and 0x7fffffff).let { if (it == 0) 1 else it }
+            SubsonicNowPlayingEntry(
+                song = song,
+                username = record.username,
+                minutesAgo = minutesAgo,
+                playerId = playerId,
+                playerName = record.playerName,
+            )
+        }
+    }
+
+    suspend fun getLyrics(artist: String?, title: String?): SubsonicPlainLyrics {
+        val cleanTitle = title?.trim().orEmpty()
+        val cleanArtist = artist?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanTitle.isEmpty()) return SubsonicPlainLyrics()
+
+        val matched = catalogRepository.findLyricsTrack(cleanTitle, cleanArtist)
+            ?: return SubsonicPlainLyrics()
+        val primaryLyrics = catalogRepository.getLyricsByTrackId(matched.id).firstOrNull()
+            ?: return SubsonicPlainLyrics()
+        val plainText = stripLyricsToPlainText(primaryLyrics)
+        if (plainText.isEmpty()) return SubsonicPlainLyrics()
+        return SubsonicPlainLyrics(
+            artist = matched.displayArtist.takeIf { it.isNotBlank() } ?: cleanArtist,
+            title = matched.title,
+            value = plainText,
+        )
+    }
+
     suspend fun getAlbum(userId: String, albumId: String): SubsonicAlbumId3 {
         val album = catalogRepository.getAlbumById(albumId)
             ?: throw SubsonicApiException(70, "Album not found")
@@ -233,7 +396,7 @@ class SubsonicService(
         )[albumId]
         val albumPlayStat = collectionRepository.getAlbumPlayStats(userId, listOf(albumId))[albumId]
 
-        val tracks = catalogRepository.listTracks(albumId = albumId, includeMissing = false, limit = 500)
+        val tracks = catalogRepository.listTracks(albumId = albumId, includeMissing = false, limit = 1000)
         val trackIds = tracks.map { it.id }
         val creditsByTrack = catalogRepository.getCreditsByTrackIds(trackIds)
         val genresByTrack = catalogRepository.getGenresByTrackIds(trackIds)
@@ -483,14 +646,7 @@ class SubsonicService(
         val albumIds = collectionRepository.listStarredIds(userId, FavoriteEntityType.ALBUM)
         val trackIds = collectionRepository.listStarredIds(userId, FavoriteEntityType.TRACK)
 
-        val allowedArtistIds = if (libraryId != null && artistIds.isNotEmpty()) {
-            catalogRepository.listAllArtists(libraryId).map { it.id }.toSet()
-        } else {
-            null
-        }
-        val artists = catalogRepository.getArtistsByIds(
-            if (allowedArtistIds != null) artistIds.filter { it in allowedArtistIds } else artistIds,
-        )
+        val artists = catalogRepository.getArtistsByIds(artistIds, libraryId)
         val albums = catalogRepository.getAlbumsByIds(albumIds, libraryId)
         val tracks = catalogRepository.getTracksByIds(trackIds)
             .let { list -> if (libraryId != null) list.filter { it.libraryId == libraryId } else list }
@@ -512,10 +668,30 @@ class SubsonicService(
         ids: List<String>,
         times: List<Long?>,
         submission: Boolean,
+        username: String? = null,
+        playerName: String? = null,
     ) {
         collectionService.scrobble(userId, ids.mapIndexed { index, id ->
             ScrobbleRequest(id, times.getOrNull(index), submission)
         })
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanIds.isEmpty()) return
+        if (!submission) {
+            val lastTrackId = cleanIds.last()
+            val trackDurationMs = catalogRepository.getTrackById(lastTrackId)?.durationMs ?: 0L
+            val resolvedUsername = username ?: userRepository.findById(userId)?.username ?: userId
+            nowPlayingStore.record(
+                userId = userId,
+                username = resolvedUsername,
+                playerName = playerName,
+                trackId = lastTrackId,
+                trackDurationMs = trackDurationMs,
+            )
+        } else {
+            for (trackId in cleanIds.distinct()) {
+                nowPlayingStore.clearTrack(userId, playerName, trackId)
+            }
+        }
     }
 
     suspend fun getPlaylists(principal: SubsonicPrincipal, requestedUsername: String?): List<SubsonicPlaylist> {
@@ -733,6 +909,44 @@ class SubsonicService(
                 playStat = playStats[track.id],
             )
         }
+    }
+
+    private fun User.toSubsonicUser(): SubsonicUser {
+        val isAdmin = role == UserRole.ADMIN
+        val canEditMetadata = Permission.METADATA_EDIT in role.permissions
+        return SubsonicUser(
+            username = username,
+            email = email,
+            scrobblingEnabled = true,
+            adminRole = isAdmin,
+            settingsRole = isAdmin,
+            downloadRole = true,
+            uploadRole = false,
+            playlistRole = true,
+            coverArtRole = canEditMetadata,
+            commentRole = false,
+            podcastRole = false,
+            streamRole = true,
+            jukeboxRole = false,
+            shareRole = false,
+            videoConversionRole = false,
+        )
+    }
+
+    private fun stripLyricsToPlainText(record: LyricsRecord): String {
+        val rawLines = record.content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        if (!record.isSynced) {
+            return rawLines.joinToString("\n").trim()
+        }
+        val cleanedLines = mutableListOf<String>()
+        for (rawLine in rawLines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) continue
+            if (LRC_OFFSET_REGEX.matches(trimmed) || LRC_META_REGEX.matches(trimmed)) continue
+            val text = LRC_ANY_TIMESTAMP_REGEX.replace(trimmed, "").trim()
+            if (text.isNotEmpty()) cleanedLines.add(text)
+        }
+        return cleanedLines.joinToString("\n")
     }
 
     private fun PlaylistSummary.toSubsonic(entries: List<SubsonicChild>?): SubsonicPlaylist = SubsonicPlaylist(
@@ -972,3 +1186,33 @@ class SubsonicService(
         private val LRC_META_REGEX = Regex("""^\[(?:ar|ti|al|au|lr|by|re|tool|ve|length|id|la):.*]$""", RegexOption.IGNORE_CASE)
     }
 }
+
+internal fun SubsonicAlbumId3.toDirectoryChild(parentArtistId: String? = artistId): SubsonicChild =
+    SubsonicChild(
+        id = id,
+        parent = parentArtistId,
+        isDir = true,
+        title = name,
+        album = name,
+        artist = artist,
+        year = year,
+        genre = genre,
+        coverArt = coverArt,
+        size = 0L,
+        contentType = "",
+        suffix = "",
+        duration = duration,
+        path = name,
+        created = created,
+        starred = starred,
+        playCount = playCount,
+        played = played,
+        albumId = id,
+        artistId = artistId ?: parentArtistId,
+        type = "music",
+        mediaType = "album",
+        isVideo = false,
+        displayArtist = displayArtist,
+        artists = artists,
+        genres = genres,
+    )

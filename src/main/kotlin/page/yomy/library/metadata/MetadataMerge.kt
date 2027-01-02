@@ -69,31 +69,38 @@ internal data class MetadataState(
     }
 }
 
-internal fun ResultRow.currentValues(genres: List<String>): JsonObject = buildJsonObject {
-    put("artists", JsonArray(this@currentValues.artistNames().map(::JsonPrimitive)))
-    put("albumTitle", this@currentValues.albumRow()?.tagAlbumTitle())
-    put("albumArtists", JsonArray(this@currentValues[TracksTable.displayAlbumArtist].orEmpty()
+internal fun ResultRow.metadataValues(
+    artists: List<String>,
+    albumTitle: String?,
+    genres: List<String>,
+): JsonObject = buildJsonObject {
+    put("artists", JsonArray(artists.map(::JsonPrimitive)))
+    put("albumTitle", albumTitle)
+    put("albumArtists", JsonArray(this@metadataValues[TracksTable.displayAlbumArtist].orEmpty()
         .split(" / ").filter(String::isNotBlank).map(::JsonPrimitive)))
-    put("artworkId", this@currentValues[TracksTable.artworkId])
-    put("title", this@currentValues[TracksTable.title])
-    put("sortTitle", this@currentValues[TracksTable.sortTitle])
-    put("trackNumber", this@currentValues[TracksTable.trackNumber])
-    put("trackTotal", this@currentValues[TracksTable.trackTotal])
-    put("discNumber", this@currentValues[TracksTable.discNumber])
-    put("discTotal", this@currentValues[TracksTable.discTotal])
-    put("discSubtitle", this@currentValues[TracksTable.discSubtitle])
-    put("year", this@currentValues[TracksTable.year])
-    put("originalYear", this@currentValues[TracksTable.originalYear])
-    put("releaseDate", this@currentValues[TracksTable.releaseDate])
-    put("bpm", this@currentValues[TracksTable.bpm])
-    put("grouping", this@currentValues[TracksTable.grouping])
-    put("musicbrainzRecordingId", this@currentValues[TracksTable.musicbrainzRecordingId])
-    put("comment", this@currentValues[TracksTable.comment])
+    put("artworkId", this@metadataValues[TracksTable.artworkId])
+    put("title", this@metadataValues[TracksTable.title])
+    put("sortTitle", this@metadataValues[TracksTable.sortTitle])
+    put("trackNumber", this@metadataValues[TracksTable.trackNumber])
+    put("trackTotal", this@metadataValues[TracksTable.trackTotal])
+    put("discNumber", this@metadataValues[TracksTable.discNumber])
+    put("discTotal", this@metadataValues[TracksTable.discTotal])
+    put("discSubtitle", this@metadataValues[TracksTable.discSubtitle])
+    put("year", this@metadataValues[TracksTable.year])
+    put("originalYear", this@metadataValues[TracksTable.originalYear])
+    put("releaseDate", this@metadataValues[TracksTable.releaseDate])
+    put("bpm", this@metadataValues[TracksTable.bpm])
+    put("grouping", this@metadataValues[TracksTable.grouping])
+    put("musicbrainzRecordingId", this@metadataValues[TracksTable.musicbrainzRecordingId])
+    put("comment", this@metadataValues[TracksTable.comment])
     put("genres", JsonArray(genres.map(::JsonPrimitive)))
-    Json.parseToJsonElement(this@currentValues[TracksTable.customFields]).jsonObject.forEach { (key, value) ->
+    Json.parseToJsonElement(this@metadataValues[TracksTable.customFields]).jsonObject.forEach { (key, value) ->
         put("custom.$key", value)
     }
 }
+
+internal fun ResultRow.currentValues(genres: List<String>): JsonObject =
+    metadataValues(artistNames(), albumRow()?.tagAlbumTitle(), genres)
 
 internal fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.contentOrNull
 internal fun JsonObject.number(key: String) = get(key)?.jsonPrimitive?.intOrNull

@@ -1,11 +1,13 @@
 package page.yomy.library
 
 import page.yomy.collection.FavoriteEntityType
+import page.yomy.collection.UserTrackPlaysTable
 import page.yomy.collection.deleteFavorites
 import page.yomy.collection.deleteTrackCollections
 import page.yomy.db.DatabaseManager
 import page.yomy.library.metadata.*
 import page.yomy.library.scanner.ArtistNameSplitter
+import page.yomy.tagger.CreditRole
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.LikePattern
@@ -19,6 +21,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.core.innerJoin
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.lessEq
@@ -28,6 +31,7 @@ import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.core.notInSubQuery
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.plus
+import org.jetbrains.exposed.v1.core.stringParam
 import org.jetbrains.exposed.v1.core.sum
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.batchInsert
@@ -52,7 +56,7 @@ interface LibraryCatalogRepository {
     suspend fun getArtistById(id: String): ArtistRecord?
     suspend fun getTracksByIds(ids: List<String>): List<TrackRecord>
     suspend fun getAlbumsByIds(ids: List<String>, libraryId: String? = null): List<AlbumRecord>
-    suspend fun getArtistsByIds(ids: List<String>): List<ArtistRecord>
+    suspend fun getArtistsByIds(ids: List<String>, libraryId: String? = null): List<ArtistRecord>
     suspend fun getTrackCredits(trackId: String): List<TrackArtistCredit>
     suspend fun getCreditsByTrackIds(trackIds: List<String>): Map<String, List<TrackArtistCredit>>
     suspend fun getAlbumArtists(albumId: String): List<AlbumArtistCredit>
@@ -64,6 +68,8 @@ interface LibraryCatalogRepository {
     suspend fun listAllArtists(libraryId: String? = null): List<ArtistRecord>
     suspend fun listAlbumsByArtist(artistId: String): List<AlbumRecord>
     suspend fun listTracksByArtist(artistId: String, limit: Int = 100, offset: Long = 0L): List<TrackRecord>
+    suspend fun topTracksByArtist(userId: String, artistName: String, limit: Int): List<TrackRecord>
+    suspend fun findLyricsTrack(title: String, artist: String?): TrackRecord?
     suspend fun queryTracks(filter: TrackQueryFilter): PageResult<TrackRecord>
     suspend fun queryAlbums(filter: AlbumQueryFilter): PageResult<AlbumRecord>
     suspend fun queryArtists(filter: ArtistQueryFilter): PageResult<ArtistRecord>
@@ -506,9 +512,13 @@ class ExposedLibraryCatalogRepository(
                 .map { it.toAlbum() }
         }
 
-    override suspend fun getArtistsByIds(ids: List<String>): List<ArtistRecord> = loadByIds(ids, ArtistRecord::id) { chunk ->
-        ArtistsTable.selectAll().where { ArtistsTable.id inList chunk }.map { it.toArtist() }
-    }
+    override suspend fun getArtistsByIds(ids: List<String>, libraryId: String?): List<ArtistRecord> =
+        loadByIds(ids, ArtistRecord::id) { chunk ->
+            val condition = ArtistsTable.id inList chunk
+            ArtistsTable.selectAll()
+                .where { if (libraryId == null) condition else condition and artistInLibraryOp(libraryId) }
+                .map { it.toArtist() }
+        }
 
     private suspend fun <T : Any> loadByIds(
         ids: List<String>,
@@ -530,29 +540,20 @@ class ExposedLibraryCatalogRepository(
         if (uniqueIds.isEmpty()) return emptyMap()
         return db.dbRead {
             val rows = uniqueIds.chunked(500).flatMap { chunk ->
-                TrackArtistsTable.selectAll()
+                TrackArtistsTable.innerJoin(ArtistsTable, { artistId }, { id })
+                    .select(TrackArtistsTable.columns + ArtistsTable.name)
                     .where { TrackArtistsTable.trackId inList chunk }
                     .toList()
             }
-            if (rows.isEmpty()) return@dbRead emptyMap()
-            val artistIds = rows.map { it[TrackArtistsTable.artistId] }.distinct()
-            val namesById = artistIds.chunked(500).flatMap { chunk ->
-                ArtistsTable.selectAll()
-                    .where { ArtistsTable.id inList chunk }
-                    .toList()
-            }.associate { it[ArtistsTable.id] to it[ArtistsTable.name] }
-
             rows.groupBy { it[TrackArtistsTable.trackId] }
                 .mapValues { (_, group) ->
                     group.sortedWith(
                         compareBy<ResultRow> { it[TrackArtistsTable.role] }
                             .thenBy { it[TrackArtistsTable.position] },
-                    ).mapNotNull { row ->
-                        val aid = row[TrackArtistsTable.artistId]
-                        val name = namesById[aid] ?: return@mapNotNull null
+                    ).map { row ->
                         TrackArtistCredit(
-                            artistId = aid,
-                            name = name,
+                            artistId = row[TrackArtistsTable.artistId],
+                            name = row[ArtistsTable.name],
                             role = row[TrackArtistsTable.role],
                             subRole = row[TrackArtistsTable.subRole],
                             position = row[TrackArtistsTable.position],
@@ -570,27 +571,18 @@ class ExposedLibraryCatalogRepository(
         if (uniqueIds.isEmpty()) return emptyMap()
         return db.dbRead {
             val rows = uniqueIds.chunked(500).flatMap { chunk ->
-                AlbumArtistsTable.selectAll()
+                AlbumArtistsTable.innerJoin(ArtistsTable, { artistId }, { id })
+                    .select(AlbumArtistsTable.columns + ArtistsTable.name)
                     .where { AlbumArtistsTable.albumId inList chunk }
                     .toList()
             }
-            if (rows.isEmpty()) return@dbRead emptyMap()
-            val artistIds = rows.map { it[AlbumArtistsTable.artistId] }.distinct()
-            val namesById = artistIds.chunked(500).flatMap { chunk ->
-                ArtistsTable.selectAll()
-                    .where { ArtistsTable.id inList chunk }
-                    .toList()
-            }.associate { it[ArtistsTable.id] to it[ArtistsTable.name] }
-
             rows.groupBy { it[AlbumArtistsTable.albumId] }
                 .mapValues { (_, group) ->
                     group.sortedBy { it[AlbumArtistsTable.position] }
-                        .mapNotNull { row ->
-                            val aid = row[AlbumArtistsTable.artistId]
-                            val name = namesById[aid] ?: return@mapNotNull null
+                        .map { row ->
                             AlbumArtistCredit(
-                                artistId = aid,
-                                name = name,
+                                artistId = row[AlbumArtistsTable.artistId],
+                                name = row[ArtistsTable.name],
                                 role = row[AlbumArtistsTable.role],
                                 position = row[AlbumArtistsTable.position],
                             )
@@ -606,23 +598,13 @@ class ExposedLibraryCatalogRepository(
         val uniqueIds = trackIds.distinct()
         if (uniqueIds.isEmpty()) return emptyMap()
         return db.dbRead {
-            val pairs = uniqueIds.chunked(500).flatMap { chunk ->
-                TrackGenresTable.selectAll()
+            uniqueIds.chunked(500).flatMap { chunk ->
+                TrackGenresTable.innerJoin(GenresTable, { genreId }, { id })
+                    .select(GenresTable.columns + TrackGenresTable.trackId)
                     .where { TrackGenresTable.trackId inList chunk }
-                    .map { it[TrackGenresTable.trackId] to it[TrackGenresTable.genreId] }
-            }
-            if (pairs.isEmpty()) return@dbRead emptyMap()
-            val genreIds = pairs.map { it.second }.distinct()
-            val genresById = genreIds.chunked(500).flatMap { chunk ->
-                GenresTable.selectAll()
-                    .where { GenresTable.id inList chunk }
-                    .map { it.toGenre() }
-            }.associateBy { it.id }
-
-            pairs.groupBy({ it.first }, { it.second })
-                .mapValues { (_, ids) ->
-                    ids.distinct().mapNotNull { genresById[it] }.sortedBy { it.name }
-                }
+                    .map { it[TrackGenresTable.trackId] to it.toGenre() }
+            }.groupBy({ it.first }, { it.second })
+                .mapValues { (_, genres) -> genres.distinctBy { it.id }.sortedBy { it.name } }
         }
     }
 
@@ -633,23 +615,13 @@ class ExposedLibraryCatalogRepository(
         val uniqueIds = albumIds.distinct()
         if (uniqueIds.isEmpty()) return emptyMap()
         return db.dbRead {
-            val pairs = uniqueIds.chunked(500).flatMap { chunk ->
-                AlbumGenresTable.selectAll()
+            uniqueIds.chunked(500).flatMap { chunk ->
+                AlbumGenresTable.innerJoin(GenresTable, { genreId }, { id })
+                    .select(GenresTable.columns + AlbumGenresTable.albumId)
                     .where { AlbumGenresTable.albumId inList chunk }
-                    .map { it[AlbumGenresTable.albumId] to it[AlbumGenresTable.genreId] }
-            }
-            if (pairs.isEmpty()) return@dbRead emptyMap()
-            val genreIds = pairs.map { it.second }.distinct()
-            val genresById = genreIds.chunked(500).flatMap { chunk ->
-                GenresTable.selectAll()
-                    .where { GenresTable.id inList chunk }
-                    .map { it.toGenre() }
-            }.associateBy { it.id }
-
-            pairs.groupBy({ it.first }, { it.second })
-                .mapValues { (_, ids) ->
-                    ids.distinct().mapNotNull { genresById[it] }.sortedBy { it.name }
-                }
+                    .map { it[AlbumGenresTable.albumId] to it.toGenre() }
+            }.groupBy({ it.first }, { it.second })
+                .mapValues { (_, genres) -> genres.distinctBy { it.id }.sortedBy { it.name } }
         }
     }
 
@@ -729,6 +701,55 @@ class ExposedLibraryCatalogRepository(
             .limit(limit.coerceIn(1, 500))
             .offset(offset.coerceAtLeast(0L))
             .map { it.toTrack() }
+    }
+
+    private fun matchingArtistIds(name: String): List<String> = with(ArtistsTable) {
+        val exact = select(id).where { ArtistsTable.name.lowerCase() eq stringParam(name).lowerCase() }
+            .map { it[id] }
+        if (exact.isNotEmpty()) return exact
+        // Aliases are newline-delimited. A substring hit alone is not an artist match.
+        val pattern = LikePattern("%${escapeLikePattern(name)}%", escapeChar = '\\')
+        select(id, aliases).where { aliases like pattern }.mapNotNull { row ->
+            row[id].takeIf { row[aliases].lineSequence().any { it.equals(name, ignoreCase = true) } }
+        }
+    }
+
+    override suspend fun topTracksByArtist(userId: String, artistName: String, limit: Int) = db.dbRead {
+        val artists = matchingArtistIds(artistName)
+        if (artists.isEmpty()) return@dbRead emptyList<TrackRecord>()
+        val credits = TrackArtistsTable.select(TrackArtistsTable.trackId)
+            .where { TrackArtistsTable.artistId inList artists }
+        val plays = UserTrackPlaysTable
+        // Rank all credited tracks before limiting. Keep unplayed tracks and avoid duplicate credits.
+        val ids = TracksTable.join(plays, JoinType.LEFT, TracksTable.id, plays.trackId) { plays.userId eq userId }
+            .select(TracksTable.id)
+            .where { (TracksTable.id inSubQuery credits) and TracksTable.missingSince.isNull() }
+            .orderBy(
+                plays.playCount to SortOrder.DESC_NULLS_LAST, plays.lastPlayedAt to SortOrder.DESC_NULLS_LAST,
+                TracksTable.year to SortOrder.DESC_NULLS_LAST, TracksTable.discNumber to SortOrder.ASC,
+                TracksTable.trackNumber to SortOrder.ASC_NULLS_LAST, TracksTable.title.lowerCase() to SortOrder.ASC,
+                TracksTable.id to SortOrder.ASC,
+            )
+            .limit(limit.coerceIn(1, 500)).map { it[TracksTable.id] }
+        if (ids.isEmpty()) return@dbRead emptyList()
+        val tracks = selectTrackRows().where { TracksTable.id inList ids }.associate { it[TracksTable.id] to it.toTrack() }
+        ids.map(tracks::getValue)
+    }
+
+    override suspend fun findLyricsTrack(title: String, artist: String?): TrackRecord? = db.dbRead {
+        val matches = (TracksTable.title.lowerCase() eq stringParam(title).lowerCase()) and
+            TracksTable.missingSince.isNull() and (TracksTable.hasLyrics eq true)
+        fun first(condition: Op<Boolean>) = selectTrackRows().where { condition }
+            .orderBy(TracksTable.id).limit(1).firstOrNull()?.toTrack()
+        if (artist == null) return@dbRead first(matches)
+        first(matches and (TracksTable.displayArtist.lowerCase() eq stringParam(artist).lowerCase()))?.let {
+            return@dbRead it
+        }
+        val artists = matchingArtistIds(artist)
+        if (artists.isEmpty()) return@dbRead null
+        val credits = TrackArtistsTable.select(TrackArtistsTable.trackId)
+            .where { (TrackArtistsTable.artistId inList artists) and (TrackArtistsTable.role eq CreditRole.ARTIST.name) }
+        first(matches and (TracksTable.id inSubQuery credits))
     }
 
     override suspend fun queryTracks(filter: TrackQueryFilter): PageResult<TrackRecord> = db.dbRead {
@@ -827,6 +848,7 @@ class ExposedLibraryCatalogRepository(
 
         val items = (if (whereOp != null) AlbumsTable.selectAll().where { whereOp } else AlbumsTable.selectAll())
             .orderBy(*orderPairs)
+            .apply { if (filter.sort.lowercase() != "random") orderBy(AlbumsTable.id, SortOrder.ASC) }
             .limit(filter.limit.coerceIn(1, 500))
             .offset(filter.offset.coerceAtLeast(0L))
             .map { it.toAlbum() }
@@ -848,7 +870,7 @@ class ExposedLibraryCatalogRepository(
         }
 
         val items = (if (whereOp != null) ArtistsTable.selectAll().where { whereOp } else ArtistsTable.selectAll())
-            .orderBy(*orderPairs)
+            .orderBy(*orderPairs, ArtistsTable.id to SortOrder.ASC)
             .limit(filter.limit.coerceIn(1, 500))
             .offset(filter.offset.coerceAtLeast(0L))
             .map { it.toArtist() }
@@ -918,8 +940,13 @@ class ExposedLibraryCatalogRepository(
         val query = selectTrackRows()
         conditions.reduceOrNull { acc, op -> acc and op }?.let { combined -> query.where { combined } }
         query
-            .orderBy(TracksTable.discNumber to SortOrder.ASC, TracksTable.trackNumber to SortOrder.ASC, TracksTable.title to SortOrder.ASC)
-            .limit(limit.coerceIn(1, 500))
+            .orderBy(
+                TracksTable.discNumber to SortOrder.ASC,
+                TracksTable.trackNumber to SortOrder.ASC,
+                TracksTable.title to SortOrder.ASC,
+                TracksTable.id to SortOrder.ASC,
+            )
+            .limit(limit.coerceIn(1, 1000))
             .offset(offset.coerceAtLeast(0L))
             .map { it.toTrack() }
     }

@@ -187,6 +187,64 @@ data class SubsonicPlaylist(
     val entries: List<SubsonicChild>? = null,
 )
 
+data class SubsonicNowPlayingEntry(
+    val song: SubsonicChild,
+    val username: String,
+    val minutesAgo: Int,
+    val playerId: Int,
+    val playerName: String,
+)
+
+data class SubsonicScanStatus(
+    val scanning: Boolean,
+    val count: Long,
+    val folderCount: Int,
+    val lastScan: String? = null,
+)
+
+data class SubsonicArtistInfo2(
+    val biography: String? = null,
+    val musicBrainzId: String? = null,
+    val lastFmUrl: String? = null,
+    val smallImageUrl: String? = null,
+    val mediumImageUrl: String? = null,
+    val largeImageUrl: String? = null,
+    val similarArtists: List<SubsonicArtistId3> = emptyList(),
+)
+
+data class SubsonicAlbumInfo(
+    val notes: String? = null,
+    val musicBrainzId: String? = null,
+    val lastFmUrl: String? = null,
+    val smallImageUrl: String? = null,
+    val mediumImageUrl: String? = null,
+    val largeImageUrl: String? = null,
+)
+
+data class SubsonicPlainLyrics(
+    val artist: String? = null,
+    val title: String? = null,
+    val value: String? = null,
+)
+
+data class SubsonicIndexesPayload(
+    val lastModified: Long,
+    val ignoredArticles: String,
+    val indices: List<SubsonicArtistIndex>,
+)
+
+data class SubsonicDirectory(
+    val id: String,
+    val parent: String? = null,
+    val name: String,
+    val children: List<SubsonicChild>,
+)
+
+class ResolvedAvatar(
+    val bytes: ByteArray,
+    val mimeType: String = "image/jpeg",
+)
+
 enum class SubsonicAlbumListType(val wireName: String) {
     RANDOM("random"),
     NEWEST("newest"),

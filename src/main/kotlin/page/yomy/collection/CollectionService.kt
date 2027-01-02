@@ -62,19 +62,24 @@ class CollectionService(
 
     suspend fun scrobble(userId: String, requests: List<ScrobbleRequest>, deviceId: String? = null) {
         if (requests.size !in 1..200) throw ValidationException("Expected 1 to 200 scrobbles")
+        val nowPlaying = mutableSetOf<String>()
         val events = requests.mapNotNull { request ->
             val trackId = request.trackId.trim()
             val time = request.playedAtMs
             if (trackId.isEmpty() || (time != null && time !in 1..MAX_PLAY_TIME_MS)) throw ValidationException("Invalid scrobble")
             if (!request.submission) {
-                if (catalogRepository.getTrackById(trackId)?.let { it.missingSince == null } != true) {
-                    throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
-                }
+                nowPlaying += trackId
                 return@mapNotNull null
             }
             // External clients can only identify a retry when they supply the original timestamp.
             PlayHistoryItem(0, time?.let { "scrobble:$trackId:$it" }, trackId, time, null, null, null,
                 PlaySource.SCROBBLE, deviceId)
+        }
+        if (nowPlaying.isNotEmpty()) {
+            val tracks = catalogRepository.getTracksByIds(nowPlaying.toList())
+            if (tracks.size != nowPlaying.size || tracks.any { it.missingSince != null }) {
+                throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
+            }
         }
         if (events.isNotEmpty()) collectionRepository.recordPlays(userId, events)
     }

@@ -451,6 +451,9 @@ const LIBRARY_ERROR_MESSAGES: Record<string, string> = {
   ARTWORK_NOT_FOUND: '未找到目标封面图片',
   PLAYLIST_NOT_FOUND: '未找到目标歌单',
   PLAYLIST_FORBIDDEN: '无权访问或修改该歌单',
+  DEVICE_ID_REQUIRED: '当前会话缺少设备标识，请重新登录后再同步下载记录',
+  DOWNLOAD_NOT_FOUND: '未找到目标设备的下载副本记录',
+  DOWNLOAD_VERSION_CONFLICT: '下载副本版本冲突，请刷新后重试',
 }
 
 export function formatLibraryError(error: ApiErrorResponse): string {

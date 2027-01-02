@@ -19,6 +19,10 @@ import page.yomy.collection.ExposedCollectionRepository
 import page.yomy.common.ClientIpResolver
 import page.yomy.config.AppConfig
 import page.yomy.db.DatabaseFactory
+import page.yomy.downloads.AllDownloadTables
+import page.yomy.downloads.DownloadsService
+import page.yomy.downloads.ExposedDownloadsRepository
+import page.yomy.downloads.installDownloadSourceTriggers
 import page.yomy.library.AllLibraryTables
 import page.yomy.library.ArtworkStore
 import page.yomy.library.ArtworkThumbnailCache
@@ -62,6 +66,7 @@ fun Application.module() {
         AuthAuditLogsTable,
         *AllLibraryTables,
         *AllCollectionTables,
+        *AllDownloadTables,
     )
 
     val libraryRepository = ExposedLibraryRepository(databaseManager)
@@ -103,6 +108,7 @@ fun Application.module() {
     )
     try {
         runBlocking {
+            if (databaseManager.isSqlite) databaseManager.dbWrite { installDownloadSourceTriggers() }
             scanJobRepository.recoverInterruptedJobs()
             searchIndex.initSchema()
             runCatching { artworkStore.migrateLegacyCache() }
@@ -127,6 +133,7 @@ fun Application.module() {
     val apiKeyRepository = ExposedApiKeyRepository(databaseManager)
     val auditLogRepository = ExposedAuditLogRepository(databaseManager)
     val collectionRepository = ExposedCollectionRepository(databaseManager)
+    val downloadsService = DownloadsService(ExposedDownloadsRepository(databaseManager))
     val collectionService = CollectionService(
         collectionRepository = collectionRepository,
         catalogRepository = libraryCatalogRepository,
@@ -174,6 +181,7 @@ fun Application.module() {
         authService = authService,
         libraryService = libraryService,
         collectionService = collectionService,
+        downloadsService = downloadsService,
         subsonicService = subsonicService,
         userRepository = userRepository,
         sessionRepository = sessionRepository,

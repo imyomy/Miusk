@@ -24,12 +24,28 @@ import type {
   UserListResponse,
   UserProfileResponse,
 } from '@miusk/shared'
+import { buildQuery } from './query'
 import {
   getJson,
   sendJson,
   type MiuskTransport,
   type RequestOptions,
 } from './transport'
+
+export interface ListAuditLogsParams {
+  limit?: number
+  includeTokenRefresh?: boolean
+}
+
+function isListAuditLogsParams(
+  value: ListAuditLogsParams | RequestOptions | undefined,
+): value is ListAuditLogsParams {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    ('limit' in value || 'includeTokenRefresh' in value)
+  )
+}
 
 export const AUTH_PATHS = Object.freeze({
   status: '/api/v1/auth/status',
@@ -278,10 +294,29 @@ export function createAuthApi(
       )
     },
 
-    async listAuditLogs(options?: RequestOptions): Promise<AuditLogResponse[]> {
+    async listAuditLogs(
+      paramsOrOptions?: ListAuditLogsParams | RequestOptions,
+      maybeOptions?: RequestOptions,
+    ): Promise<AuditLogResponse[]> {
+      let params: ListAuditLogsParams
+      let options: RequestOptions | undefined
+      if (maybeOptions !== undefined) {
+        params = (paramsOrOptions as ListAuditLogsParams | undefined) ?? {}
+        options = maybeOptions
+      } else if (isListAuditLogsParams(paramsOrOptions)) {
+        params = paramsOrOptions
+        options = undefined
+      } else {
+        params = {}
+        options = paramsOrOptions
+      }
+      const query = buildQuery({
+        limit: params.limit ?? 100,
+        includeTokenRefresh: params.includeTokenRefresh ?? false,
+      })
       const response = await getJson<AuditLogListResponse>(
         transport,
-        AUTH_PATHS.auditLogs,
+        `/api/v1/admin/audit-logs${query}`,
         options,
       )
       return response.logs

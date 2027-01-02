@@ -225,10 +225,10 @@ class LibraryService(
         return ScanJobDetailResponse(job = job.toResponse(), issues = issues)
     }
 
-    suspend fun listScanIssues(jobId: String, limit: Int): ScanIssueListResponse {
+    suspend fun listScanIssues(jobId: String, limit: Int, offset: Long = 0L): ScanIssueListResponse {
         scanJobRepository.findJobById(jobId)
             ?: throw NotFoundApiException("Scan job not found", "SCAN_JOB_NOT_FOUND")
-        val issues = scanJobRepository.listIssuesByJob(jobId, limit.coerceIn(1, 1000)).map { it.toResponse() }
+        val issues = scanJobRepository.listIssuesByJob(jobId, limit.coerceIn(1, 1000), offset).map { it.toResponse() }
         return ScanIssueListResponse(issues = issues)
     }
 

@@ -7,6 +7,7 @@ import org.jetbrains.exposed.v1.core.inSubQuery
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.select
+import page.yomy.downloads.DeviceTrackDownloadsTable
 
 internal fun JdbcTransaction.deleteUserCollections(userId: String) {
     val playlists = PlaylistsTable.select(PlaylistsTable.id).where { PlaylistsTable.ownerUserId eq userId }
@@ -15,6 +16,7 @@ internal fun JdbcTransaction.deleteUserCollections(userId: String) {
     UserFavoritesTable.deleteWhere { UserFavoritesTable.userId eq userId }
     UserTrackPlaysTable.deleteWhere { UserTrackPlaysTable.userId eq userId }
     PlayHistoryTable.deleteWhere { PlayHistoryTable.userId eq userId }
+    DeviceTrackDownloadsTable.deleteWhere { DeviceTrackDownloadsTable.userId eq userId }
 }
 
 internal fun JdbcTransaction.deleteTrackCollections(trackIds: List<String>) {

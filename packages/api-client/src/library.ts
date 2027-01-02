@@ -5,6 +5,8 @@ import type {
   LibraryResponse,
   LibraryStatsResponse,
   MessageResponse,
+  ScanIssueListResponse,
+  ScanIssueResponse,
   ScanJobDetailResponse,
   ScanJobListResponse,
   ScanJobResponse,
@@ -27,6 +29,26 @@ export interface ListRecentTracksParams {
 export interface ListScanJobsParams {
   libraryId?: string
   limit?: number
+}
+
+export interface GetScanJobDetailParams {
+  includeIssues?: boolean
+  issuesLimit?: number
+}
+
+export interface ListScanIssuesParams {
+  limit?: number
+  offset?: number
+}
+
+function isScanJobDetailParams(
+  value: GetScanJobDetailParams | RequestOptions | undefined,
+): value is GetScanJobDetailParams {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    ('includeIssues' in value || 'issuesLimit' in value)
+  )
 }
 
 export function createLibraryApi(transport: MiuskTransport) {
@@ -136,13 +158,47 @@ export function createLibraryApi(transport: MiuskTransport) {
 
     getScanJobDetail(
       jobId: string,
-      options?: RequestOptions,
+      paramsOrOptions?: GetScanJobDetailParams | RequestOptions,
+      maybeOptions?: RequestOptions,
     ): Promise<ScanJobDetailResponse> {
+      let params: GetScanJobDetailParams
+      let options: RequestOptions | undefined
+      if (maybeOptions !== undefined) {
+        params = (paramsOrOptions as GetScanJobDetailParams | undefined) ?? {}
+        options = maybeOptions
+      } else if (isScanJobDetailParams(paramsOrOptions)) {
+        params = paramsOrOptions
+        options = undefined
+      } else {
+        params = {}
+        options = paramsOrOptions
+      }
+      const query = buildQuery({
+        includeIssues: params.includeIssues ?? true,
+        issuesLimit: params.issuesLimit ?? 200,
+      })
       return getJson<ScanJobDetailResponse>(
         transport,
-        `/api/v1/libraries/scans/${encodeURIComponent(jobId)}?includeIssues=true&issuesLimit=200`,
+        `/api/v1/libraries/scans/${encodeURIComponent(jobId)}${query}`,
         options,
       )
+    },
+
+    async listScanIssues(
+      jobId: string,
+      params: ListScanIssuesParams = {},
+      options?: RequestOptions,
+    ): Promise<ScanIssueResponse[]> {
+      const query = buildQuery({
+        limit: params.limit,
+        offset: params.offset,
+      })
+      const response = await getJson<ScanIssueListResponse>(
+        transport,
+        `/api/v1/libraries/scans/${encodeURIComponent(jobId)}/issues${query}`,
+        options,
+      )
+      return response.issues
     },
 
     getArtistSplitConfig(options?: RequestOptions): Promise<ArtistSplitConfig> {

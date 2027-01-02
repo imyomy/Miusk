@@ -36,7 +36,7 @@ interface ScanJobRepository {
     suspend fun insertIssues(issues: List<ScanIssueInput>)
     suspend fun findJobById(jobId: String): ScanJobRecord?
     suspend fun listRecentJobs(libraryId: String? = null, limit: Int = 20): List<ScanJobRecord>
-    suspend fun listIssuesByJob(jobId: String, limit: Int = 200): List<ScanIssueRecord>
+    suspend fun listIssuesByJob(jobId: String, limit: Int = 200, offset: Long = 0L): List<ScanIssueRecord>
 }
 
 class ExposedScanJobRepository(
@@ -156,12 +156,13 @@ class ExposedScanJobRepository(
             .map { it.toJob() }
     }
 
-    override suspend fun listIssuesByJob(jobId: String, limit: Int): List<ScanIssueRecord> = db.dbRead {
+    override suspend fun listIssuesByJob(jobId: String, limit: Int, offset: Long): List<ScanIssueRecord> = db.dbRead {
         ScanIssuesTable
             .selectAll()
             .where { ScanIssuesTable.scanJobId eq jobId }
-            .orderBy(ScanIssuesTable.createdAt, SortOrder.ASC)
+            .orderBy(ScanIssuesTable.createdAt to SortOrder.ASC, ScanIssuesTable.id to SortOrder.ASC)
             .limit(limit.coerceIn(1, 1000))
+            .offset(offset.coerceAtLeast(0L))
             .map { it.toIssue() }
     }
 

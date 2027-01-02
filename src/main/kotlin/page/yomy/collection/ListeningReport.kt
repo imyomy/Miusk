@@ -3,11 +3,10 @@ package page.yomy.collection
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
-import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import page.yomy.auth.UserSessionsTable
@@ -74,19 +73,7 @@ internal fun List<PlayHistoryItem>.withCatalogIds(): List<PlayHistoryItem> {
     }
 }
 
-private class Totals {
-    var count = 0L
-    var known = 0L
-    var ms = 0L
-
-    fun add(duration: Long?) {
-        count++
-        if (duration != null) {
-            known++
-            ms += duration
-        }
-    }
-
+private class Totals(var count: Long = 0, var known: Long = 0, var ms: Long = 0) {
     fun merge(other: Totals) {
         count += other.count
         known += other.known
@@ -111,7 +98,7 @@ private fun ListeningReportGranularity.buckets(start: LocalDate, end: LocalDate,
         ListeningReportBucket(key, dates.first().toString(), dates.last().toString(), totals.count, totals.known, totals.ms)
     }
 
-internal fun buildListeningReport(
+internal fun JdbcTransaction.buildListeningReport(
     account: String, granularity: ListeningReportGranularity, period: String, limit: Int,
 ): ListeningReportResponse {
     val start = granularity.start(period)
@@ -132,42 +119,58 @@ internal fun buildListeningReport(
     val available = history.select(history.localDate).where { dated }.withDistinct()
         .map { granularity.key(LocalDate.parse(it[history.localDate])) }.distinct().sortedDescending()
 
-    // Keep artist joins out of this pass so multi-artist tracks never multiply plays.
-    with(history) {
-        select(localDate, trackId, playSource, deviceId, listenedMs).where {
-            dated and (localDate greaterEq start.toString()) and (localDate lessEq minOf(end, LAST_DATE).toString())
-        }.forEach { row ->
-            val duration = row[listenedMs]
-            total.add(duration)
-            days.getOrPut(row[localDate]!!, ::Totals).add(duration)
-            tracks.getOrPut(row[trackId], ::Totals).add(duration)
-            sources.getOrPut(row[playSource], ::Totals).add(duration)
-            devices.getOrPut(row[deviceId], ::Totals).add(duration)
+    // Group before resolving credits so multi-artist tracks never multiply plays.
+    val jdbc = connection.connection as java.sql.Connection
+    fun aggregate(column: String, accept: (String?, Totals) -> Unit) {
+        val sql = """
+            SELECT $column, COUNT(*), COUNT(listened_ms), COALESCE(SUM(listened_ms), 0)
+            FROM play_history
+            WHERE user_id = ? AND local_date BETWEEN ? AND ?
+            GROUP BY $column
+        """.trimIndent()
+        jdbc.prepareStatement(sql).use { statement ->
+            statement.setString(1, account)
+            statement.setString(2, start.toString())
+            statement.setString(3, minOf(end, LAST_DATE).toString())
+            statement.executeQuery().use { rows ->
+                while (rows.next()) {
+                    accept(rows.getString(1), Totals(rows.getLong(2), rows.getLong(3), rows.getLong(4)))
+                }
+            }
         }
+    }
+    aggregate(history.localDate.name) { date, totals ->
+        days[date!!] = totals
+        total.merge(totals)
+    }
+    if (days.isNotEmpty()) {
+        aggregate(history.trackId.name) { id, totals -> tracks[id!!] = totals }
+        aggregate(history.playSource.name) { source, totals -> sources[source] = totals }
+        aggregate(history.deviceId.name) { device, totals -> devices[device] = totals }
     }
 
     val albums = mutableMapOf<String, Totals>()
     val artists = mutableMapOf<String, Totals>()
     for ((id, track) in catalogIds(tracks.keys)) {
         val plays = tracks.getValue(id)
-        track.albumId?.let { albums.getOrPut(it, ::Totals).merge(plays) }
-        track.artistIds.forEach { artists.getOrPut(it, ::Totals).merge(plays) }
+        track.albumId?.let { albums.getOrPut(it) { Totals() }.merge(plays) }
+        track.artistIds.forEach { artists.getOrPut(it) { Totals() }.merge(plays) }
     }
     val topTracks = tracks.top(limit)
     val topAlbums = albums.top(limit)
     val topArtists = artists.top(limit)
-    val trackDetails = with(TracksTable) {
+    val trackDetails = if (topTracks.isEmpty()) emptyMap() else with(TracksTable) {
         selectTrackRows().where { (id inList topTracks.map { it.key }) and missingSince.isNull() }
             .associate { it[id] to it.toTrack().toResponse() }
     }
     val albumIds = topAlbums.map { it.key }
-    val albumDetails = with(AlbumsTable) {
+    val albumDetails = if (topAlbums.isEmpty()) emptyMap() else with(AlbumsTable) {
         selectAll().where { id inList albumIds }.associate { it[id] to it.toAlbum().toResponse() }
     }
-    val artistDetails = with(ArtistsTable) {
+    val artistDetails = if (topArtists.isEmpty()) emptyMap() else with(ArtistsTable) {
         selectAll().where { id inList topArtists.map { it.key } }.associate { it[id] to it.toArtist().toResponse() }
     }
-    val agents = with(UserSessionsTable) {
+    val agents = if (devices.isEmpty()) emptyMap() else with(UserSessionsTable) {
         select(deviceId, userAgent).where { (userId eq account) and deviceId.isNotNull() }
             .orderBy(lastUsedAt to SortOrder.ASC, id to SortOrder.ASC)
             .associate { it[deviceId] to it[userAgent] }
@@ -183,11 +186,11 @@ internal fun buildListeningReport(
             val track = trackDetails[id]
             ListeningReportTrackEntry(id, track, track?.albumTitle, t.count, t.known, t.ms)
         },
-        topAlbums = topAlbums.map { (id, t) ->
-            ListeningReportAlbumEntry(albumDetails.getValue(id), t.count, t.known, t.ms)
+        topAlbums = topAlbums.mapNotNull { (id, t) ->
+            albumDetails[id]?.let { ListeningReportAlbumEntry(it, t.count, t.known, t.ms) }
         },
-        topArtists = topArtists.map { (id, t) ->
-            ListeningReportArtistEntry(artistDetails.getValue(id), t.count, t.known, t.ms)
+        topArtists = topArtists.mapNotNull { (id, t) ->
+            artistDetails[id]?.let { ListeningReportArtistEntry(it, t.count, t.known, t.ms) }
         },
         sources = sources.breakdown().map { (source, t) ->
             ListeningReportSourceEntry(source?.let(PlaySource::valueOf), t.count, t.known, t.ms)

@@ -43,11 +43,27 @@ export type {
 export type { MediaApi } from './media'
 export type {
   LibraryApi,
+  GetScanJobDetailParams,
   ListRecentTracksParams,
+  ListScanIssuesParams,
   ListScanJobsParams,
 } from './library'
 export type { MetadataApi } from './metadata'
-export type { AccountAuthApi } from './auth'
+export type { AccountAuthApi, ListAuditLogsParams } from './auth'
+export {
+  createDownloadsApi,
+  listDownloadChanges,
+  listDownloadDevices,
+  listDownloads,
+  removeDownload,
+  syncDownloads,
+} from './downloads'
+export type {
+  DownloadsApi,
+  ListDownloadChangesParams,
+  ListDownloadsParams,
+  RemoveDownloadParams,
+} from './downloads'
 export type { ScrapeApi } from './scrape'
 export type {
   CollectionApi,

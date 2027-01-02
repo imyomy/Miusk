@@ -172,6 +172,22 @@ smokeTest(
     expect(track?.id).toBeTruthy()
     expect(track?.artworkId).toBeTruthy()
 
+    const copy = { trackId: track.id, status: 'VERIFICATION_FAILED', clientUpdatedAt: 20 } as const
+    const synced = await client.downloads.syncDownloads({ expectedUserId: user.id, items: [copy] })
+    const failed = synced.items[0].copy
+    expect(failed).toMatchObject({ ...copy, deviceId, available: false })
+    expect(await client.downloads.removeDownload(track.id, { clientUpdatedAt: 19 })).toEqual(failed)
+    await expect(client.downloads.syncDownloads({
+      items: [{ ...copy, status: 'VERIFIED', verifiedSha256: 'ab'.repeat(32) }],
+    })).rejects.toMatchObject({ status: 409, code: 'DOWNLOAD_VERSION_CONFLICT' })
+    expect((await client.downloads.listDownloads({ deviceId })).items).toEqual([failed])
+    expect((await client.downloads.listDownloadDevices())[0]).toMatchObject({ deviceId, failedCount: 1 })
+    const removed = await client.downloads.removeDownload(track.id, { clientUpdatedAt: 21 })
+    expect(removed.status).toBe('REMOVED')
+    const delta = await client.downloads.listDownloadChanges({ after: failed.sequence })
+    expect(delta.items).toEqual([removed])
+    expect(delta.nextAfter).toBe(failed.sequence + 1)
+
     // Typed business methods use the same in-memory Bearer session against real Ktor routes.
     const listedLibraries = await client.library.listLibraries()
     expect(listedLibraries.some((library) => library.id === libraryId)).toBe(true)

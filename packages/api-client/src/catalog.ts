@@ -30,7 +30,10 @@ export type SortOrder = 'asc' | 'desc'
 export interface QueryAlbumsParams {
   artistId?: string
   genreId?: string
+  libraryId?: string
   year?: number
+  fromYear?: number
+  toYear?: number
   sort?: AlbumSort
   order?: SortOrder
   limit?: number
@@ -38,6 +41,7 @@ export interface QueryAlbumsParams {
 }
 
 export interface QueryArtistsParams {
+  libraryId?: string
   sort?: ArtistSort
   order?: SortOrder
   limit?: number
@@ -51,6 +55,8 @@ export interface QueryTracksParams {
   genreId?: string
   q?: string
   includeMissing?: boolean
+  fromYear?: number
+  toYear?: number
   sort?: TrackSort
   order?: SortOrder
   limit?: number
@@ -72,7 +78,10 @@ export function queryAlbums(
   const query = buildQuery({
     artistId: params.artistId,
     genreId: params.genreId,
+    libraryId: params.libraryId,
     year: params.year,
+    fromYear: params.fromYear,
+    toYear: params.toYear,
     sort: params.sort,
     order: params.order,
     limit: params.limit,
@@ -99,6 +108,7 @@ export function queryArtists(
   options?: RequestOptions,
 ): Promise<ArtistPageResponse> {
   const query = buildQuery({
+    libraryId: params.libraryId,
     sort: params.sort,
     order: params.order,
     limit: params.limit,
@@ -131,6 +141,8 @@ export function queryTracks(
     genreId: params.genreId,
     q: params.q?.trim(),
     includeMissing: params.includeMissing,
+    fromYear: params.fromYear,
+    toYear: params.toYear,
     sort: params.sort,
     order: params.order,
     limit: params.limit,

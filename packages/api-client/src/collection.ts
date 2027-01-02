@@ -13,6 +13,7 @@ import type {
   PlaylistDetailResponse,
   PlaylistListResponse,
   PlaylistResponse,
+  ScrobbleRequest,
   UpdatePlaylistRequest,
 } from '@miusk/shared'
 import { buildQuery } from './query'
@@ -91,6 +92,14 @@ export function submitPlayBatch(
   options?: RequestOptions,
 ): Promise<PlayBatchResponse> {
   return sendJson<PlayBatchResponse>(transport, 'POST', '/api/v1/plays/history', request, options)
+}
+
+export function scrobble(
+  transport: MiuskTransport,
+  request: ScrobbleRequest,
+  options?: RequestOptions,
+): Promise<MessageResponse> {
+  return sendJson<MessageResponse>(transport, 'POST', '/api/v1/scrobble', request, options)
 }
 
 export function listPlayHistory(
@@ -193,6 +202,8 @@ export function createCollectionApi(transport: MiuskTransport) {
       unstarEntity(transport, target, options),
     submitPlayBatch: (request: PlayBatchRequest, options?: RequestOptions) =>
       submitPlayBatch(transport, request, options),
+    scrobble: (request: ScrobbleRequest, options?: RequestOptions) =>
+      scrobble(transport, request, options),
     listPlayHistory: (params?: PlayHistoryQueryParams, options?: RequestOptions) =>
       listPlayHistory(transport, params, options),
     getListeningReport: (params: ListeningReportQueryParams, options?: RequestOptions) =>

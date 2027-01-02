@@ -25,6 +25,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.head
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.file.Files
 
 fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: FfmpegTranscoder) {
@@ -61,6 +63,128 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                     val principal = call.requireSubsonicPrincipal()
                     val username = call.subsonicParams()["username"]
                     call.respondSubsonicUser(subsonicService.getUser(principal, username))
+                }
+            }
+
+            /**
+             * Returns details about all users (admin only).
+             */
+            subsonicGetPost("/getUsers") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    call.respondSubsonicUsers(subsonicService.getUsers(principal))
+                }
+            }
+
+            /**
+             * Returns the current media library scan status.
+             */
+            subsonicGetPost("/getScanStatus") {
+                handleSubsonic(call) {
+                    call.respondSubsonicScanStatus(subsonicService.getScanStatus())
+                }
+            }
+
+            /**
+             * Initiates incremental scans for idle enabled libraries (admin only).
+             */
+            subsonicGetPost("/startScan") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    call.respondSubsonicScanStatus(subsonicService.startScan(principal))
+                }
+            }
+
+            /**
+             * Returns what is currently playing for the authenticated user.
+             */
+            subsonicGetPost("/getNowPlaying") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    call.respondSubsonicNowPlaying(subsonicService.getNowPlaying(principal.userId))
+                }
+            }
+
+            /**
+             * Returns an indexed artist directory compatible with legacy Subsonic clients.
+             */
+            subsonicGetPost("/getIndexes") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val musicFolderId = call.subsonicParams()["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() }
+                    call.respondSubsonicIndexes(subsonicService.getIndexes(principal.userId, musicFolderId))
+                }
+            }
+
+            /**
+             * Returns a listing of all files (albums or songs) in a music directory.
+             */
+            subsonicGetPost("/getMusicDirectory") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val id = call.subsonicParams()["id"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw SubsonicApiException(10, "Required parameter 'id' is missing")
+                    call.respondSubsonicDirectory(subsonicService.getMusicDirectory(principal.userId, id))
+                }
+            }
+
+            /**
+             * Returns artist biography and external identifiers without algorithmic recommendations.
+             */
+            subsonicGetPost("/getArtistInfo2") {
+                handleSubsonic(call) {
+                    val artistId = call.subsonicParams()["id"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw SubsonicApiException(10, "Required parameter 'id' is missing")
+                    call.respondSubsonicArtistInfo2(subsonicService.getArtistInfo2(artistId))
+                }
+            }
+
+            /**
+             * Returns album external identifiers.
+             */
+            subsonicGetPost("/getAlbumInfo2") {
+                handleSubsonic(call) {
+                    val albumId = call.subsonicParams()["id"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw SubsonicApiException(10, "Required parameter 'id' is missing")
+                    call.respondSubsonicAlbumInfo(subsonicService.getAlbumInfo2(albumId))
+                }
+            }
+
+            /**
+             * Returns top songs for an artist ordered by the caller's play statistics.
+             */
+            subsonicGetPost("/getTopSongs") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val params = call.subsonicParams()
+                    val artistName = params["artist"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw SubsonicApiException(10, "Required parameter 'artist' is missing")
+                    val count = params["count"]?.toIntOrNull() ?: 50
+                    call.respondSubsonicTopSongs(subsonicService.getTopSongs(principal.userId, artistName, count))
+                }
+            }
+
+            /**
+             * Returns plain unsynced lyrics matching the requested title and optional artist.
+             */
+            subsonicGetPost("/getLyrics") {
+                handleSubsonic(call) {
+                    val params = call.subsonicParams()
+                    call.respondSubsonicPlainLyrics(
+                        subsonicService.getLyrics(
+                            artist = params["artist"],
+                            title = params["title"],
+                        ),
+                    )
+                }
+            }
+
+            /**
+             * Returns an empty list of internet radio stations for client compatibility.
+             */
+            subsonicGetPost("/getInternetRadioStations") {
+                handleSubsonic(call) {
+                    call.respondSubsonicInternetRadioStations()
                 }
             }
 
@@ -113,24 +237,38 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                 handleSubsonic(call) {
                     val principal = call.requireSubsonicPrincipal()
                     val params = call.subsonicParams()
-                    val typeRaw = params["type"]?.trim()?.takeIf { it.isNotEmpty() }
-                    val size = params["size"]?.toIntOrNull() ?: 10
-                    val offset = params["offset"]?.toIntOrNull() ?: 0
-                    val fromYear = params["fromYear"]?.toIntOrNull()
-                    val toYear = params["toYear"]?.toIntOrNull()
-                    val genre = params["genre"]
-                    val musicFolderId = params["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() }
                     val albums = subsonicService.getAlbumList2(
                         userId = principal.userId,
-                        typeRaw = typeRaw,
-                        size = size,
-                        offset = offset,
-                        fromYear = fromYear,
-                        toYear = toYear,
-                        genre = genre,
-                        musicFolderId = musicFolderId,
+                        typeRaw = params["type"]?.trim()?.takeIf { it.isNotEmpty() },
+                        size = params["size"]?.toIntOrNull() ?: 10,
+                        offset = params["offset"]?.toIntOrNull() ?: 0,
+                        fromYear = params["fromYear"]?.toIntOrNull(),
+                        toYear = params["toYear"]?.toIntOrNull(),
+                        genre = params["genre"],
+                        musicFolderId = params["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() },
                     )
                     call.respondSubsonicAlbumList2(albums)
+                }
+            }
+
+            /**
+             * Legacy album list endpoint delegating to getAlbumList2.
+             */
+            subsonicGetPost("/getAlbumList") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val params = call.subsonicParams()
+                    val albums = subsonicService.getAlbumList2(
+                        userId = principal.userId,
+                        typeRaw = params["type"]?.trim()?.takeIf { it.isNotEmpty() },
+                        size = params["size"]?.toIntOrNull() ?: 10,
+                        offset = params["offset"]?.toIntOrNull() ?: 0,
+                        fromYear = params["fromYear"]?.toIntOrNull(),
+                        toYear = params["toYear"]?.toIntOrNull(),
+                        genre = params["genre"],
+                        musicFolderId = params["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                    call.respondSubsonicAlbumList(albums)
                 }
             }
 
@@ -214,10 +352,9 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                 handleSubsonic(call) {
                     val principal = call.requireSubsonicPrincipal()
                     val params = call.subsonicParams()
-                    val rawQuery = params["query"]
                     val result = subsonicService.search3(
                         userId = principal.userId,
-                        rawQuery = rawQuery,
+                        rawQuery = params["query"],
                         artistCount = params["artistCount"]?.toIntOrNull() ?: 20,
                         artistOffset = params["artistOffset"]?.toIntOrNull() ?: 0,
                         albumCount = params["albumCount"]?.toIntOrNull() ?: 20,
@@ -227,6 +364,28 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                         musicFolderId = params["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() },
                     )
                     call.respondSubsonicSearchResult3(result)
+                }
+            }
+
+            /**
+             * Legacy search endpoint delegating to search3.
+             */
+            subsonicGetPost("/search2") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val params = call.subsonicParams()
+                    val result = subsonicService.search3(
+                        userId = principal.userId,
+                        rawQuery = params["query"],
+                        artistCount = params["artistCount"]?.toIntOrNull() ?: 20,
+                        artistOffset = params["artistOffset"]?.toIntOrNull() ?: 0,
+                        albumCount = params["albumCount"]?.toIntOrNull() ?: 20,
+                        albumOffset = params["albumOffset"]?.toIntOrNull() ?: 0,
+                        songCount = params["songCount"]?.toIntOrNull() ?: 20,
+                        songOffset = params["songOffset"]?.toIntOrNull() ?: 0,
+                        musicFolderId = params["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                    call.respondSubsonicSearchResult2(result)
                 }
             }
 
@@ -276,7 +435,19 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
             }
 
             /**
-             * Reports playback of one or more tracks (records play count when submission=true).
+             * Legacy starred items endpoint delegating to getStarred2.
+             */
+            subsonicGetPost("/getStarred") {
+                handleSubsonic(call) {
+                    val principal = call.requireSubsonicPrincipal()
+                    val musicFolderId = call.subsonicParams()["musicFolderId"]?.trim()?.takeIf { it.isNotEmpty() }
+                    call.respondSubsonicStarred(subsonicService.getStarred2(principal.userId, musicFolderId))
+                }
+            }
+
+            /**
+             * Reports playback of one or more tracks (records play count when submission=true,
+             * updates now-playing state when submission=false).
              */
             subsonicGetPost("/scrobble") {
                 handleSubsonic(call) {
@@ -287,7 +458,14 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                         it.toLongOrNull() ?: throw SubsonicApiException(10, "Invalid time")
                     }
                     val submission = params["submission"]?.toBooleanStrictOrNull() ?: true
-                    subsonicService.scrobble(principal.userId, ids, times, submission)
+                    subsonicService.scrobble(
+                        userId = principal.userId,
+                        ids = ids,
+                        times = times,
+                        submission = submission,
+                        username = principal.username,
+                        playerName = params["c"],
+                    )
                     call.respondSubsonicPing()
                 }
             }
@@ -368,6 +546,37 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
             }
 
             /**
+             * Serves a user's avatar image (self or admin only).
+             */
+            subsonicMediaEndpoint(
+                path = "/getAvatar",
+                getHandler = {
+                    handleSubsonic(call) {
+                        val username = call.subsonicParams()["username"]?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: throw SubsonicApiException(10, "Required parameter 'username' is missing")
+                        val resolved = subsonicService.resolveAvatar(call.requireSubsonicPrincipal(), username)
+                        applyAvatarSecurityHeaders(call)
+                        call.respondBytes(resolved.bytes, ContentType.Image.JPEG, HttpStatusCode.OK)
+                    }
+                },
+                headHandler = {
+                    handleSubsonic(call) {
+                        val username = call.subsonicParams()["username"]?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: throw SubsonicApiException(10, "Required parameter 'username' is missing")
+                        val resolved = subsonicService.resolveAvatar(call.requireSubsonicPrincipal(), username)
+                        applyAvatarSecurityHeaders(call)
+                        call.respond(
+                            object : OutgoingContent.NoContent() {
+                                override val status: HttpStatusCode = HttpStatusCode.OK
+                                override val contentType: ContentType = ContentType.Image.JPEG
+                                override val contentLength: Long = resolved.bytes.size.toLong()
+                            },
+                        )
+                    }
+                },
+            )
+
+            /**
              * Serves cover artwork by artwork, album, track, artist, or playlist id with optional resize.
              */
             subsonicMediaEndpoint(
@@ -430,7 +639,7 @@ fun Route.configureSubsonicRoutes(subsonicService: SubsonicService, transcoder: 
                             ContentType.Application.OctetStream
                         }
                         val contentLength = when (resolved) {
-                            is ResolvedCoverArt.OriginalFile -> Files.size(resolved.path)
+                            is ResolvedCoverArt.OriginalFile -> withContext(Dispatchers.IO) { Files.size(resolved.path) }
                             is ResolvedCoverArt.ScaledBytes -> resolved.bytes.size.toLong()
                             is ResolvedCoverArt.NotModified -> 0L
                         }
@@ -509,6 +718,12 @@ private suspend fun handleSubsonic(
 private fun applyCoverArtSecurityHeaders(call: ApplicationCall, etag: String) {
     call.response.header(HttpHeaders.ETag, etag)
     call.response.header(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
+    call.response.header("X-Content-Type-Options", "nosniff")
+    call.response.header("Content-Security-Policy", "default-src 'none'; sandbox")
+}
+
+private fun applyAvatarSecurityHeaders(call: ApplicationCall) {
+    call.response.header(HttpHeaders.CacheControl, "private, no-cache")
     call.response.header("X-Content-Type-Options", "nosniff")
     call.response.header("Content-Security-Policy", "default-src 'none'; sandbox")
 }

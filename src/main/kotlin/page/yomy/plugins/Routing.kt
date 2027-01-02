@@ -11,6 +11,8 @@ import page.yomy.common.HealthResponse
 import page.yomy.common.NativeApiInfo
 import page.yomy.common.ServerInfoResponse
 import page.yomy.config.AppConfig
+import page.yomy.downloads.DownloadsService
+import page.yomy.downloads.configureDownloadsRoutes
 import page.yomy.library.LibraryService
 import page.yomy.library.configureLibraryRoutes
 import page.yomy.media.FfmpegTranscoder
@@ -30,6 +32,7 @@ fun Application.configureRouting(
     authService: AuthService,
     libraryService: LibraryService,
     collectionService: CollectionService,
+    downloadsService: DownloadsService,
     subsonicService: SubsonicService,
     userRepository: UserRepository,
     sessionRepository: SessionRepository,
@@ -78,6 +81,7 @@ fun Application.configureRouting(
         val transcoder = FfmpegTranscoder(config.transcode)
         configureLibraryRoutes(libraryService, transcoder, userRepository, sessionRepository)
         configureCollectionRoutes(collectionService)
+        configureDownloadsRoutes(downloadsService)
         configureSubsonicRoutes(subsonicService, transcoder)
     }
 }

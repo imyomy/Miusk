@@ -7,6 +7,7 @@ import page.yomy.db.DatabaseManager
 import page.yomy.library.AlbumsTable
 import page.yomy.library.PageResult
 import page.yomy.library.TracksTable
+import org.jetbrains.exposed.v1.core.Case
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -21,14 +22,15 @@ import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.max
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.core.sum
 import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.batchUpsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
-import org.jetbrains.exposed.v1.jdbc.upsert
 import java.util.UUID
 
 interface CollectionRepository {
@@ -160,12 +162,12 @@ class ExposedCollectionRepository(
         val uniqueIds = entityIds.distinct()
         if (uniqueIds.isEmpty()) return
         db.dbWrite {
-            for (entityId in uniqueIds) {
-                UserFavoritesTable.upsert {
-                    it[UserFavoritesTable.userId] = userId
-                    it[UserFavoritesTable.entityType] = entityType.name
-                    it[UserFavoritesTable.entityId] = entityId
-                    it[UserFavoritesTable.starredAt] = nowMs
+            uniqueIds.chunked(500).forEach { chunk ->
+                UserFavoritesTable.batchUpsert(chunk, shouldReturnGeneratedValues = false) { entityId ->
+                    this[UserFavoritesTable.userId] = userId
+                    this[UserFavoritesTable.entityType] = entityType.name
+                    this[UserFavoritesTable.entityId] = entityId
+                    this[UserFavoritesTable.starredAt] = nowMs
                 }
             }
         }
@@ -274,8 +276,8 @@ class ExposedCollectionRepository(
     }
 
     override suspend fun recordPlays(userId: String, events: List<PlayHistoryItem>) = db.dbWrite {
-        val keys = events.mapNotNull { it.eventId }
-        val known = PlayHistoryTable.selectAll().where {
+        val keys = events.mapNotNull { it.eventId }.distinct()
+        val known = if (keys.isEmpty()) mutableMapOf<String, PlayHistoryItem>() else PlayHistoryTable.selectAll().where {
             (PlayHistoryTable.userId eq userId) and (PlayHistoryTable.eventId inList keys)
         }.associateByTo(mutableMapOf(), { it[PlayHistoryTable.eventId]!! }, { it.historyItem() })
         val ids = events.map { it.trackId }.distinct()
@@ -284,7 +286,8 @@ class ExposedCollectionRepository(
         val maxSequence = PlayHistoryTable.sequence.max()
         var cursor = PlayHistoryTable.select(maxSequence).where { PlayHistoryTable.userId eq userId }
             .single()[maxSequence] ?: 0L
-        events.map { event ->
+        val toInsert = mutableListOf<PlayHistoryItem>()
+        val results = events.map { event ->
             val previous = event.eventId?.let(known::get)
             if (previous != null) {
                 if (previous.trackId != event.trackId || previous.playedAtMs != event.playedAtMs) {
@@ -296,41 +299,48 @@ class ExposedCollectionRepository(
             if (trackId !in tracks) throw NotFoundApiException("Track not found", "TRACK_NOT_FOUND")
             val saved = event.copy(sequence = ++cursor)
             event.eventId?.let { known[it] = saved }
-            // The legacy column is non-null; zero means no occurrence time was supplied.
-            val playedAtMs = event.playedAtMs ?: 0L
-            PlayHistoryTable.insert {
-                it[id] = UUID.randomUUID().toString()
-                it[PlayHistoryTable.userId] = userId
-                it[PlayHistoryTable.trackId] = trackId
-                it[playedAt] = playedAtMs
-                it[sequence] = saved.sequence
-                it[eventId] = saved.eventId
-                it[timeZone] = saved.timeZone
-                it[localDate] = saved.localDate
-                it[listenedMs] = saved.listenedMs
-                it[playSource] = saved.source?.name
-                it[deviceId] = saved.deviceId
-            }
-            incrementPlayCount(userId, trackId, playedAtMs)
+            toInsert += saved
             saved
-        }.withCatalogIds()
+        }
+        if (toInsert.isNotEmpty()) {
+            PlayHistoryTable.batchInsert(toInsert, shouldReturnGeneratedValues = false) { event ->
+                this[PlayHistoryTable.id] = UUID.randomUUID().toString()
+                this[PlayHistoryTable.userId] = userId
+                this[PlayHistoryTable.trackId] = event.trackId
+                // The legacy column is non-null; zero means no occurrence time was supplied.
+                this[PlayHistoryTable.playedAt] = event.playedAtMs ?: 0L
+                this[PlayHistoryTable.sequence] = event.sequence
+                this[PlayHistoryTable.eventId] = event.eventId
+                this[PlayHistoryTable.timeZone] = event.timeZone
+                this[PlayHistoryTable.localDate] = event.localDate
+                this[PlayHistoryTable.listenedMs] = event.listenedMs
+                this[PlayHistoryTable.playSource] = event.source?.name
+                this[PlayHistoryTable.deviceId] = event.deviceId
+            }
+            incrementPlayCounts(userId, toInsert)
+        }
+        results.withCatalogIds()
     }
 
-    private fun incrementPlayCount(userId: String, trackId: String, playedAtMs: Long) {
-        val key = (UserTrackPlaysTable.userId eq userId) and (UserTrackPlaysTable.trackId eq trackId)
-        val existing = UserTrackPlaysTable.selectAll().where { key }.firstOrNull()
-        if (existing != null) {
-            UserTrackPlaysTable.update({ key }) {
-                it[playCount] = existing[playCount] + 1
-                it[lastPlayedAt] = maxOf(existing[lastPlayedAt], playedAtMs)
-            }
-        } else {
-            UserTrackPlaysTable.insert {
-                it[UserTrackPlaysTable.userId] = userId
-                it[UserTrackPlaysTable.trackId] = trackId
-                it[playCount] = 1
-                it[lastPlayedAt] = playedAtMs
-            }
+    private fun incrementPlayCounts(userId: String, events: List<PlayHistoryItem>) {
+        val deltas = events.groupBy { it.trackId }.mapValues { (_, plays) ->
+            plays.size to plays.maxOf { it.playedAtMs ?: 0L }
+        }
+        val count = UserTrackPlaysTable.playCount
+        val latest = UserTrackPlaysTable.lastPlayedAt
+        UserTrackPlaysTable.batchUpsert(
+            deltas.entries,
+            onUpdate = { update ->
+                val incoming = insertValue(latest)
+                update[count] = count + insertValue(count)
+                update[latest] = Case().When(latest greater incoming, latest).Else(incoming)
+            },
+            shouldReturnGeneratedValues = false,
+        ) { (id, delta) ->
+            this[UserTrackPlaysTable.userId] = userId
+            this[UserTrackPlaysTable.trackId] = id
+            this[count] = delta.first
+            this[latest] = delta.second
         }
     }
 
@@ -412,7 +422,7 @@ class ExposedCollectionRepository(
             .select(TracksTable.albumId, sumPlays, maxPlayed)
             .where { condition }
             .groupBy(TracksTable.albumId)
-            .orderBy(sumPlays to SortOrder.DESC, maxPlayed to SortOrder.DESC)
+            .orderBy(sumPlays to SortOrder.DESC, maxPlayed to SortOrder.DESC, TracksTable.albumId to SortOrder.ASC)
             .limit(limit.coerceIn(1, 500))
             .offset(offset.coerceAtLeast(0L))
             .mapNotNull { it[TracksTable.albumId] }
@@ -432,7 +442,7 @@ class ExposedCollectionRepository(
             .select(TracksTable.albumId, maxPlayed)
             .where { condition }
             .groupBy(TracksTable.albumId)
-            .orderBy(maxPlayed to SortOrder.DESC)
+            .orderBy(maxPlayed to SortOrder.DESC, TracksTable.albumId to SortOrder.ASC)
             .limit(limit.coerceIn(1, 500))
             .offset(offset.coerceAtLeast(0L))
             .mapNotNull { it[TracksTable.albumId] }

@@ -16,6 +16,7 @@ import {
 } from './auth'
 import { createCatalogApi, type CatalogApi } from './catalog'
 import { createCollectionApi, type CollectionApi } from './collection'
+import { createDownloadsApi, type DownloadsApi } from './downloads'
 import {
   MiuskApiError,
   asMiuskApiError,
@@ -112,6 +113,7 @@ export class MiuskClient {
   readonly #authApi: AuthApi
   readonly #accountAuth: AccountAuthApi
   readonly #collection: CollectionApi
+  readonly #downloads: DownloadsApi
   readonly #library: LibraryApi
   readonly #metadata: MetadataApi
   readonly #scrape: ScrapeApi
@@ -142,6 +144,7 @@ export class MiuskClient {
       },
     }
     this.#collection = createCollectionApi(this.#transport)
+    this.#downloads = createDownloadsApi(this.#transport)
     this.#library = createLibraryApi(this.#transport)
     this.#metadata = createMetadataApi(this.#transport)
     this.#scrape = createScrapeApi(this.#transport)
@@ -233,6 +236,11 @@ export class MiuskClient {
   /** Collection, playback and playlist operations bound to this session. */
   get collection(): CollectionApi {
     return this.#collection
+  }
+
+  /** Per-device download copy sync, listing, change feed and removal operations. */
+  get downloads(): DownloadsApi {
+    return this.#downloads
   }
 
   /** Library administration, scan, split rules and search index operations. */

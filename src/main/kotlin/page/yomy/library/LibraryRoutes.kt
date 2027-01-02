@@ -12,6 +12,9 @@ import page.yomy.auth.requirePermissions
 import page.yomy.common.ForbiddenException
 import page.yomy.common.UnauthorizedException
 import page.yomy.common.ValidationException
+import page.yomy.common.optionalBoolean
+import page.yomy.common.optionalInt
+import page.yomy.common.optionalPositiveInt
 import page.yomy.common.pageLimit
 import page.yomy.common.pageOffset
 import page.yomy.library.scanner.ScanStreamItem
@@ -115,7 +118,9 @@ fun Route.configureLibraryRoutes(
                     artistId = call.request.queryParameters["artistId"]?.takeIf { it.isNotBlank() },
                     genreId = call.request.queryParameters["genreId"]?.takeIf { it.isNotBlank() },
                     query = call.request.queryParameters["q"]?.takeIf { it.isNotBlank() },
-                    includeMissing = call.request.queryParameters["includeMissing"]?.toBooleanStrictOrNull() ?: false,
+                    fromYear = call.request.queryParameters.optionalInt("fromYear"),
+                    toYear = call.request.queryParameters.optionalInt("toYear"),
+                    includeMissing = call.request.queryParameters.optionalBoolean("includeMissing", false),
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "title",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
                     limit = call.request.queryParameters.pageLimit(50),
@@ -198,9 +203,12 @@ fun Route.configureLibraryRoutes(
              */
             get("/albums") {
                 val filter = AlbumQueryFilter(
+                    libraryId = call.request.queryParameters["libraryId"]?.takeIf { it.isNotBlank() },
                     artistId = call.request.queryParameters["artistId"]?.takeIf { it.isNotBlank() },
                     genreId = call.request.queryParameters["genreId"]?.takeIf { it.isNotBlank() },
-                    year = call.request.queryParameters["year"]?.toIntOrNull(),
+                    fromYear = call.request.queryParameters.optionalInt("fromYear"),
+                    toYear = call.request.queryParameters.optionalInt("toYear"),
+                    year = call.request.queryParameters.optionalInt("year"),
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "title",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
                     limit = call.request.queryParameters.pageLimit(50),
@@ -223,6 +231,7 @@ fun Route.configureLibraryRoutes(
              */
             get("/artists") {
                 val filter = ArtistQueryFilter(
+                    libraryId = call.request.queryParameters["libraryId"]?.takeIf { it.isNotBlank() },
                     sort = call.request.queryParameters["sort"]?.takeIf { it.isNotBlank() } ?: "name",
                     descending = call.request.queryParameters["order"]?.equals("desc", ignoreCase = true) ?: false,
                     limit = call.request.queryParameters.pageLimit(50),
@@ -288,8 +297,8 @@ fun Route.configureLibraryRoutes(
             get("/libraries/scans/{jobId}") {
                 val jobId = call.parameters["jobId"]?.takeIf { it.isNotBlank() }
                     ?: throw ValidationException("Scan job id is required")
-                val includeIssues = call.request.queryParameters["includeIssues"]?.toBooleanStrictOrNull() ?: true
-                val issuesLimit = call.request.queryParameters["issuesLimit"]?.toIntOrNull() ?: 200
+                val includeIssues = call.request.queryParameters.optionalBoolean("includeIssues", true)
+                val issuesLimit = call.request.queryParameters.optionalPositiveInt("issuesLimit", 200)
                 call.respond(HttpStatusCode.OK, libraryService.getScanJobDetail(jobId, includeIssues, issuesLimit))
             }
 
@@ -300,7 +309,8 @@ fun Route.configureLibraryRoutes(
                 val jobId = call.parameters["jobId"]?.takeIf { it.isNotBlank() }
                     ?: throw ValidationException("Scan job id is required")
                 val limit = call.request.queryParameters.pageLimit(200)
-                call.respond(HttpStatusCode.OK, libraryService.listScanIssues(jobId, limit))
+                val offset = call.request.queryParameters.pageOffset()
+                call.respond(HttpStatusCode.OK, libraryService.listScanIssues(jobId, limit, offset))
             }
 
             /**

@@ -102,45 +102,269 @@ internal suspend fun ApplicationCall.respondSubsonicLicense(license: SubsonicLic
 internal suspend fun ApplicationCall.respondSubsonicUser(user: SubsonicUser) {
     if (subsonicFormat() == "json") {
         val json = buildJsonEnvelope {
-            putJsonObject("user") {
-                put("username", user.username)
-                user.email?.let { put("email", it) }
-                put("scrobblingEnabled", user.scrobblingEnabled)
-                put("adminRole", user.adminRole)
-                put("settingsRole", user.settingsRole)
-                put("downloadRole", user.downloadRole)
-                put("uploadRole", user.uploadRole)
-                put("playlistRole", user.playlistRole)
-                put("coverArtRole", user.coverArtRole)
-                put("commentRole", user.commentRole)
-                put("podcastRole", user.podcastRole)
-                put("streamRole", user.streamRole)
-                put("jukeboxRole", user.jukeboxRole)
-                put("shareRole", user.shareRole)
-                put("videoConversionRole", user.videoConversionRole)
+            put("user", user.toJson())
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            writeUserXml(user)
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicUsers(users: List<SubsonicUser>) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("users") {
+                putJsonArray("user") {
+                    users.forEach { add(it.toJson()) }
+                }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element("users") {
+                users.forEach { writeUserXml(it) }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicScanStatus(status: SubsonicScanStatus) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("scanStatus") {
+                put("scanning", status.scanning)
+                put("count", status.count)
+                put("folderCount", status.folderCount)
+                status.lastScan?.let { put("lastScan", it) }
             }
         }
         respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
     } else {
         val xml = buildXmlEnvelope {
             appendEmptyElement(
-                "user",
-                "username" to user.username,
-                "email" to user.email,
-                "scrobblingEnabled" to user.scrobblingEnabled.toString(),
-                "adminRole" to user.adminRole.toString(),
-                "settingsRole" to user.settingsRole.toString(),
-                "downloadRole" to user.downloadRole.toString(),
-                "uploadRole" to user.uploadRole.toString(),
-                "playlistRole" to user.playlistRole.toString(),
-                "coverArtRole" to user.coverArtRole.toString(),
-                "commentRole" to user.commentRole.toString(),
-                "podcastRole" to user.podcastRole.toString(),
-                "streamRole" to user.streamRole.toString(),
-                "jukeboxRole" to user.jukeboxRole.toString(),
-                "shareRole" to user.shareRole.toString(),
-                "videoConversionRole" to user.videoConversionRole.toString(),
+                "scanStatus",
+                "scanning" to status.scanning.toString(),
+                "count" to status.count.toString(),
+                "folderCount" to status.folderCount.toString(),
+                "lastScan" to status.lastScan,
             )
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicNowPlaying(entries: List<SubsonicNowPlayingEntry>) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("nowPlaying") {
+                putJsonArray("entry") {
+                    for (entry in entries) {
+                        add(
+                            entry.song.toJsonObject {
+                                put("username", entry.username)
+                                put("minutesAgo", entry.minutesAgo)
+                                put("playerId", entry.playerId)
+                                put("playerName", entry.playerName)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element("nowPlaying") {
+                for (entry in entries) {
+                    writeChildXml(
+                        "entry",
+                        entry.song,
+                        "username" to entry.username,
+                        "minutesAgo" to entry.minutesAgo.toString(),
+                        "playerId" to entry.playerId.toString(),
+                        "playerName" to entry.playerName,
+                    )
+                }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicArtistInfo2(info: SubsonicArtistInfo2) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("artistInfo2") {
+                info.biography?.let { put("biography", it) }
+                info.musicBrainzId?.let { put("musicBrainzId", it) }
+                info.lastFmUrl?.let { put("lastFmUrl", it) }
+                info.smallImageUrl?.let { put("smallImageUrl", it) }
+                info.mediumImageUrl?.let { put("mediumImageUrl", it) }
+                info.largeImageUrl?.let { put("largeImageUrl", it) }
+                putJsonArray("similarArtist") {
+                    info.similarArtists.forEach { add(it.toJson(includeAlbums = false)) }
+                }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element("artistInfo2") {
+                info.biography?.let { textElement("biography", it) }
+                info.musicBrainzId?.let { textElement("musicBrainzId", it) }
+                info.lastFmUrl?.let { textElement("lastFmUrl", it) }
+                info.smallImageUrl?.let { textElement("smallImageUrl", it) }
+                info.mediumImageUrl?.let { textElement("mediumImageUrl", it) }
+                info.largeImageUrl?.let { textElement("largeImageUrl", it) }
+                info.similarArtists.forEach { writeArtistXml(it, includeAlbums = false, tag = "similarArtist") }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicAlbumInfo(info: SubsonicAlbumInfo) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("albumInfo") {
+                info.notes?.let { put("notes", it) }
+                info.musicBrainzId?.let { put("musicBrainzId", it) }
+                info.lastFmUrl?.let { put("lastFmUrl", it) }
+                info.smallImageUrl?.let { put("smallImageUrl", it) }
+                info.mediumImageUrl?.let { put("mediumImageUrl", it) }
+                info.largeImageUrl?.let { put("largeImageUrl", it) }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element("albumInfo") {
+                info.notes?.let { textElement("notes", it) }
+                info.musicBrainzId?.let { textElement("musicBrainzId", it) }
+                info.lastFmUrl?.let { textElement("lastFmUrl", it) }
+                info.smallImageUrl?.let { textElement("smallImageUrl", it) }
+                info.mediumImageUrl?.let { textElement("mediumImageUrl", it) }
+                info.largeImageUrl?.let { textElement("largeImageUrl", it) }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicPlainLyrics(lyrics: SubsonicPlainLyrics) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("lyrics") {
+                lyrics.artist?.let { put("artist", it) }
+                lyrics.title?.let { put("title", it) }
+                lyrics.value?.let { put("value", it) }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            if (lyrics.value != null) {
+                textElement(
+                    "lyrics",
+                    lyrics.value,
+                    "artist" to lyrics.artist,
+                    "title" to lyrics.title,
+                )
+            } else {
+                appendEmptyElement(
+                    "lyrics",
+                    "artist" to lyrics.artist,
+                    "title" to lyrics.title,
+                )
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicIndexes(payload: SubsonicIndexesPayload) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("indexes") {
+                put("lastModified", payload.lastModified)
+                put("ignoredArticles", payload.ignoredArticles)
+                putJsonArray("index") {
+                    for (index in payload.indices) {
+                        add(
+                            buildJsonObject {
+                                put("name", index.name)
+                                putJsonArray("artist") {
+                                    index.artists.forEach { add(it.toJson(includeAlbums = false)) }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element(
+                "indexes",
+                "lastModified" to payload.lastModified.toString(),
+                "ignoredArticles" to payload.ignoredArticles,
+            ) {
+                for (index in payload.indices) {
+                    element("index", "name" to index.name) {
+                        index.artists.forEach { writeArtistXml(it, includeAlbums = false) }
+                    }
+                }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicDirectory(directory: SubsonicDirectory) {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("directory") {
+                put("id", directory.id)
+                directory.parent?.let { put("parent", it) }
+                put("name", directory.name)
+                putJsonArray("child") {
+                    directory.children.forEach { add(it.toJson()) }
+                }
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            element(
+                "directory",
+                "id" to directory.id,
+                "parent" to directory.parent,
+                "name" to directory.name,
+            ) {
+                directory.children.forEach { writeChildXml("child", it) }
+            }
+        }
+        respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
+    }
+}
+
+internal suspend fun ApplicationCall.respondSubsonicInternetRadioStations() {
+    if (subsonicFormat() == "json") {
+        val json = buildJsonEnvelope {
+            putJsonObject("internetRadioStations") {
+                putJsonArray("internetRadioStation") {}
+            }
+        }
+        respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
+    } else {
+        val xml = buildXmlEnvelope {
+            appendEmptyElement("internetRadioStations")
         }
         respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
     }
@@ -224,19 +448,35 @@ internal suspend fun ApplicationCall.respondSubsonicArtist(artist: SubsonicArtis
 }
 
 internal suspend fun ApplicationCall.respondSubsonicAlbumList2(albums: List<SubsonicAlbumId3>) {
+    respondSubsonicAlbumListContainer("albumList2", albums, legacyAlbums = false)
+}
+
+internal suspend fun ApplicationCall.respondSubsonicAlbumList(albums: List<SubsonicAlbumId3>) {
+    respondSubsonicAlbumListContainer("albumList", albums, legacyAlbums = true)
+}
+
+private suspend fun ApplicationCall.respondSubsonicAlbumListContainer(
+    containerName: String,
+    albums: List<SubsonicAlbumId3>,
+    legacyAlbums: Boolean,
+) {
     if (subsonicFormat() == "json") {
         val json = buildJsonEnvelope {
-            putJsonObject("albumList2") {
+            putJsonObject(containerName) {
                 putJsonArray("album") {
-                    albums.forEach { add(it.toJson(includeSongs = false)) }
+                    albums.forEach {
+                        add(if (legacyAlbums) it.toDirectoryChild().toJson() else it.toJson(includeSongs = false))
+                    }
                 }
             }
         }
         respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
     } else {
         val xml = buildXmlEnvelope {
-            element("albumList2") {
-                albums.forEach { writeAlbumXml(it, includeSongs = false) }
+            element(containerName) {
+                albums.forEach {
+                    if (legacyAlbums) writeChildXml("album", it.toDirectoryChild()) else writeAlbumXml(it, includeSongs = false)
+                }
             }
         }
         respondText(xml, ContentType.Application.Xml, HttpStatusCode.OK)
@@ -314,6 +554,10 @@ internal suspend fun ApplicationCall.respondSubsonicSongsByGenre(songs: List<Sub
     respondSubsonicSongContainer("songsByGenre", songs)
 }
 
+internal suspend fun ApplicationCall.respondSubsonicTopSongs(songs: List<SubsonicChild>) {
+    respondSubsonicSongContainer("topSongs", songs)
+}
+
 private suspend fun ApplicationCall.respondSubsonicSongContainer(
     containerName: String,
     songs: List<SubsonicChild>,
@@ -389,14 +633,28 @@ internal suspend fun ApplicationCall.respondSubsonicLyricsList(lyrics: List<Subs
 }
 
 internal suspend fun ApplicationCall.respondSubsonicSearchResult3(result: SubsonicSearchResult3) {
+    respondSubsonicSearchResultContainer("searchResult3", result, legacyAlbums = false)
+}
+
+internal suspend fun ApplicationCall.respondSubsonicSearchResult2(result: SubsonicSearchResult3) {
+    respondSubsonicSearchResultContainer("searchResult2", result, legacyAlbums = true)
+}
+
+private suspend fun ApplicationCall.respondSubsonicSearchResultContainer(
+    containerName: String,
+    result: SubsonicSearchResult3,
+    legacyAlbums: Boolean,
+) {
     if (subsonicFormat() == "json") {
         val json = buildJsonEnvelope {
-            putJsonObject("searchResult3") {
+            putJsonObject(containerName) {
                 putJsonArray("artist") {
                     result.artists.forEach { add(it.toJson(includeAlbums = false)) }
                 }
                 putJsonArray("album") {
-                    result.albums.forEach { add(it.toJson(includeSongs = false)) }
+                    result.albums.forEach {
+                        add(if (legacyAlbums) it.toDirectoryChild().toJson() else it.toJson(includeSongs = false))
+                    }
                 }
                 putJsonArray("song") {
                     result.songs.forEach { add(it.toJson()) }
@@ -406,9 +664,11 @@ internal suspend fun ApplicationCall.respondSubsonicSearchResult3(result: Subson
         respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
     } else {
         val xml = buildXmlEnvelope {
-            element("searchResult3") {
+            element(containerName) {
                 result.artists.forEach { writeArtistXml(it, includeAlbums = false) }
-                result.albums.forEach { writeAlbumXml(it, includeSongs = false) }
+                result.albums.forEach {
+                    if (legacyAlbums) writeChildXml("album", it.toDirectoryChild()) else writeAlbumXml(it, includeSongs = false)
+                }
                 result.songs.forEach { writeChildXml("song", it) }
             }
         }
@@ -417,14 +677,28 @@ internal suspend fun ApplicationCall.respondSubsonicSearchResult3(result: Subson
 }
 
 internal suspend fun ApplicationCall.respondSubsonicStarred2(starred: SubsonicStarred2) {
+    respondSubsonicStarredContainer("starred2", starred, legacyAlbums = false)
+}
+
+internal suspend fun ApplicationCall.respondSubsonicStarred(starred: SubsonicStarred2) {
+    respondSubsonicStarredContainer("starred", starred, legacyAlbums = true)
+}
+
+private suspend fun ApplicationCall.respondSubsonicStarredContainer(
+    containerName: String,
+    starred: SubsonicStarred2,
+    legacyAlbums: Boolean,
+) {
     if (subsonicFormat() == "json") {
         val json = buildJsonEnvelope {
-            putJsonObject("starred2") {
+            putJsonObject(containerName) {
                 putJsonArray("artist") {
                     starred.artists.forEach { add(it.toJson(includeAlbums = false)) }
                 }
                 putJsonArray("album") {
-                    starred.albums.forEach { add(it.toJson(includeSongs = false)) }
+                    starred.albums.forEach {
+                        add(if (legacyAlbums) it.toDirectoryChild().toJson() else it.toJson(includeSongs = false))
+                    }
                 }
                 putJsonArray("song") {
                     starred.songs.forEach { add(it.toJson()) }
@@ -434,9 +708,11 @@ internal suspend fun ApplicationCall.respondSubsonicStarred2(starred: SubsonicSt
         respondText(json.toString(), ContentType.Application.Json, HttpStatusCode.OK)
     } else {
         val xml = buildXmlEnvelope {
-            element("starred2") {
+            element(containerName) {
                 starred.artists.forEach { writeArtistXml(it, includeAlbums = false) }
-                starred.albums.forEach { writeAlbumXml(it, includeSongs = false) }
+                starred.albums.forEach {
+                    if (legacyAlbums) writeChildXml("album", it.toDirectoryChild()) else writeAlbumXml(it, includeSongs = false)
+                }
                 starred.songs.forEach { writeChildXml("song", it) }
             }
         }
@@ -492,6 +768,24 @@ private fun buildJsonEnvelope(
     }
 }
 
+private fun SubsonicUser.toJson(): JsonObject = buildJsonObject {
+    put("username", username)
+    email?.let { put("email", it) }
+    put("scrobblingEnabled", scrobblingEnabled)
+    put("adminRole", adminRole)
+    put("settingsRole", settingsRole)
+    put("downloadRole", downloadRole)
+    put("uploadRole", uploadRole)
+    put("playlistRole", playlistRole)
+    put("coverArtRole", coverArtRole)
+    put("commentRole", commentRole)
+    put("podcastRole", podcastRole)
+    put("streamRole", streamRole)
+    put("jukeboxRole", jukeboxRole)
+    put("shareRole", shareRole)
+    put("videoConversionRole", videoConversionRole)
+}
+
 private fun SubsonicArtistId3.toJson(includeAlbums: Boolean): JsonObject = buildJsonObject {
     put("id", id)
     put("name", name)
@@ -534,7 +828,9 @@ private fun SubsonicAlbumId3.toJson(includeSongs: Boolean): JsonObject = buildJs
     }
 }
 
-private fun SubsonicChild.toJson(): JsonObject = buildJsonObject {
+private fun SubsonicChild.toJson(): JsonObject = toJsonObject()
+
+private fun SubsonicChild.toJsonObject(extra: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
     put("id", id)
     parent?.let { put("parent", it) }
     put("isDir", isDir)
@@ -581,6 +877,7 @@ private fun SubsonicChild.toJson(): JsonObject = buildJsonObject {
             rg.albumPeak?.let { put("albumPeak", it) }
         }
     }
+    extra()
 }
 
 private fun SubsonicPlaylist.toJson(includeEntries: Boolean): JsonObject = buildJsonObject {
@@ -637,7 +934,32 @@ private fun buildXmlEnvelope(
     return builder.toString()
 }
 
-private fun XmlBuilder.writeArtistXml(artist: SubsonicArtistId3, includeAlbums: Boolean) {
+private fun XmlBuilder.writeUserXml(user: SubsonicUser) {
+    appendEmptyElement(
+        "user",
+        "username" to user.username,
+        "email" to user.email,
+        "scrobblingEnabled" to user.scrobblingEnabled.toString(),
+        "adminRole" to user.adminRole.toString(),
+        "settingsRole" to user.settingsRole.toString(),
+        "downloadRole" to user.downloadRole.toString(),
+        "uploadRole" to user.uploadRole.toString(),
+        "playlistRole" to user.playlistRole.toString(),
+        "coverArtRole" to user.coverArtRole.toString(),
+        "commentRole" to user.commentRole.toString(),
+        "podcastRole" to user.podcastRole.toString(),
+        "streamRole" to user.streamRole.toString(),
+        "jukeboxRole" to user.jukeboxRole.toString(),
+        "shareRole" to user.shareRole.toString(),
+        "videoConversionRole" to user.videoConversionRole.toString(),
+    )
+}
+
+private fun XmlBuilder.writeArtistXml(
+    artist: SubsonicArtistId3,
+    includeAlbums: Boolean,
+    tag: String = "artist",
+) {
     val attrs = arrayOf(
         "id" to artist.id,
         "name" to artist.name,
@@ -648,10 +970,10 @@ private fun XmlBuilder.writeArtistXml(artist: SubsonicArtistId3, includeAlbums: 
         "sortName" to artist.sortName,
     )
     if (!includeAlbums || artist.albums.isNullOrEmpty()) {
-        appendEmptyElement("artist", *attrs)
+        appendEmptyElement(tag, *attrs)
         return
     }
-    element("artist", *attrs) {
+    element(tag, *attrs) {
         artist.albums.forEach { writeAlbumXml(it, includeSongs = false) }
     }
 }
@@ -690,7 +1012,11 @@ private fun XmlBuilder.writeAlbumXml(album: SubsonicAlbumId3, includeSongs: Bool
     }
 }
 
-private fun XmlBuilder.writeChildXml(tag: String, child: SubsonicChild) {
+private fun XmlBuilder.writeChildXml(
+    tag: String,
+    child: SubsonicChild,
+    vararg extraAttrs: Pair<String, String?>,
+) {
     val rg = child.replayGain?.takeIf { it.hasAny() }
     val attrs = arrayOf(
         "id" to child.id,
@@ -728,6 +1054,7 @@ private fun XmlBuilder.writeChildXml(tag: String, child: SubsonicChild) {
         "bitDepth" to child.bitDepth?.toString(),
         "displayArtist" to child.displayArtist,
         "displayAlbumArtist" to child.displayAlbumArtist,
+        *extraAttrs,
     )
     val hasChildren = child.genres.isNotEmpty() || child.artists.isNotEmpty() || child.albumArtists.isNotEmpty() || rg != null
     if (!hasChildren) {

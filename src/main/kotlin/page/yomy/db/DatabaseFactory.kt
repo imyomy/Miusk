@@ -94,6 +94,10 @@ object DatabaseFactory {
                     }
                     if (isSqlite && tables.any { it.tableName == "tracks" }) {
                         exec("CREATE INDEX IF NOT EXISTS idx_tracks_default_list ON tracks(missing_since, sort_title, id)")
+                        exec("CREATE INDEX IF NOT EXISTS idx_tracks_lyrics_title ON tracks(lower(title), id) WHERE missing_since IS NULL AND has_lyrics = 1")
+                    }
+                    if (isSqlite && tables.any { it.tableName == "artists" }) {
+                        exec("CREATE INDEX IF NOT EXISTS idx_artists_display_name ON artists(lower(name))")
                     }
                 }
             }

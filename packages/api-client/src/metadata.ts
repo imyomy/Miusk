@@ -7,10 +7,13 @@ import type {
   LyricsEdit,
   MetadataBatchRequest,
   MetadataBatchResponse,
+  MetadataPatch,
   ProfileEdit,
+  ScrapingPolicy,
   TrackBatchRequest,
   TrackCoverEdit,
   TrackMedia,
+  TrackMetadata,
   TrackSelectionPageRequest,
   TrackSelectionPageResponse,
   TrackSelectionRequest,
@@ -82,6 +85,24 @@ export function createMetadataApi(transport: MiuskTransport) {
         'PATCH',
         '/api/v1/tracks/metadata/batch',
         request,
+        options,
+      )
+    },
+
+    loadTrackMetadata(trackId: string, options?: RequestOptions): Promise<TrackMetadata> {
+      return getJson<TrackMetadata>(transport, `${trackPath(trackId)}/metadata`, options)
+    },
+
+    saveTrackMetadata(
+      trackId: string,
+      patch: MetadataPatch,
+      options?: RequestOptions,
+    ): Promise<TrackMetadata> {
+      return sendJson<TrackMetadata>(
+        transport,
+        'PATCH',
+        `${trackPath(trackId)}/metadata`,
+        patch,
         options,
       )
     },
@@ -177,6 +198,27 @@ export function createMetadataApi(transport: MiuskTransport) {
         `${trackPath(trackId)}/writeback`,
         request,
         { ...options, timeoutMs: options?.timeoutMs ?? WRITEBACK_TIMEOUT_MS },
+      )
+    },
+
+    getScrapingPolicy(options?: RequestOptions): Promise<ScrapingPolicy> {
+      return getJson<ScrapingPolicy>(
+        transport,
+        '/api/v1/libraries/settings/scraping-policy',
+        options,
+      )
+    },
+
+    updateScrapingPolicy(
+      policy: ScrapingPolicy,
+      options?: RequestOptions,
+    ): Promise<ScrapingPolicy> {
+      return sendJson<ScrapingPolicy>(
+        transport,
+        'PUT',
+        '/api/v1/libraries/settings/scraping-policy',
+        policy,
+        options,
       )
     },
   }
