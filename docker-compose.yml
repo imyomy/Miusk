@@ -57,10 +57,7 @@ services:
       retries: 3
 
   miusk-web:
-    build:
-      context: .
-      dockerfile: Dockerfile.web
-    image: miusk-web:latest
+    image: ghcr.io/imyomy/miusk-web:${MIUSK_VERSION:-alpha}
     container_name: miusk-web
     restart: unless-stopped
     depends_on:

@@ -25,22 +25,6 @@ gradlew     text eol=lf
 *.xml       text eol=lf
 
 # ------------------------------------------------------------------------------
-# Node.js / Web Frontend
-# ------------------------------------------------------------------------------
-*.js        text eol=lf
-*.mjs       text eol=lf
-*.cjs       text eol=lf
-*.jsx       text eol=lf
-*.ts        text eol=lf
-*.tsx       text eol=lf
-*.css       text eol=lf
-*.scss      text eol=lf
-*.html      text eol=lf
-*.json      text eol=lf
-*.jsonc     text eol=lf
-*.svg       text eol=lf
-
-# ------------------------------------------------------------------------------
 # Documentation / Config / DevOps
 # ------------------------------------------------------------------------------
 *.md        text eol=lf diff=markdown
@@ -55,21 +39,13 @@ Dockerfile  text eol=lf
 .editorconfig text eol=lf
 
 # ------------------------------------------------------------------------------
-# Generated / Lock files (GitHub Linguist hints)
+# Generated files (GitHub Linguist hints)
 # ------------------------------------------------------------------------------
 gradle/wrapper/**  linguist-generated=true
-package-lock.json  linguist-generated=true
-pnpm-lock.yaml     linguist-generated=true
-yarn.lock          linguist-generated=true
-bun.lock           linguist-generated=true
-apps/web/src/components/ui/** linguist-vendored=true
-apps/web/src/routeTree.gen.ts linguist-generated=true
-*.lock             text eol=lf
 
 # ------------------------------------------------------------------------------
 # Binary files
 # ------------------------------------------------------------------------------
-# Archives & JVM artifacts
 *.jar       binary
 *.war       binary
 *.ear       binary
@@ -78,8 +54,6 @@ apps/web/src/routeTree.gen.ts linguist-generated=true
 *.tgz       binary
 *.gz        binary
 *.7z        binary
-
-# Images & Icons
 *.png       binary
 *.jpg       binary
 *.jpeg      binary
@@ -87,15 +61,6 @@ apps/web/src/routeTree.gen.ts linguist-generated=true
 *.webp      binary
 *.ico       binary
 *.bmp       binary
-
-# Fonts
-*.woff      binary
-*.woff2     binary
-*.ttf       binary
-*.otf       binary
-*.eot       binary
-
-# Audio / Media
 *.mp3       binary
 *.flac      binary
 *.m4a       binary
@@ -103,8 +68,6 @@ apps/web/src/routeTree.gen.ts linguist-generated=true
 *.opus      binary
 *.wav       binary
 *.aac       binary
-
-# Databases
 *.db        binary
 *.sqlite    binary
 *.sqlite3   binary

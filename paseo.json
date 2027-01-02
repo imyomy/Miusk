@@ -1,8 +1,7 @@
 {
   "worktree": {
     "setup": [
-      "git submodule update --init --recursive",
-      "bun install"
+      "git submodule update --init --recursive"
     ]
   },
   "scripts": {
@@ -10,21 +9,14 @@
       "type": "service",
       "command": "PORT=$PASEO_PORT sh ./gradlew run"
     },
-    "web": {
-      "type": "service",
-      "command": "VITE_MIUSK_SERVER_URL=$PASEO_SERVICE_API_URL bun run dev:web -- --port $PASEO_PORT"
-    },
-    "typecheck": {
-      "command": "bun run typecheck:web"
-    },
     "test": {
-      "command": "bun run test:web && sh ./gradlew test"
+      "command": "sh ./gradlew test"
+    },
+    "tagger-test": {
+      "command": "sh ./gradlew -p miusk-tagger test"
     },
     "build": {
-      "command": "bun run build:web && sh ./gradlew build"
-    },
-    "smoke": {
-      "command": "bash scripts/browser-smoke.sh"
+      "command": "sh ./gradlew build buildFatJar"
     }
   },
   "metadataGeneration": {

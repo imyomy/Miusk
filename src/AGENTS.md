@@ -125,7 +125,7 @@ src/
    - 主登录密码（BCrypt）不得直接用于 Subsonic `u+t+s` / `u+p` 认证。
    - 受保护路由使用 `RouteGuard.kt` DSL：`requireAuth`、`requireRoles`、`requirePermissions`、`guardRoles`、`guardPermissions`；管理员修改/删除用户必须保留“最后一位活跃管理员保护”与“禁止自删”。
    - 公开认证接口（`/register`、`/login`、`/refresh`）包裹在 `rateLimit(AUTH_PUBLIC_RATE_LIMIT)` 中。
-   - 契约变更（DTO、枚举、错误码）按域同步更新 `packages/shared/src/` 下的 `auth.ts`、`library.ts` 或 `collection.ts`。
+   - 契约变更（DTO、枚举、错误码）按域同步更新客户端仓库 `miusk-client` 中 `packages/shared/src/` 下的 `auth.ts`、`library.ts`、`collection.ts` 或 `downloads.ts`。
 3. **OpenAPI / Swagger UI**：
    - 仅使用 Ktor 3.6 原生 OpenAPI 编译器插件 + `ktor-server-routing-openapi` + `ktor-server-swagger`。
    - **不要引入 `ktor-server-openapi`**（会触发旧版 `swagger-codegen` 向工作目录写 `docs/` 并使 Fat JAR 膨胀约 20 MB）。

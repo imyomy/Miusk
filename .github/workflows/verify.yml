@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  integration:
+  backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -20,34 +20,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.5.0
       - name: Build the pinned tagger as a standalone project
         run: |
           test "$(git rev-parse HEAD:miusk-tagger)" = "$(git -C miusk-tagger rev-parse HEAD)"
           sh gradlew -p miusk-tagger clean build
       - name: Test the integrated backend and package the server
         run: sh gradlew test buildFatJar
-      - name: Build Web and check shared contracts
-        run: |
-          bun install --frozen-lockfile
-          bun run build:web
-          apps/web/node_modules/.bin/tsc -p packages/shared/tsconfig.json
-          bun run typecheck:web
-      - name: Typecheck and test desktop
-        run: |
-          bun run typecheck:desktop
-          bun run test:desktop
-      - name: Test Web, media writeback, player and lyrics
-        run: |
-          if ! chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser); then
-            echo "::error::Browser coverage missing for media, player and palette. Install Chrome or Chromium."
-            exit 1
-          fi
-          CHROME_BIN="$chrome" bun run test:web
-      - name: Browser smoke same-origin
-        timeout-minutes: 5
-        run: |
-          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          CHROME_BIN="$chrome" bash scripts/browser-smoke.sh --skip-build

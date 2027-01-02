@@ -23,7 +23,7 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -36,42 +36,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.5.0
       - name: Build the pinned tagger as a standalone project
         run: |
           test "$(git rev-parse HEAD:miusk-tagger)" = "$(git -C miusk-tagger rev-parse HEAD)"
           sh gradlew -p miusk-tagger clean build
       - name: Test the integrated backend and package the server
         run: sh gradlew test buildFatJar
-      - name: Build Web and check shared contracts
-        run: |
-          bun install --frozen-lockfile
-          bun run build:web
-          apps/web/node_modules/.bin/tsc -p packages/shared/tsconfig.json
-          bun run typecheck:web
-      - name: Typecheck and test desktop
-        run: |
-          bun run typecheck:desktop
-          bun run test:desktop
-      - name: Test Web, media writeback, player and lyrics
-        run: |
-          if ! chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser); then
-            echo "::error::Browser coverage missing for media, player and palette. Install Chrome or Chromium."
-            exit 1
-          fi
-          CHROME_BIN="$chrome" bun run test:web
-      - name: Browser smoke same-origin
-        timeout-minutes: 5
-        run: |
-          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          CHROME_BIN="$chrome" bash scripts/browser-smoke.sh --skip-build
 
   images:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -81,9 +56,6 @@ jobs:
           ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Resolve release tags
         id: meta
         env:
@@ -94,8 +66,7 @@ jobs:
             echo "::error::Unsupported release tag: $tag"
             exit 1
           fi
-          # An older tag may predate the release checks. Detect this before overwriting images.
-          for file in .github/scripts/{smoke-release.sh,smoke-release.mjs,promote-alpha.sh} deploy/release/{backup.sh,docker-compose.low-memory.yml}; do
+          for file in .github/scripts/{smoke-release.sh,promote-alpha.sh} deploy/release/{backup.sh,docker-compose.low-memory.yml}; do
             test -f "$file" || { echo "::error::$tag lacks $file"; exit 1; }
           done
           version="${tag#v}"
@@ -127,35 +98,15 @@ jobs:
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=miusk-backend
           cache-to: type=gha,mode=max,scope=miusk-backend
-      - name: Build and push Web image
-        id: web
-        uses: docker/build-push-action@v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile.web
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/imyomy/miusk-web:${{ steps.meta.outputs.version }}
-          build-args: |
-            MIUSK_VERSION=${{ steps.meta.outputs.version }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.meta.outputs.revision }}
-            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-          cache-from: type=gha,scope=miusk-web
-          cache-to: type=gha,mode=max,scope=miusk-web
-      - name: Smoke test the published images by digest
+      - name: Smoke test the published backend image by digest
         env:
           BACKEND: ghcr.io/imyomy/miusk@${{ steps.backend.outputs.digest }}
-          WEB: ghcr.io/imyomy/miusk-web@${{ steps.web.outputs.digest }}
         run: |
           docker pull "$BACKEND"
-          docker pull "$WEB"
-          bash .github/scripts/smoke-release.sh "$BACKEND" "$WEB"
-      - name: Promote verified images to alpha
+          bash .github/scripts/smoke-release.sh "$BACKEND"
+      - name: Promote verified backend image to alpha
         env:
           BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
-          WEB_DIGEST: ${{ steps.web.outputs.digest }}
         run: bash .github/scripts/promote-alpha.sh
 
   assets:

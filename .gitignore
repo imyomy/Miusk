@@ -8,11 +8,9 @@ volumes/
 *.log
 logs/
 .agents/*
-!.agents/skills/
-.agents/skills/*
-!.agents/skills/miusk-admin-ui/
 .claude/*
 skills-lock.json
+/.doc
 
 # ------------------------------------------------------------------------------
 # OS Files
@@ -67,7 +65,9 @@ bin/
 *.nar
 *.zip
 *.tar.gz
-*.rar
+*.tgz
+*.gz
+*.7z
 !gradle/wrapper/gradle-wrapper.jar
 
 # JVM crash & heap dump logs
@@ -80,46 +80,6 @@ gradle-app.setting
 !gradle-wrapper.jar
 .gradletasknamecache
 local.properties
-
-# ------------------------------------------------------------------------------
-# Node.js / Frontend (Vite / React / TypeScript / TanStack Router)
-# ------------------------------------------------------------------------------
-node_modules/
-**/node_modules/
-dist/
-**/dist/
-dist-ssr/
-**/dist-ssr/
-.vite/
-**/.vite/
-.turbo/
-.cache/
-.tanstack/
-.nitro/
-.output/
-.vercel/
-.vinxi/
-.parcel-cache/
-.eslintcache
-.stylelintcache
-*.tsbuildinfo
-*.local
-/.doc
-
-# Package manager logs & debug files
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-# Test coverage
-coverage/
-**/coverage/
-.nyc_output/
-
-# Optional: uncomment if you prefer not to commit generated route trees
-# **/routeTree.gen.ts
 
 # ------------------------------------------------------------------------------
 # Environment & Secrets
@@ -155,4 +115,3 @@ coverage/
 # ------------------------------------------------------------------------------
 docker-compose.override.yml
 compose.override.yml
-.vercel

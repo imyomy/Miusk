@@ -50,7 +50,7 @@ Miusk 支持用 OpenSubsonic 客户端浏览、搜索和播放音乐，也能管
 
 以上 HTTP 地址只适合可信的局域网。在外网听歌请先[配置 HTTPS](docs/operations.md#客户端地址与-https-反代)。HTTPS 页面不能直接连接 `http://` 局域网 Miusk（浏览器混合内容限制）；跨域使用独立静态网页时，还需在后端配置允许的 `MIUSK_CORS_ALLOWED_HOSTS`。
 
-除了默认 Compose，可把 `apps/web/dist` 纯静态部署到 Cloudflare Workers Static Assets（仓库根 `wrangler.jsonc`）、任意静态站点，或通过 `MIUSK_WEB_DIR` 交由 Ktor 同源托管；这些静态托管只提供网页文件，不中转 API，并在上传时排除预压缩 sidecar 与敏感文件。详见[开发与发布](docs/development.md#部署边界静态-web跨源-corshttps-与局域网)。
+除了默认 Compose，可从客户端仓库 [miusk-client](https://github.com/imyomy/miusk-client) 构建 `apps/web/dist` 纯静态产物，部署到 Cloudflare Workers Static Assets、Vercel、任意静态站点，或通过 `MIUSK_WEB_DIR` 交由 Ktor 同源托管；这些静态托管只提供网页文件，不中转 API。桌面客户端（Electron）同样位于 [miusk-client](https://github.com/imyomy/miusk-client)。详见[开发与发布](docs/development.md#部署边界静态-web跨源-corshttps-与局域网)。
 
 ## 升级与备份
 
