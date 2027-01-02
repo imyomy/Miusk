@@ -6,7 +6,7 @@
   "outputDirectory": "apps/web/dist",
   "rewrites": [
     {
-      "source": "/((?!api(?:/|$)|rest(?:/|$)|health(?:/|$)|openapi(?:/|$)|swagger(?:/|$)|assets(?:/|$)|[^/]+\\.[^/]+$).*)",
+      "source": "/((?!api(?:/|$)|rest(?:/|$)|health(?:/|$)|openapi(?:/|$)|swagger(?:/|$)|assets(?:/|$)|_vercel(?:/|$)|[^/]+\\.[^/]+$).*)",
       "destination": "/index.html"
     }
   ],

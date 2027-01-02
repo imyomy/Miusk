@@ -136,7 +136,7 @@ test('vercel.json hosts the static SPA without API proxying and with cache heade
   }
   for (const path of [
     '/api', '/api/info', '/rest/ping', '/health', '/openapi', '/swagger',
-    '/assets/missing.js', '/missing.css',
+    '/assets/missing.js', '/missing.css', '/_vercel/insights/script.js',
   ]) {
     expect(spaRoute.test(path)).toBe(false)
   }

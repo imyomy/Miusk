@@ -21,6 +21,11 @@ function themeInitPlugin(): Plugin {
 }
 
 const config = defineConfig({
+  define: {
+    'import.meta.env.VITE_VERCEL_ANALYTICS': JSON.stringify(
+      process.env.VERCEL === '1' ? '1' : '',
+    ),
+  },
   resolve: { tsconfigPaths: true },
   plugins: [
     devtools(),
